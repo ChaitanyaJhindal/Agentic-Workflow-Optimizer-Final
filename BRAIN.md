@@ -23,10 +23,21 @@
 
 ## Table of Contents
 
-- [1. High-Level System Architecture & Data Flow](#1-high-level-system-architecture--data-flow)
+- [1. High-Level System Architecture, Walkthrough & Data Flow](#1-high-level-system-architecture-walkthrough--data-flow)
+  - [Provider Isolation Matrix](#provider-isolation-matrix)
+  - [End-to-End User Walkthrough (Frontend -> Backend -> 2D Pixel Office)](#end-to-end-user-walkthrough-frontend---backend---2d-pixel-office)
 - [2. Architectural Decisions & Tradeoffs (ADRs)](#2-architectural-decisions--tradeoffs-adrs)
 - [3. Complete Project File Inventory](#3-complete-project-file-inventory)
-- [4. Core Algorithms, Formulas & Pipelines](#4-core-algorithms-formulas--pipelines)
+- [4. Core Algorithms, Formulas & Guardrails (Plain-English Deep Dive)](#4-core-algorithms-formulas--guardrails-plain-english-deep-dive)
+  - [4.1 Universal Ingestion, Framework Compatibility Matrix & Trace Synthesis](#41-universal-ingestion-framework-compatibility-matrix--trace-synthesis)
+  - [4.2 Token-Minimal Indexing, Budget Packing & Sandboxed Data Analyst](#42-token-minimal-indexing-budget-packing--sandboxed-data-analyst)
+  - [4.3 The 6 Optimization Engines (How Every Parameter Is Optimized)](#43-the-6-optimization-engines-how-every-parameter-is-optimized)
+  - [4.4 Cross-Engine Conflict Resolution & Pareto Frontier](#44-cross-engine-conflict-resolution--pareto-frontier)
+  - [4.5 Lossless AST Codemods (How Code Edits Happen Safely)](#45-lossless-ast-codemods-how-code-edits-happen-safely)
+  - [4.6 4-Tier Behavioral Equivalence Gate & Paired Bootstrap 95% CI](#46-4-tier-behavioral-equivalence-gate--paired-bootstrap-95-ci)
+  - [4.7 Runtime Proxy, Two-Tier Semantic Cache, Pools & SHA-256 Ledger](#47-runtime-proxy-two-tier-semantic-cache-pools--sha-256-ledger)
+  - [4.8 Dynamic Scaling & Honest Practical Limits](#48-dynamic-scaling--honest-practical-limits)
+  - [4.9 Target-MAS 5-Dimension Discovery (`Target-MAS-Dataset-main/optimization_agent/`)](#49-target-mas-5-dimension-discovery-target-mas-dataset-mainoptimization_agent)
 - [5. API, WebSocket, MCP & CLI Contracts](#5-api-websocket-mcp--cli-contracts)
 - [6. Configuration, Environment Variables & Security Controls](#6-configuration-environment-variables--security-controls)
 - [7. Known Gotchas & Defensive Coding Rules](#7-known-gotchas--defensive-coding-rules)
@@ -35,7 +46,7 @@
 
 ---
 
-## 1. High-Level System Architecture & Data Flow
+## 1. High-Level System Architecture, Walkthrough & Data Flow
 
 The repository unites two tightly decoupled layers:
 1. **`awo/` — Universal Production Optimization Platform (v2.1)**: Framework-agnostic core accepting arbitrary repos, `.zip` archives, Jupyter notebooks, polyglot codebases, prompt templates, or raw trace exports with zero required directory structure.
@@ -95,6 +106,50 @@ The repository unites two tightly decoupled layers:
 | **Model Selection JEV System One** | **OpenRouter-first** -> direct TypeSafe fallback | `typesafe/jev-1.14` (`https://openrouter.ai/api/v1/systemone`) | `OPENROUTER_API_KEY` (fallback `TYPESAFE_API_KEY`) |
 | **`Target-MAS-Dataset-main/optimization_agent/*` Judges & Combiners** | **OpenRouter** (`OptimizerLLMClient`, SQLite SHA-256 cached; `GroqConsolidationClient` kept only for explicit test mocks) | `openrouter_fast_model` / `openrouter_reasoning_model` | `OPENROUTER_API_KEY` |
 | **`Target-MAS-Dataset-main/Agents/*`, `common/*`, `sandbox/runtime/runner.py`** | **Groq 20-Key Pool** (strictly isolated) | `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, `qwen/qwen3-32b` (replay/target execution) | `GROQ_API_KEY_1..20` via `create_target_agent_provider()` / `GroqKeyManager` |
+
+### End-to-End User Walkthrough (Frontend -> Backend -> 2D Pixel Office)
+
+To see how every piece connects in production, follow a customer bringing a real **5-agent `acme_invoice_pipeline` (`100,000` runs/month)** written with plain OpenAI SDK (`openai/gpt-oss-120b`):
+1. **`intake_parser`**: Extracts `vendor`, `amount`, `currency`, `raw_ocr_dump` (6 KB blob), `debug_trace` from raw PDF text. System prompt begins with `"Today is {current_date}. Please ensure that you carefully extract valid JSON..."` (`180` tokens).
+2. **`amount_threshold_check`**: Evaluates `"If amount >= 10000 apply rule-based threshold check and return boolean flag"` (~`40` completion tokens, `0.95` determinism).
+3. **`po_matcher`**: Pure step consuming `["vendor", "amount"]` (no dependency on `tax_validator`, `1200 ms`).
+4. **`tax_validator`**: Pure step consuming `["vendor", "amount", "currency"]` (no dependency on `po_matcher`, `1100 ms`).
+5. **`compliance_approver`**: Final validation gate (`is_validation_gate=True`) returning `{"decision": "APPROVE", "risk_score": 0.12}`.
+
+#### Step 0: Opening the App (Boot, Auth & Clean Empty State)
+1. **Boot (`App.tsx` -> `workplaceStore.ts`):** On load, `initialize()` calls `GET /api/v2/sessions` (never `/api/workflows`) and opens `WS /ws/enterprise` (using `VITE_API_BASE_URL` via `apiConfig.ts`). On Render free tier, external keep-alive crons ping `GET /health` every 15 min without auth (`200 OK`).
+2. **Optional Hosted Unlock:** If `AWO_API_KEY` is configured on the server, `GET /api/v2/sessions` returns `401` and `App.tsx` opens the top **AWO_API_KEY Unlock Bar** (saved in `sessionStorage`), reconnecting both REST and WebSocket (`?api_key=...`).
+3. **Zero-Hardcode Empty State (`OfficePage.tsx` & `Header.tsx`):** Before any codebase is submitted, the header shows `Codebase: No codebase analyzed yet` and **Office** shows 3 clickable onboarding cards instead of dummy benchmark datasets.
+
+#### Journey A — Option 1: Drop Anything UI / Upload / CLI
+1. In **Enterprise AWO v2 -> Option 1**, user drops `acme_invoice_pipeline.zip` (`pipeline.py` + optional `traces.jsonl`), picks catalog (`OpenRouter`), sets `Monthly Runs = 100000`, and clicks **Run Drop-Anything Optimization**.
+2. `POST /api/v2/drop/upload` (`Target-MAS-Dataset-main/api/routes/enterprise.py`) unpacks via `extract_uploaded_files()` (zip-slip/binary/500-file/25 MB guarded), infers `workflow_id="acme_invoice_pipeline"`, and awaits `AWOOptimizer.optimize_async()` (`awo/drop_in.py`).
+3. Six stages emit live progress rows to `ActivityLog` (`awo_activity_events`), updating `LivePipelineStream.tsx` over `WS /ws/enterprise`: `ingest` -> `graph` (AST + stats) -> `index` (`TraceIndex` 5 SQLite tables) -> `analyst` (`TraceAnalyst` recipes) -> `optimize` (6 Pareto engines) -> `diffs` (LibCST unified diffs + `PRLinter` Markdown).
+4. `save_dynamic_session()` writes the session into `awo_sessions` (`source="drop_ui"`) and broadcasts `stage="session_updated"`. `workplaceStore` auto-loads `GET /api/v2/sessions/{id}`, so clicking **`View in 2D Office ->`** immediately renders all 5 agents, edges, diffs, and optimization lenses.
+
+#### Journey B — Option 2: External Coding Agent (`SKILL.md` + Remote HTTPS `/mcp` or Local `awo mcp`)
+1. Developer downloads `skills/awo-optimize/SKILL.md` and pastes either the **Remote Hosted MCP** JSON (`https://<api>/mcp` with Bearer key — zero local install) or **Local Stdio MCP** JSON (`python -m awo mcp` sharing `.awo_data/awo.sqlite3`) into Antigravity / Cursor / Claude Code / Windsurf.
+2. In their IDE, the developer asks their coding agent to optimize `acme_invoice_pipeline/`:
+   - **Step 1 (Progressive Inspect):** Coding agent calls `awo_scan_repo` + `awo_query_traces(recipe="cost_pareto")`. Backend returns compact summary IR + SQL aggregates (zero raw trace dumps) and saves an `[MCP]` session -> the browser Office spawns all 5 desks live.
+   - **Step 2 (Plan & Diffs):** Coding agent calls `awo_optimize_anything` (passing `repo_path` locally or `source_files_json` remotely). AWO runs the 6 Pareto engines + LibCST diffs and updates the Office overlays live.
+   - **Step 3 (Private Local Edit):** The developer's own coding agent applies edits locally and runs unit/shadow tests to collect `(baseline_output, optimized_output)` sample pairs.
+   - **Step 4 (4-Tier Statistical Gate):** Coding agent calls `awo_verify_equivalence`. `VerificationGate` verifies 0 decision flips (`APPROVE` cannot flip to `REJECT`), `attach_verification_to_session()` updates the session, and the Office KPI badge flips to `4-TIER PASSED` (or `GATE REJECTED`).
+
+#### Journey C — Option 3: 1-Line Live Optimization Proxy & GitHub PR Bot
+1. **Production SDK Proxy (`POST /api/v2/proxy/v1/chat/completions` or `awo proxy`):** App sets `base_url="https://<api>/api/v2/proxy/v1"` + optional `X-AWO-Workflow` & `X-AWO-Agent` headers (or uses the UI Dry-Run Playground):
+   - **Call #1 (MISS -> Complexity Route):** `TwoTierSemanticCache` misses; `_choose_routed_model` sees simple JSON extraction and downgrades `openai/gpt-oss-120b` -> fast tier (`openai/gpt-4.1-nano` / `openai/gpt-oss-20b`), returning `X-AWO-Cache: MISS`, `X-AWO-Model-Routed`, `X-AWO-Saved-USD`. `record_proxy_session_call()` upserts the live agent node in `awo_sessions` and pulses the agent sprite in the 2D Office.
+   - **Call #2 (HIT -> Zero Upstream Spend):** Exact SHA-256 or TF-IDF (`>= 0.92`) semantic cache matches in `~0.5ms`, returning `X-AWO-Cache: HIT-exact` at zero upstream token cost, logging a hash-chained row into `SavingsLedger`, and popping a `CACHE -100%` pill above that desk.
+2. **Continuous CI PR Linter (`POST /api/v2/pr-lint`):** Scans PR diffs with `PRLinter`, emits a quantified Markdown cost/latency comment, and saves a `[GITHUB_PR]` session visible in the Office.
+
+#### What Each Frontend Tab Renders Dynamically
+| Tab | Dynamic Behavior Powered by `dynamic_workplace_service.py` |
+| :--- | :--- |
+| **Office** (`OfficePage.tsx`) | Header dropdown selects any `[DROP]`, `[MCP]`, `[PROXY]`, or `[GITHUB_PR]` session + delete button; 4 KPI cards; **6 Interactive Lenses** (`All Optimized`, `Baseline Graph`, `1. Data Handoff`, `2. Parallelization`, `3. Model Routing`, `4. Topology / Merge`, `5. Prompt Opt.`, `6. Caching / KV`); Split Before/After canvas; Trace Simulation bar (uses recorded traces or synthesized static walkthrough with `0 Extra LLM Calls`); clickable `AgentInspector` showing roles, I/O, prompt, targeted candidates, and unified diffs; `ActivityFeed`. |
+| **Enterprise AWO v2** (`EnterprisePage.tsx`) | Live OpenRouter vs. isolated Groq pool status, immutable SHA-256 `SavingsLedger` + 20% gain-share invoice, interactive controls for all 3 Options, and 6-stage `LivePipelineStream`. |
+| **Experiments** (`ExperimentsPage.tsx`) | **Human Gate Approval** (`POST /api/v2/sessions/{id}/approve`) to toggle approved candidates live in the Office + full unified codemod diff viewer. |
+| **Quality Lab** (`QualityLabPage.tsx`) | 3/4-Layer Equivalence table (`L1 Struct/Decision`, `L2 Semantic Cosine`, `L3 LLM Judge`, `Decision Flips`), separate judge cost tracking, and Before vs. After sample inspection. |
+| **Performance Review** (`PerformanceReviewPage.tsx`) | Non-dominated Pareto frontier (`weighted_scoring_used: false`) + Latency, Token, and USD Cost comparison charts and matrix. |
+| **Reports** (`ReportsPage.tsx`) | Auto-generated Markdown optimization audit report, full Raw JSON artifact bundle, and 1-click Copy. |
 
 ---
 
@@ -382,68 +437,132 @@ And **33 test files** in `Target-MAS-Dataset-main/tests/` (**229 unit/integratio
 
 ---
 
-## 4. Core Algorithms, Formulas & Pipelines
+## 4. Core Algorithms, Formulas & Guardrails (Plain-English Deep Dive)
 
-### 4.1 Universal Ingestion & Trace Synthesis (`awo/drop_in.py`, `awo/ingestion/*`)
-- **Multi-Format Code & Prompt Extraction**:
-  - `.py`: `python_parser.py` AST traversal (CrewAI, LangGraph, PydanticAI, OpenAI, Anthropic, Groq, Google, `requests`/`httpx`).
-  - `.ipynb`: `code_analyzer.py::_scan_ipynb_file` extracts `cell_type == "code"`, strips `%`/`!` magics, and feeds Python AST scanner.
-  - `.ts/.tsx/.js/.mjs/.jsx/.cjs`: `ts_parser.py` extracts Vercel `ai`, `@ai-sdk/*`, `openai`, `anthropic`, and HTTP fetch calls.
-  - `.yaml/.yml/.json/.toml/.md/.txt/.prompt/.jinja/.j2`: `prompt_scanner.py` recursively extracts prompt templates (using stdlib `tomllib` for `.toml`).
-  - `.go/.java/.rb/.rs/.cs/.php/.swift/.kt`: `_scan_generic_code_file` matches LLM model literals (`gpt-*`, `claude-*`, `gemini-*`, `llama-*`, `deepseek-*`, `mistral-*`, `qwen*`) and provider URLs (`openrouter.ai`, `api.openai.com`, `api.anthropic.com`, `api.groq.com`, `generativelanguage.googleapis.com`).
-- **Safe Archive Unpacking (`_extract_zip_safely` & `extract_uploaded_files`)**:
-  - Rejects path traversal (`..`, leading `/`, `:`), skips `SKIP_DIRS` (`.venv`, `node_modules`, `__pycache__`, `.git`), drops NUL-byte binaries, enforces **<= 500 files / <= 25 MB** uncompressed limit.
-- **Universal Trace Normalization & Graph Synthesis (`runtime_collector.py`, `generic_traces.py`)**:
-  - Accepts OTel `resourceSpans`, AWO Proxy traces, Target-MAS `agent_executions` (handling both list and single-dict payloads), CSV, JSONL/NDJSON, or arbitrarily named `.json` trace exports detected via `_looks_like_trace_json()` peeking keys (`"resourceSpans"`, `"agent_executions"`, `"trace_id"`, `"run_id"`, `"spans"`).
-  - When traces arrive without source code, `synthesize_graph_from_traces()` reconstructs sequential observed execution edges and `AgentNode` entries directly from trace spans.
+Every algorithm below follows one design rule: **use deterministic AST, graph theory, SQL/Pandas math, and statistical guardrails first—and only spend LLM tokens on minified diffs when deterministic checks cannot decide.**
+
+### 4.1 Universal Ingestion, Framework Compatibility Matrix & Trace Synthesis (`awo/drop_in.py`, `awo/ingestion/*`)
+
+`PolyglotCodeAnalyzer` (`awo/ingestion/code_analyzer.py`) converts arbitrary files into a single framework-neutral `WorkflowGraph` (`awo/ir/models.py`):
+
+| Stack / Framework User Brings | How AWO Scans Code Static Structure | 6-Engine Plan & Auto-Diff Support | Status & Notes |
+| :--- | :--- | :--- | :--- |
+| **LangGraph (`StateGraph`)** | `awo/ingestion/python_parser.py` extracts `add_node(id, fn)`, `add_edge`, `add_conditional_edges`, `state["key"]` reads, and returned dict keys. | Full plan across all 6 engines + lossless LibCST diffs. | **First-class native support.** |
+| **CrewAI / PydanticAI / OpenAI Agents SDK** | Captures `*Agent(...)`, `Task(agent=..., context=[...])`, tools, purity, prompts, and legacy `AGENT_ID`/`ROLE`/`GOAL`/`BACKSTORY` modules. | Full plan + LibCST codemods. | **First-class native support.** |
+| **Plain OpenAI / Anthropic / Groq / Google GenAI / LiteLLM / LangChain / `requests` / `httpx` / `.ipynb`** | Walks AST function calls, SDK kwargs, raw HTTP `"model"` JSON payloads, notebook code cells (`_scan_ipynb_file`), and intra-function variable def-use edges (`a = f(); b(a)`). | Full plan + LibCST codemods (incl. raw dict `"model"` swaps). | **First-class native support.** |
+| **TypeScript / JavaScript** (`ai`, `@ai-sdk/*`, OpenAI/Anthropic JS, `fetch`) | `awo/ingestion/ts_parser.py` extracts model calls, system/user prompts, and async boundaries across `.ts/.tsx/.js/.mjs/.jsx/.cjs`. | Full plan + `awo/codemods/ts_codemod.py` comment-preserving patches. | **First-class native support.** |
+| **Google ADK (`google.adk.agents`)** | Detects `google` imports and `*Agent(...)` / `LlmAgent(...)` calls, `name=`, `model=`, `tools=[...]`, and tool purity; model swaps work via LibCST. | Partial static plan (model routing + basic node stats); **2 current gaps** if no traces supplied: (1) ADK singular `instruction=` / `output_key=` kwargs aren't extracted into `PromptTemplate`/`output_fields` yet (parser reads `instructions`/`system_prompt`/`goal`), and (2) `SequentialAgent` / `ParallelAgent` / `LoopAgent` `sub_agents=[...]` orchestration edges aren't auto-wired from static AST yet. | **Partial static (full when paired with OTel/JSONL traces or MCP).** |
+| **Go / Java / Ruby / Rust / C# / PHP / Swift / Kotlin / YAML / TOML / MD / Jinja** | `awo/ingestion/prompt_scanner.py` recursively extracts YAML/JSON/TOML/Markdown/Jinja prompts (`tomllib` for `.toml`) and detects LLM model literals (`gpt-*`, `claude-*`, `gemini-*`, `llama-*`, `deepseek-*`, `mistral-*`, `qwen*`) + provider endpoints in polyglot source. | Full Pareto ROI plan + advisory diffs (IDE coding agent applies natively via Option 2). | **Supported (polyglot scan).** |
+| **Unknown / Custom Framework or Trace-Only Drop** | `synthesize_graph_from_traces()` (`awo/ingestion/generic_traces.py`) reconstructs `AgentNode`s + observed `a -> b` execution edges directly from OTel `resourceSpans`, AWO Proxy spans, Target-MAS `agent_executions`, CSV, JSONL/NDJSON, or arbitrarily named `.json` trace files (`_looks_like_trace_json()`). | Full telemetry-driven ROI plan (caching, model routing, parallelization, blob offload). | **100% framework-agnostic.** |
+
+- **Safe Archive & Upload Extraction (`_extract_zip_safely` in `awo/drop_in.py` & `extract_uploaded_files` in `Target-MAS-Dataset-main/api/services/enterprise_service.py`)**: Blocks `..` path traversal and drive letters, skips `SKIP_DIRS` (`.venv`, `node_modules`, `__pycache__`, `.git`), drops binary NUL-byte files, and caps uploads at **500 files / 25 MB** uncompressed.
 
 ### 4.2 Token-Minimal Indexing, Budget Packing & Sandboxed Data Analyst (`awo/indexing/*`, `awo/analyst/*`)
-- **`TraceIndex` SQLite Schema (`trace_index.py`)**:
-  1. `traces (trace_id PK, workflow_id, source_format, status, timestamp, total_latency_ms, prompt_tokens, completion_tokens, total_tokens, total_cost_usd, input_hash)`
-  2. `spans (span_id PK, trace_id, workflow_id, node_id, name, model_id, provider, latency_ms, prompt_tokens, completion_tokens, total_tokens, cached_tokens, cost_usd, prompt_hash, status, error_text, output_keys_json, output_bytes)`
-  3. `nodes (workflow_id, node_id [PK], framework, kind, model_id, provider, source_file, start_line, end_line, prompt_tokens, prompt_hash, is_validation_gate, pure_computation, tools_json, input_fields_json, output_fields_json, system_prompt)`
-  4. `edges (workflow_id, source_node, target_node, edge_kind, fields_json)`
-  5. `field_stats (workflow_id, node_id, field_name [PK], dtype, avg_bytes, max_bytes, est_tokens, null_rate, nunique_count, sample_preview)`
-- **`HybridSearchIndex` (`search_index.py`)**: Combines TF-IDF cosine similarity + inverted symbol overlap to inject strictly Top-K relevant artifacts instead of full repos.
+
+**Why:** Sending 500 raw JSON traces or nested 10 KB tool payloads to an LLM wastes 80–95% of input tokens and triggers context truncation. AWO treats traces like a **SQL + Pandas database**:
+- **`TraceIndex` (`awo/indexing/trace_index.py`)**: Normalizes traces into 5 SQLite WAL tables (`traces`, `spans`, `nodes`, `edges`, `field_stats`) computing per-field byte size, null rate, distinct count, and approximate tokens without sending raw payloads.
+- **`HybridSearchIndex` (`awo/indexing/search_index.py`)**: Scores queries using `0.70 * TF-IDF cosine + 0.30 * inverted symbol overlap` so only the Top-K relevant code/span snippets are ever retrieved.
 - **`budget_packer.py` Token-Cutting Primitives**:
-  - `pack_field_profiles`: Converts nested objects/arrays into compact statistical signatures (`dtype`, `count`, `null_pct`, `avg_bytes`, `max_bytes`, `avg_tokens`, `nunique`, `sample_preview`) — fixing unbounded nested-dict leaks in handoff & evaluation prompts.
-  - `pack_json_diff`: Compares `baseline` vs `optimized` outputs, collapses unchanged fields to `unchanged_key_count` + `identical_decision_keys`, and sends ONLY differing keys within `max_chars=2400` (saving ~70–95% of judge prompt tokens).
-  - `dedupe_prompt_group`: Factors shared boilerplate instruction lines (`>= 24` chars appearing in `>= 2` agents) and shared `backstory` values into top-level `shared_instructions` / `shared_backstory`, omits empty optional fields, and replaces already-covered goals/tasks with `[in_prompt]`.
-  - `pack_agent_evidence_card`: Summarizes role, prompt excerpt on line boundaries, execution order shapes, and output key types (`< 900`–`1800` chars).
-- **`TraceAnalyst` (`trace_analyst.py`)**:
-  - **Zero-Token Recipes**: `cost_pareto`, `latency_bottlenecks`, `handoff_bloat`, `error_clusters`, `cache_opportunities`, `retry_loops`.
-  - **AST-Whitelisted Sandbox (`validate_ast_safety`)**: Restricts generated Python scripts to `{"pandas", "numpy", "math", "statistics", "json", "collections"}` and safe builtins (`abs`, `all`, `any`, `bool`, `dict`, `enumerate`, `float`, `int`, `isinstance`, `len`, `list`, `max`, `min`, `range`, `round`, `set`, `sorted`, `str`, `sum`, `tuple`, `zip`), binding read-only copies of `df_traces`, `df_spans`, `df_nodes`, `df_edges`, `df_field_stats`.
+  - `pack_field_profiles`: Replaces massive nested objects with compact statistical profiles (`dtype`, `count`, `null_pct`, `avg_bytes`, `max_bytes`, `avg_tokens`, `nunique`, `sample_preview`).
+  - `pack_json_diff`: Compares Before vs. After outputs, collapses all identical keys into `unchanged_key_count` + `identical_decision_keys`, and sends **only changed keys** (`max_chars=2400`) — cutting LLM judge tokens by 70–95%.
+  - `dedupe_prompt_group`: Extracts shared instruction lines (`>= 24` chars appearing in `>= 2` agents) and shared `backstory` strings once into `shared_instructions` / `shared_backstory`.
+  - `pack_agent_evidence_card`: Builds line-bounded evidence cards (`< 900`–`1800` chars) instead of raw dumps.
+- **`TraceAnalyst` (`awo/analyst/trace_analyst.py`)**:
+  - **6 Zero-Token Deterministic Recipes:** `cost_pareto`, `latency_bottlenecks`, `handoff_bloat`, `error_clusters`, `cache_opportunities`, `retry_loops` run pure SQL/Pandas aggregations with **zero LLM API calls**.
+  - **AST-Whitelisted Sandbox (`validate_ast_safety`):** When answering custom natural-language questions, LLM-generated analysis scripts are AST-checked to allow only `{"pandas", "numpy", "math", "statistics", "json", "collections"}` and safe built-ins over read-only copies of `df_traces`, `df_spans`, `df_nodes`, `df_edges`, `df_field_stats` (blocking I/O, `exec`, network, and unsafe attributes).
 
-### 4.3 The 6 Research-Grade Optimization Engines & Cross-Engine Pareto Frontier (`awo/optimizers/*`)
-1. **Caching (`caching.py`)**: Detects dynamic slots (`{today}`, `{timestamp}`) breaking prefix KV cache reuse + duplicate canonical prompt clusters across traces.
-2. **Model Routing (`model_routing.py`)**: Scores complexity in `[0.05, 0.95]` via regex task markers, tool count, validation gate flag, mean completion tokens, and empirical determinism:
-   - `complexity <= 0.42`: Direct light-tier swap (`direct_fast_route`).
-   - `0.42 < complexity <= 0.65`: FrugalGPT 2-stage cascade (`frugalgpt_cascade`, assuming ~15% escalation).
-   - `complexity > 0.65`: Evaluates balanced medium tier only if baseline is heavy and cost reduction >= 12%.
-3. **Parallelization (`parallelization.py`)**: Verifies topological reachability independence, zero def-use data edges, and pure-computation barrier (`pure_computation=True`, no mutating DB/file side effects) + computes CPM Amdahl latency reduction.
-4. **Prompt Optimization (`prompt_opt.py`)**: `tiktoken` structural compression & optional OpenRouter GEPA-lite reflection preserving `MUST`/`NEVER`/JSON keys/`{slot}` invariants.
-5. **Topology (`topology.py`)**: Eliminates pass-through wrapper hops, compiles deterministic regex/lookup nodes to zero-token code, and performs DP adjacent-chain consolidation while strictly blocking validation-gate merges.
-6. **Handoff (`handoff.py`)**: Recursive JSONPath def-use projection pruning unconsumed upstream fields and substituting oversized payloads via `ArtifactStore` pointers.
-- **Orchestrator (`orchestrator.py`)**: Detects conflicts (e.g., merging two nodes in topology invalidates single-node routing candidates on those nodes) and extracts Non-Dominated Pareto Frontier candidates (`select_pareto_candidates`).
+### 4.3 The 6 Optimization Engines (How Every Parameter Is Optimized)
 
-### 4.4 Target-MAS 5-Dimension Discovery (`Target-MAS-Dataset-main/optimization_agent/`)
+#### Engine 1 — Caching & KV Prefix Alignment (`awo/optimizers/caching.py`)
+1. **Prefix KV Stability:** Checks the first `300` chars of `system_prompt` (length `>= 120`) for volatile template variables (`timestamp`, `current_time`, `now`, `date`, `today`, `request_id`, `trace_id`, `uuid`, `run_id`) or `prefix_cacheable_ratio < 0.45`. *Why:* Even one changing date at the start of a system prompt destroys provider KV prefix reuse on every single call. *Decision:* Reorder volatile fields to the end (and add OpenRouter `cache_control`), lifting static prefix share to `0.70` and pricing exact cached-token savings (`latency_reduction = gain_ratio * 22%`).
+   - *On `acme_invoice_pipeline`:* Flags `intake_parser`'s `"Today is {current_date}..."` prefix.
+2. **Causal Exact + Semantic Cache Simulation:** For nodes with `>= 4` trace prompts, counts `SHA-256` exact matches and builds a `TfidfVectorizer(ngram_range=(1, 2), sublinear_tf=True)` similarity matrix. Uses a strictly **causal (no-lookahead)** loop: request $i > 0$ only hits if $\max_{j < i} \text{cosine}(i, j) \ge 0.88$. Emits `cache_semantic_<node>` only when simulated `hit_rate >= 8%` (`latency_reduction = hit_rate * 92%`, `cost_reduction = hit_rate * 100%`).
+
+#### Engine 2 — FrugalGPT / RouteLLM Complexity-Scored Model Routing (`awo/optimizers/model_routing.py`)
+Scores every non-deterministic node's complexity $s \in [0.05, 0.95]$ (`score_task_complexity`) from static code + empirical stats:
+- Start at baseline `0.45`.
+- **Simple syntax signals** (`extract`, `parse`, `classify`, `categorize`, `label`, `tag`, `json`, `schema`, `boolean`, `format`, `intake`, `triage`, `filter`, `detect`, `validate`) when zero hard signals appear: `-min(0.22, hits * 0.06)`.
+- **Deep reasoning signals** (`architect`, `prove`, `theorem`, `synthesize`, `deep research`, `negotiate`, `legal brief`, `multi-step`, `complex strategy`, `code review`): `+min(0.32, hits * 0.12)`.
+- **Tools & Guardrails:** `>= 2` tools adds `+0.12`; `0` tools subtracts `-0.05`; `is_validation_gate == True` adds `+0.10` (protects compliance/approval nodes).
+- **Telemetry (`call_count >= 2`):** `mean_completion_tokens <= 220` subtracts `-0.10` (`>= 900` adds `+0.15`); `output_determinism_score >= 0.70` subtracts `-0.08`.
+- **3 Routing Policies (pricing pulled from `MODEL_PRICING_CATALOG` for active provider):**
+  1. $s \le 0.42$ (`direct_fast_route`, low risk): Switch straight to cheapest actively hosted `light` model (`latency_reduction = 25%`).
+  2. $0.42 < s \le 0.65$ (`frugalgpt_cascade`, medium risk): Try `light` model first and escalate an assumed `15%` low-confidence/invalid outputs back to the heavy model (`effective_cost = 0.85 * light + 0.15 * heavy`).
+  3. $s > 0.65$ (`pareto_medium_route`): Only swaps a `heavy` node to `medium` if cost drops by `>= 25%`.
+  - **ROI Floor:** Any route saving `< 12%` (`eff_1k >= cur_1k * 0.88`) is discarded.
+  - *On `acme_invoice_pipeline`:* `intake_parser` scores `~0.18` -> routed from `openai/gpt-oss-120b` to `light` tier; `compliance_approver` scores high (`is_validation_gate=True`) -> kept untouched.
+
+#### Engine 3 — Def-Use Independence + Purity Barrier Parallelization (`awo/optimizers/parallelization.py`)
+1. Runs Kahn's topological sort over `graph.edges` to group nodes into independent waves $W_0, W_1, \dots$ having **zero direct or transitive data dependency** on each other.
+2. Enforces a **Side-Effect Purity Barrier (`_has_side_effect_conflict`)**: All pure nodes (`pure_computation=True`) run together safely; if multiple impure nodes share a mutating side effect (e.g., two DB writers), conflicting nodes are partitioned out to prevent race conditions.
+3. Computes **Amdahl's Law** savings: `saved_ms = sum(L_wave) - max(L_wave)`, `amdahl_speedup = sum(L_wave) / max(L_wave)`, and keeps candidates reducing total critical-path workflow latency by `>= 5.0%`.
+   - *On `acme_invoice_pipeline`:* `po_matcher` (`1200 ms`) and `tax_validator` (`1100 ms`) parallelize via `asyncio.gather`, saving `1100 ms` (`1.92x` branch speedup).
+
+#### Engine 4 — Invariant-Preserving Prompt Compression & GEPA-Lite (`awo/optimizers/prompt_opt.py`)
+1. Measures baseline system prompt using `tiktoken` (`cl100k_base`); skips prompts `< 24` tokens.
+2. **Stage 1 (`compress_prompt_preserving_invariants`):** Before editing, snapshots 3 mandatory invariants: (a) every `{placeholder}` slot, (b) every constraint keyword (`MUST`, `NEVER`, `ONLY`, `STRICT`, `JSON`, `REQUIRED`), and (c) every `output_fields` / schema field name. Strips verbose conversational filler (`"Please ensure that you carefully"`, `"in order to"`, etc.) and deduplicates repeated lines. **If ANY snapshot invariant is lost, auto-reverts immediately to the original prompt.**
+3. **Stage 2 (`build_openrouter_reflect_fn`):** Optionally sends pre-compressed prompt to OpenRouter (`temperature=0.0`, JSON mode) — **skipping the LLM call altogether if Stage 1 already cut `>= 30%`** (or prompt `< 60` tokens) — and keeps the result only if token count dropped AND all `{slots}` remain intact. Emits candidate when `saved_tokens >= 4`.
+   - *On `acme_invoice_pipeline`:* Compresses `"Please ensure that you carefully extract valid JSON..."` on `intake_parser` while guaranteeing `{current_date}`, `JSON`, `vendor`, `amount`, `currency` stay intact.
+
+#### Engine 5 — Topology Optimization: Compilation, Pruning & DP Chain Merge (`awo/optimizers/topology.py`)
+1. **Deterministic Rule-to-Code Compilation (`topo_rule_<node>`):** Triggers if prompt matches rule keywords (`if amount >=`, `arithmetic`, `regex`, `threshold`, `lookup table`, `formula`, `sum`, `exact match`, `rule-based`) **OR** telemetry has `call_count >= 3`, `output_determinism_score >= 0.85`, and `completion_tokens <= 80`. Replaces the LLM call with plain Python (`100%` token/cost reduction, `90%` latency drop).
+   - *On `acme_invoice_pipeline`:* Compiles `amount_threshold_check` directly into Python.
+2. **Pass-Through Pruning (`topo_prune_<node>`):** Eliminates trivial wrapper steps (`format only`, `pass through`, `reformat`, `wrap in json`, `echo`) when `prompt_tokens <= 200` and `completion_tokens <= 120`.
+3. **DP Adjacent-Chain Consolidation (`topo_consolidate_*`):** Finds strictly linear sub-chains (`out_degree == 1` -> `in_degree == 1`), splits out **and protects** all `is_validation_gate`, `pure_computation == False`, `deterministic`, and already-targeted nodes, then runs Dynamic Programming over merge windows of size 2–3 bounded by `sum(tokens) <= 0.65 * model.context_window`, saving `~35%` duplicated handoff prompt overhead per eliminated hop. (Strict guardrail: `compliance_approver` is never merged.)
+
+#### Engine 6 — Transitive JSONPath Handoff Pruning & ArtifactStore (`awo/optimizers/handoff.py`)
+1. **Def-Use Field Projection (`handoff_proj_<prod>_to_<cons>`):** For each edge, walks all reachable downstream consumers (`_reachable_downstream_inputs`) and unions every field they read. Any `producer.output_fields` key never consumed anywhere downstream is pruned cleanly (`tok_saved = cons_prompt_tokens * min(0.55, pruned/outputs) * 0.45`).
+   - *On `acme_invoice_pipeline`:* Drops `raw_ocr_dump` and `debug_trace` leaving `intake_parser` because downstream nodes only consume `vendor`, `amount`, `currency`.
+2. **Large-Blob Offload (`handoff_artifact_<node>`):** Flags any runtime `output_payload` field `>= 2048` bytes (`artifact_byte_threshold`) and replaces raw inline propagation with content-addressed `artifact://sha256/<16-hex>` handles resolved via `ArtifactStore`.
+
+### 4.4 Cross-Engine Conflict Resolution & Pareto Frontier (`awo/optimizers/orchestrator.py`)
+
+`OptimizationOrchestrator.build_plan()` prevents incompatible optimizations from stacking illegally:
+1. **Conflict Graph (`detect_plan_conflicts`):** Any node targeted by `deterministic_compile` or `prune_passthrough` conflicts with all other optimizations on that node; any chain merged by `dp_chain_consolidation` conflicts with per-node routing, parallelization, or handoff candidates inside that group. (On our example, compiling `amount_threshold_check` to Python blocks routing `amount_threshold_check` to a cheaper LLM.)
+2. **Confidence-Weighted Greedy Bundle:** Sorts candidates by `(savings_usd_per_1k * 100 + latency_reduction_pct * 0.5) * confidence` and accumulates non-conflicting winners for monthly ROI (`sum(savings_1k) * monthly_run_volume / 1000`).
+3. **Non-Dominated Pareto Frontier (`select_pareto_candidates`):** Identifies every configuration not strictly dominated across all 3 objectives — **maximize savings USD per 1k runs, maximize latency reduction %, minimize risk tier (`low < medium < high`)** — without inventing arbitrary weighted scores.
+
+### 4.5 Lossless AST Codemods (`awo/codemods/python_codemod.py`, `awo/codemods/ts_codemod.py`)
+
+Why LibCST instead of full-file LLM rewrites? Concrete Syntax Trees preserve every comment, docstring, whitespace, and unrelated line while rewriting only verified AST nodes:
+- **Scope Tracking:** `visit_FunctionDef` / `leave_FunctionDef` matches edits strictly inside the target `node_id` function.
+- **Targeted Rewrites:** `leave_Call` injects `base_url=...` (OpenAI/AsyncOpenAI/Groq) and rewrites `model="..."` SDK kwargs; `leave_DictElement` rewrites raw HTTP JSON `{"model": "..."}` dicts; `leave_SimpleString` swaps exact compressed prompts.
+- **Safety Gate:** Every rewritten file must pass `ast.parse(new_source)` before generating git-compatible `unified_diff`s (rejecting invalid transforms automatically). Works identically on multi-file repos and single dropped files.
+
+### 4.6 4-Tier Behavioral Equivalence Gate & Paired Bootstrap 95% CI (`awo/evaluation/gate.py`, `awo/evaluation/equivalence.py`)
+
+`VerificationGate.evaluate()` audits `(baseline_output, optimized_output)` shadow sample pairs before rollout:
+1. **Tier 0 (`min_tier0_pass_rate = 1.0`):** Zero runtime errors; valid JSON/schema parity whenever baseline returned JSON (`0` LLM calls).
+2. **Tier 1 (`min_tier1_score = 0.80`, `max_decision_flips = 0`):** Flattens canonical JSON structures (ignoring dynamic UUID/timestamp noise), scores structural key/value F1 + numeric tolerance, and enforces **exact equality on boolean/enum decision leaves** (`decision`, `approved`, `status`, `verdict`, etc.). If even **1 sample flips** (`APPROVE` -> `REJECT`), the candidate is immediately **REJECTED** (`0` LLM calls).
+3. **Tier 2 (`min_tier2_cosine = 0.75`):** Computes local TF-IDF cosine similarity over unstructured prose (`0` LLM calls).
+4. **Tier 3 (Optional, `min_tier3_judge_score = 0.75`):** `build_openrouter_judge_callable()` sends **only** `pack_json_diff(a, b, max_chars=2400)` first to TypeSafe JEV (`typesafe/jev-1.14`, accepting fast-pass confidence `>= 0.85` / `<= 0.15`), falling back to OpenRouter fast tier. `evaluate_swap_consistent_pair()` evaluates both `(A, B)` and `(B, A)` orderings to defeat LLM position bias, and `grey_zone_only=True` skips obvious deterministic passes/failures to minimize judge spend.
+5. **Paired Bootstrap 95% CI (`paired_bootstrap_ci`):** Resamples paired baseline-vs-optimized runs to compute 95% confidence intervals on latency, token, and USD cost deltas + `select_pareto_verified_configs()`.
+
+### 4.7 Runtime Proxy, Two-Tier Semantic Cache, Pools & SHA-256 Ledger
+
+- **Embedded & Standalone Live Proxy (`awo/gateway/proxy.py`, `Target-MAS-Dataset-main/api/services/enterprise_service.py`):** OpenAI-compatible `/chat/completions` first checks `TwoTierSemanticCache`, then routes via `_choose_routed_model(requested_model, messages, policy, has_tools)`: skips tool-calling/hard-reasoning/long (`> 1800` tokens) prompts, downgrades simple extraction/JSON/short (`<= 400` tokens or `aggressive` policy) prompts only when the target saves `> 15%`, and records every call live into `SessionStore` + `SavingsLedger`.
+- **`TwoTierSemanticCache` (`awo/providers/cache.py`):** SQLite WAL `llm_cache` checks Tier-1 `SHA-256` exact match (`compute_exact_key`), then Tier-2 TF-IDF cosine similarity (`threshold=0.92`, `TTL=86400s`), plus KV prefix tracking (`compute_prefix_hash`). Cache hits return in `~0.5 ms` at zero upstream token cost.
+- **`GroqPoolProvider` (`awo/providers/groq_pool.py`, `groq_slots.py`):** Parses Go-style reset headers (`parse_duration_seconds`), scores up to 20 keys by RPM/TPM headroom, auto-cools 429/TPD exhausted slots, and fails over cleanly across benchmark workers.
+- **`OpenRouterProvider` (`awo/providers/openrouter.py`):** Routes with `provider: {"sort": "throughput"}`, wraps static system prompt blocks with `cache_control`, records `usage.cost` & `reasoning_tokens`, fast-fails immediately on HTTP `402`, and exposes `call_jev(...)` to `typesafe/jev-1.14`.
+- **`SavingsLedger` (`awo/billing/savings_ledger.py`):** Appends tamper-evident SQLite rows chaining `entry_hash = SHA256(entry_id, tenant_id, workflow_id, mechanism, model_requested, model_routed, tokens_saved, baseline_cost_usd, optimized_cost_usd, saved_usd, prev_hash, created_at)`, verifies ledger integrity, and generates automated **20% gain-share invoices**.
+
+### 4.8 Dynamic Scaling & Honest Practical Limits
+
+- **Arbitrary Agent Count (`1..50+`):** Zero hardcoded agent counts anywhere in `awo/` IR, SQLite indexing, 6 optimization engines, or `SessionStore`. In [`officeLayout.ts`](file:///c:/Users/Chait/Downloads/Desktop/Agentic-Workflow-Optimizer-Final/Target-MAS-Dataset-main/frontend/src/office/officeLayout.ts): `0` agents renders the 3-option launchpad; `1` agent centers the desk at `(340, 290)`; `2–13` agents fill a 2–4 column grid beside the Final Review Desk; `14+` agents widen to 5 columns and dynamically increase canvas height (`190 + rows * 115`).
+- **Four Intentional Safety / UX Bounds:**
+  1. Browser multipart / `.zip` uploads cap at **500 files / 25 MB** (local CLI `awo drop` & local MCP `repo_path` have no upload cap).
+  2. Browser trace replay snapshot in `awo_sessions` stores up to **15 traces x 25 spans** (while full `TraceIndex` SQLite analysis indexes 100% of traces/spans).
+  3. Markdown audit tables highlight the **top 10–20** highest-ROI candidates (full lists live in JSON, Human Gate, and Office lenses).
+  4. Above browser WebGL max texture height (`~150+` vertical desks), `OfficeCanvas.tsx` degrades cleanly to an interactive HTML card grid.
+
+### 4.9 Target-MAS 5-Dimension Discovery (`Target-MAS-Dataset-main/optimization_agent/`)
+
 - **Dynamic Graph & Model Filtering (`discovery.py`)**:
   - `_norm_agent_id()` strips `"agent:"` prefixes and ignores `_NON_DEPENDENCY_RELS = {"observed_execution_order", "agent_task_assignment", "function_call", "agent_invocation"}` when building transitive reachability.
   - Parallelization orders nodes by observed runtime execution rank before greedily pairing disjoint independent agents sorted by latency savings `min(lat_a, lat_b)`.
   - Model selection excludes `_HIGH_STAKES_TERMS` (`final_review`, `fact_check`, `approval`, `compliance`, `audit`, `deviation`, `legal`, `risk`, `decision`, `judge`, `synthesis`, `strateg`), prioritizes `_ROUTINE_TERMS`, and falls back cleanly on unstructured repos to non-high-stakes agents with `0 < mean_tokens <= 1500`.
 - **Dimension B (Consolidation)**: 70% model context window pre/post checks (`token_budget.py`), 50% cumulative token chain segmentation (`segmentation.py`), semantic validation classifier (`validator_classifier.py`), deduplicated unified prompt generation (`prompt_combiner.py`).
 - **Dimension D (Model Selection via JEV)**: Hard eligibility filter rejects unhosted/deprecated models & checks context/tools (`eligibility_filter.py`), runs 2-agent JEV LangGraph (`Agent 1` requirements -> `Agent 2` selector on `typesafe/jev-1.14` via OpenRouter first, direct TypeSafe fallback).
-
-### 4.5 Providers, Caching, Codemods, Verification Gate & SHA-256 Ledger
-- **`GroqPoolProvider` (`groq_pool.py`, `groq_slots.py`)**: Parses Go-style duration headers (`parse_duration_seconds`), scores slots by remaining RPM/TPM headroom, auto-cools 429/TPD exhausted slots, and fails over cleanly across up to 20 keys.
-- **`OpenRouterProvider` (`openrouter.py`)**: Routes with `provider: {"sort": "throughput"}`, wraps static system prompt blocks with `cache_control` when supported, records `usage.cost` & `reasoning_tokens`, fast-fails immediately on HTTP `402` (insufficient credits), and exposes `call_jev(...)` to `typesafe/jev-1.14`.
-- **`TwoTierSemanticCache` (`cache.py`)**: SQLite WAL table `llm_cache` supporting Tier-1 SHA-256 exact match (`compute_exact_key`), Tier-2 TF-IDF cosine similarity (`threshold=0.92`), and prefix hash observation (`compute_prefix_hash`).
-- **`VerificationGate` (`gate.py`, `equivalence.py`)**:
-  - **Tier 0**: Schema / JSON parse parity (`min_tier0_pass_rate = 1.0`).
-  - **Tier 1**: ID-safe flattened canonical structural & decision leaf match (`min_tier1_score = 0.80`, **`max_decision_flips = 0`**).
-  - **Tier 2**: Semantic TF-IDF cosine (`min_tier2_cosine = 0.75`).
-  - **Tier 3**: Optional A/B swap-consistent diff-only OpenRouter LLM judge (`min_tier3_judge_score = 0.75`) + paired bootstrap 95% CIs on latency/cost deltas.
-- **`SavingsLedger` (`savings_ledger.py`)**: Appends SQLite rows chaining `entry_hash = SHA256(entry_id, tenant_id, workflow_id, mechanism, model_requested, model_routed, tokens_saved, baseline_cost_usd, optimized_cost_usd, saved_usd, prev_hash, created_at)` and generates 20% gain-share invoices.
 
 ---
 
