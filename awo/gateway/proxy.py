@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from awo.billing.savings_ledger import SavingsLedger
 from awo.config import AWOSettings
 from awo.engine.activity_log import emit_activity
+from awo.engine.session_store import record_proxy_session_call
 from awo.providers.base import (
     MODEL_PRICING_CATALOG,
     BaseLLMProvider,
@@ -237,6 +238,7 @@ def create_proxy_app(
                 response.headers["X-AWO-Model-Routed"] = payload.model
                 response.headers["X-AWO-Saved-USD"] = f"{sav_entry.saved_usd:.8f}"
                 emit_activity(db_path=db_path, session_id=x_awo_workflow, source="proxy_api", stage="proxy_cache", status="completed", title=f"Proxy Cache HIT ({payload.model})", detail=f"tenant={x_awo_tenant}", metrics={"saved_usd": round(sav_entry.saved_usd, 6)})
+                record_proxy_session_call(db_path=db_path, workflow_id=x_awo_workflow, requested_model=payload.model, routed_model=payload.model, cache_status=f"HIT-{cached_resp.cache_tier or 'exact'}", latency_ms=0.5, prompt_tokens=cached_resp.usage.prompt_tokens, completion_tokens=cached_resp.usage.completion_tokens, baseline_cost_usd=baseline_cost, optimized_cost_usd=0.0, saved_usd=sav_entry.saved_usd, provider=prov.provider_name, response_preview=cached_resp.content)
                 return {
                     "id": cached_resp.raw_id or f"chatcmpl-{uuid.uuid4().hex[:10]}",
                     "object": "chat.completion",
@@ -305,6 +307,7 @@ def create_proxy_app(
         response.headers["X-AWO-Model-Routed"] = routed_model
         response.headers["X-AWO-Saved-USD"] = f"{saved_usd:.8f}"
         emit_activity(db_path=db_path, session_id=x_awo_workflow, source="proxy_api", stage="proxy_route", status="completed", title=f"Proxy Route {payload.model} -> {routed_model}", detail=route_reason, metrics={"saved_usd": round(saved_usd, 6)})
+        record_proxy_session_call(db_path=db_path, workflow_id=x_awo_workflow, requested_model=payload.model, routed_model=routed_model, cache_status="MISS", latency_ms=upstream_resp.latency_ms, prompt_tokens=upstream_resp.usage.prompt_tokens, completion_tokens=upstream_resp.usage.completion_tokens, baseline_cost_usd=baseline_cost, optimized_cost_usd=opt_cost, saved_usd=saved_usd, provider=prov.provider_name, route_reason=route_reason, response_preview=upstream_resp.content)
 
         return {
             "id": upstream_resp.raw_id or f"chatcmpl-{uuid.uuid4().hex[:10]}",

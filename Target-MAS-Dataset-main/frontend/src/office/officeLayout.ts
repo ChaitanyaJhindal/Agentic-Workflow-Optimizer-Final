@@ -29,6 +29,7 @@ export interface DeskPlacement {
   consolidatedInto: string | null;
   absorbedAgents: string[];
   promptCompressedPct: number | null;
+  cacheBadge: string | null;
   telemetry: AgentRuntimeTelemetry;
 }
 
@@ -141,10 +142,14 @@ export function buildOfficeLayout(params: {
 
   const workerAgents = agents.filter((a) => a.agent_id !== managerAgentId);
   const managerAgent = agents.find((a) => a.agent_id === managerAgentId);
-  const cols = Math.min(4, Math.max(2, Math.ceil(Math.sqrt(Math.max(1, workerAgents.length) * 1.4))));
+  const cols =
+    workerAgents.length > 12
+      ? 5
+      : Math.min(4, Math.max(2, Math.ceil(Math.sqrt(Math.max(1, workerAgents.length) * 1.4))));
   const rows = Math.max(1, Math.ceil(workerAgents.length / cols));
+  const layoutHeight = rows > 4 ? Math.max(height, 190 + rows * 115) : height;
   const cellW = Math.floor(620 / cols);
-  const cellH = Math.floor(395 / Math.max(2, rows));
+  const cellH = Math.floor((layoutHeight - 205) / Math.max(2, rows));
 
   const createDesk = (agent: AgentProfile, x: number, y: number, isManager: boolean): DeskPlacement => {
     const tel = telemetry[agent.agent_id] ?? {
@@ -178,6 +183,7 @@ export function buildOfficeLayout(params: {
       consolidatedInto: visuals.consolidatedIntoMap.get(agent.agent_id) ?? null,
       absorbedAgents: visuals.absorbedByMap.get(agent.agent_id) ?? [],
       promptCompressedPct: visuals.promptPctMap.get(agent.agent_id) ?? null,
+      cacheBadge: visuals.cacheBadgeMap.get(agent.agent_id) ?? null,
       telemetry: {
         ...tel,
         state: isBaseline && !tel.speech_bubble ? 'idle' : tel.state,
@@ -196,7 +202,11 @@ export function buildOfficeLayout(params: {
       false
     );
   });
-  if (managerAgent) desks.push(createDesk(managerAgent, 844, 112, true));
+  if (managerAgent) {
+    const mx = agents.length === 1 ? 340 : 844;
+    const my = agents.length === 1 ? 290 : 112;
+    desks.push(createDesk(managerAgent, mx, my, true));
+  }
 
   const parallelClusters: ParallelClusterVisual[] = [];
   const grouped = new Map<number, DeskPlacement[]>();
@@ -221,10 +231,10 @@ export function buildOfficeLayout(params: {
 
   return {
     width,
-    height,
+    height: layoutHeight,
     modeLabel: isBaseline
-      ? 'ORIGINAL TARGET MAS (HISTORICAL SNAPSHOT)'
-      : `OPTIMIZED VIEW (${activeDimension.replace(/_/g, ' ').toUpperCase()})`,
+      ? 'ORIGINAL CODEBASE GRAPH (BASELINE)'
+      : `OPTIMIZED DYNAMIC VIEW (${activeDimension.replace(/_/g, ' ').toUpperCase()})`,
     stations: OFFICE_STATIONS,
     desks,
     handoffEdges: visuals.handoffEdges,

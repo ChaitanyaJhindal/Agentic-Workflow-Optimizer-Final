@@ -1,5 +1,5 @@
 import React from 'react';
-import { Columns, Layers, Cpu, Scissors, FileText, GitMerge, History } from 'lucide-react';
+import { Columns, Layers, Cpu, Scissors, FileText, GitMerge, History, Zap } from 'lucide-react';
 import type { DimensionViewMode } from '../store/workplaceStore';
 
 interface DimensionToolbarProps {
@@ -11,12 +11,13 @@ interface DimensionToolbarProps {
 
 const DIMENSION_BUTTONS: { id: DimensionViewMode; label: string; icon: React.ReactNode }[] = [
   { id: 'all_combined', label: 'All Optimized', icon: <Layers size={14} /> },
-  { id: 'baseline', label: 'Historical Baseline', icon: <History size={14} /> },
+  { id: 'baseline', label: 'Baseline Graph', icon: <History size={14} /> },
   { id: 'communication_data_handoff', label: '1. Data Handoff', icon: <FileText size={14} /> },
   { id: 'workflow_parallelization', label: '2. Parallelization', icon: <Columns size={14} /> },
-  { id: 'model_selection', label: '3. Model Selection', icon: <Cpu size={14} /> },
-  { id: 'agent_consolidation', label: '4. Consolidation', icon: <GitMerge size={14} /> },
+  { id: 'model_selection', label: '3. Model Routing', icon: <Cpu size={14} /> },
+  { id: 'agent_consolidation', label: '4. Topology / Merge', icon: <GitMerge size={14} /> },
   { id: 'prompt_optimization', label: '5. Prompt Opt.', icon: <Scissors size={14} /> },
+  { id: 'caching', label: '6. Caching / KV', icon: <Zap size={14} /> },
 ];
 
 export const DimensionToolbar: React.FC<DimensionToolbarProps> = ({

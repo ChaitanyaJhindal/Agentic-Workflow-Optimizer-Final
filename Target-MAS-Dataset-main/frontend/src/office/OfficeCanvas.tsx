@@ -11,6 +11,7 @@ import type { DimensionViewMode } from '../store/workplaceStore';
 interface OfficeCanvasPaneProps {
   title: string;
   subtitle: string;
+  providerName?: string;
   layout: OfficeLayoutModel;
   selectedAgentId: string | null;
   isBaseline: boolean;
@@ -20,6 +21,7 @@ interface OfficeCanvasPaneProps {
 const OfficeCanvasPane: React.FC<OfficeCanvasPaneProps> = ({
   title,
   subtitle,
+  providerName = 'openrouter',
   layout,
   selectedAgentId,
   isBaseline,
@@ -68,7 +70,7 @@ const OfficeCanvasPane: React.FC<OfficeCanvasPaneProps> = ({
           </div>
         </div>
         <span className={`pixel-badge ${isBaseline ? 'pixel-badge-warn' : 'pixel-badge-pass'}`}>
-          {isBaseline ? 'FIXED HISTORICAL (0 GROQ CALLS)' : 'OPTIMIZED GROQ RUNTIME'}
+          {isBaseline ? 'BASELINE GRAPH (0 EXTRA LLM CALLS)' : `OPTIMIZED (${providerName.toUpperCase()})`}
         </span>
       </div>
 
@@ -168,16 +170,18 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
         }}
       >
         <OfficeCanvasPane
-          title="LEFT: ORIGINAL TARGET MAS"
-          subtitle={`Fixed historical snapshot (${overview?.historical_baseline?.matched_input_count ?? 0} matched traces) • Model: ${overview?.baseline_model ?? '-'}`}
+          title="LEFT: ORIGINAL CODEBASE"
+          subtitle={`Recorded / static graph (${overview?.historical_baseline?.matched_input_count ?? 0} traces) • Model: ${overview?.baseline_model ?? '-'}`}
+          providerName={overview?.llm_provider}
           layout={baselineLayout}
           selectedAgentId={selectedAgentId}
           isBaseline={true}
           onSelectAgent={onSelectAgent}
         />
         <OfficeCanvasPane
-          title="RIGHT: OPTIMIZED TARGET MAS"
-          subtitle={`Dimension lens: ${activeDimension.replace(/_/g, ' ')} • Live / verified artifacts`}
+          title="RIGHT: OPTIMIZED CODEBASE"
+          subtitle={`Dimension lens: ${activeDimension.replace(/_/g, ' ')} • Dynamic AWO IR`}
+          providerName={overview?.llm_provider}
           layout={optimizedLayout}
           selectedAgentId={selectedAgentId}
           isBaseline={false}
@@ -190,12 +194,13 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
   const singleIsBaseline = activeDimension === 'baseline';
   return (
     <OfficeCanvasPane
-      title={singleIsBaseline ? 'HISTORICAL BASELINE OFFICE' : 'OPTIMIZED TARGET MAS FLOOR'}
+      title={singleIsBaseline ? 'ORIGINAL CODEBASE BASELINE OFFICE' : 'DYNAMIC CODEBASE OFFICE FLOOR'}
       subtitle={
         singleIsBaseline
-          ? `Read-only historical traces (${overview?.historical_baseline?.matched_input_count ?? 0} matched) — baseline is never re-executed`
-          : `Active visualization: ${activeDimension.replace(/_/g, ' ')} — click any desk or agent to inspect`
+          ? `Read-only baseline graph (${overview?.historical_baseline?.matched_input_count ?? 0} traces) — 0 extra LLM calls`
+          : `Active lens: ${activeDimension.replace(/_/g, ' ')} — click any desk or agent sprite to inspect`
       }
+      providerName={overview?.llm_provider}
       layout={singleIsBaseline ? baselineLayout : optimizedLayout}
       selectedAgentId={selectedAgentId}
       isBaseline={singleIsBaseline}

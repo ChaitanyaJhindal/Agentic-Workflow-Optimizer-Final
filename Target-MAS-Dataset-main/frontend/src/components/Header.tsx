@@ -1,5 +1,5 @@
 import React from 'react';
-import { Volume2, VolumeX, Building2, FlaskConical, ShieldCheck, BarChart3, FileText, Cpu } from 'lucide-react';
+import { Volume2, VolumeX, Building2, FlaskConical, ShieldCheck, BarChart3, FileText, Cpu, Trash2, PlugZap } from 'lucide-react';
 import { isStaticDemoMode } from '../services/staticMode';
 import type { NavTab, WorkflowSummary } from '../types/workplace';
 
@@ -9,6 +9,8 @@ interface HeaderProps {
   workflows: WorkflowSummary[];
   selectedWorkflowId: string;
   onSelectWorkflow: (wfId: string) => void;
+  onDeleteWorkflow?: (wfId: string) => void;
+  onConnectClick?: () => void;
   soundMuted: boolean;
   onToggleSound: () => void;
 }
@@ -28,6 +30,8 @@ export const Header: React.FC<HeaderProps> = ({
   workflows,
   selectedWorkflowId,
   onSelectWorkflow,
+  onDeleteWorkflow,
+  onConnectClick,
   soundMuted,
   onToggleSound,
 }) => {
@@ -113,23 +117,55 @@ export const Header: React.FC<HeaderProps> = ({
         })}
       </nav>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <label className="mono" style={{ fontSize: 11, display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span>MAS:</span>
+          <span>Codebase:</span>
           <select
-            aria-label="Target MAS Workflow"
+            aria-label="Analyzed Codebase"
             className="pixel-select"
             value={selectedWorkflowId}
+            disabled={workflows.length === 0}
             onChange={(e) => onSelectWorkflow(e.target.value)}
-            style={{ fontSize: 12, padding: '5px 8px' }}
+            style={{ fontSize: 12, padding: '5px 8px', maxWidth: 260 }}
           >
-            {workflows.map((wf) => (
-              <option key={wf.workflow_id} value={wf.workflow_id}>
-                {wf.workflow_name} ({wf.agent_count} agents)
-              </option>
-            ))}
+            {workflows.length === 0 ? (
+              <option value="">No codebase analyzed yet</option>
+            ) : (
+              workflows.map((wf) => {
+                const srcTag = (wf.source || 'drop').replace(/_ui|_api/g, '').toUpperCase();
+                return (
+                  <option key={wf.workflow_id} value={wf.workflow_id}>
+                    {wf.workflow_name} [{srcTag}] ({wf.agent_count} agents)
+                  </option>
+                );
+              })
+            )}
           </select>
         </label>
+
+        {workflows.length === 0 && onConnectClick && (
+          <button
+            type="button"
+            onClick={onConnectClick}
+            className="pixel-btn"
+            style={{ padding: '6px 9px', background: '#e8b339', color: '#1f3a2e', borderColor: '#faf6ea', fontSize: 11 }}
+          >
+            <PlugZap size={13} /> Connect Codebase
+          </button>
+        )}
+
+        {workflows.length > 0 && selectedWorkflowId && onDeleteWorkflow && (
+          <button
+            type="button"
+            onClick={() => onDeleteWorkflow(selectedWorkflowId)}
+            title="Remove current dynamic session from Office"
+            aria-label="Delete Current Session"
+            className="pixel-btn"
+            style={{ padding: '6px 8px', background: '#2a4e3e', color: '#faf6ea', borderColor: '#faf6ea' }}
+          >
+            <Trash2 size={14} />
+          </button>
+        )}
 
         <button
           type="button"

@@ -22,6 +22,7 @@ from fastapi import HTTPException, Request, UploadFile
 from awo.billing.savings_ledger import SavingsLedger
 from awo.config import AWOSettings
 from awo.engine.activity_log import emit_activity
+from awo.engine.session_store import record_proxy_session_call
 from awo.gateway.proxy import ChatCompletionRequest, _choose_routed_model
 from awo.ingestion.shared import SKIP_DIRS
 from awo.providers.base import (
@@ -37,6 +38,34 @@ from awo.providers.cache import TwoTierSemanticCache
 
 _MAX_UPLOAD_FILES = 500
 _MAX_UPLOAD_BYTES = 25 * 1024 * 1024
+
+
+def infer_workflow_id_from_files(
+    files_map: Dict[str, str],
+    raw_filenames: Sequence[str] = (),
+) -> str:
+    """Derive a clean human-readable codebase/workflow identifier from uploaded filenames."""
+    clean_slug = lambda s: "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in s.strip()).strip("_")
+    zips = [n for n in raw_filenames if str(n).lower().endswith(".zip")]
+    if len(zips) == 1:
+        stem = clean_slug(Path(zips[0]).stem)
+        if stem:
+            return stem[:48]
+    keys = [str(k).replace("\\", "/").strip("/") for k in files_map.keys() if str(k).strip("/")]
+    top_dirs = {k.split("/")[0] for k in keys if "/" in k}
+    if len(top_dirs) == 1:
+        folder = clean_slug(next(iter(top_dirs)))
+        if folder and folder not in ("zip", "src", "app"):
+            return folder[:48]
+    if len(keys) == 1:
+        stem = clean_slug(Path(keys[0]).stem)
+        if stem:
+            return stem[:48]
+    for k in keys:
+        stem = clean_slug(Path(k).stem)
+        if stem:
+            return stem[:48]
+    return "uploaded_codebase"
 
 
 def _infer_upload_kind(rel_path: str) -> str:
@@ -238,8 +267,11 @@ async def handle_embedded_proxy_completion(
     workflow_id: str,
     policy: str,
     simulate: bool,
+    agent_id: Optional[str] = None,
 ) -> Tuple[Dict[str, Any], Dict[str, str]]:
     """Execute embedded `/api/v2/proxy/v1/chat/completions` with real cache, routing, and ledger."""
+    eff_prov = "openrouter" if settings.llm_provider == "auto" else settings.llm_provider
+    prompt_preview = " ".join(str(m.get("content") or "") for m in payload.messages)[:240]
     req = LLMRequest(
         messages=payload.messages,
         model=payload.model,
@@ -279,6 +311,23 @@ async def handle_embedded_proxy_completion(
                 detail=f"tenant={tenant_id} simulate={simulate}",
                 metrics={"saved_usd": round(sav_entry.saved_usd, 6), "tokens_saved": cached_resp.usage.total_tokens},
             )
+            record_proxy_session_call(
+                db_path=db_path,
+                workflow_id=workflow_id,
+                requested_model=payload.model,
+                routed_model=payload.model,
+                cache_status=f"HIT-{cached_resp.cache_tier or 'exact'}",
+                latency_ms=0.5,
+                prompt_tokens=cached_resp.usage.prompt_tokens,
+                completion_tokens=cached_resp.usage.completion_tokens,
+                baseline_cost_usd=baseline_cost,
+                optimized_cost_usd=0.0,
+                saved_usd=sav_entry.saved_usd,
+                provider=eff_prov,
+                agent_id=agent_id,
+                prompt_preview=prompt_preview,
+                response_preview=cached_resp.content,
+            )
             headers = {
                 "X-AWO-Cache": f"HIT-{cached_resp.cache_tier or 'exact'}",
                 "X-AWO-Model-Routed": payload.model,
@@ -295,7 +344,6 @@ async def handle_embedded_proxy_completion(
             }
             return body, headers
 
-    eff_prov = "openrouter" if settings.llm_provider == "auto" else settings.llm_provider
     routed_model, route_reason = _choose_routed_model(
         payload.model,
         payload.messages,
@@ -354,6 +402,24 @@ async def handle_embedded_proxy_completion(
         title=f"Proxy Route {payload.model} -> {routed_model}",
         detail=f"{route_reason} simulate={simulate}",
         metrics={"saved_usd": round(saved_usd, 6), "baseline_cost_usd": round(baseline_cost, 6)},
+    )
+    record_proxy_session_call(
+        db_path=db_path,
+        workflow_id=workflow_id,
+        requested_model=payload.model,
+        routed_model=routed_model,
+        cache_status="MISS",
+        latency_ms=upstream_resp.latency_ms,
+        prompt_tokens=upstream_resp.usage.prompt_tokens,
+        completion_tokens=upstream_resp.usage.completion_tokens,
+        baseline_cost_usd=baseline_cost,
+        optimized_cost_usd=opt_cost,
+        saved_usd=saved_usd,
+        provider=eff_prov,
+        agent_id=agent_id,
+        route_reason=route_reason,
+        prompt_preview=prompt_preview,
+        response_preview=upstream_resp.content,
     )
     headers = {
         "X-AWO-Cache": "MISS",

@@ -5,7 +5,8 @@ export type OptimizationDimension =
   | 'workflow_parallelization'
   | 'model_selection'
   | 'agent_consolidation'
-  | 'prompt_optimization';
+  | 'prompt_optimization'
+  | 'caching';
 
 export type AgentVisualState =
   | 'idle'
@@ -21,6 +22,14 @@ export type AgentVisualState =
 export interface WorkflowSummary {
   workflow_id: string;
   workflow_name: string;
+  session_id?: string;
+  raw_workflow_id?: string;
+  source?: string;
+  updated_at?: number;
+  estimated_monthly_savings_usd?: number;
+  candidate_count?: number;
+  frameworks_detected?: string[];
+  languages?: string[];
   agent_count: number;
   baseline_model: string;
   llm_provider: string;
@@ -229,4 +238,24 @@ export interface AgentRuntimeTelemetry {
   consolidated_into?: string | null;
   prompt_compressed_pct?: number | null;
   output_preview?: string | null;
+}
+
+export interface DynamicSessionBundle {
+  session_id: string;
+  workflow_id: string;
+  raw_workflow_id?: string;
+  source: string;
+  provider: string;
+  updated_at: number;
+  summary: WorkflowSummary;
+  overview: WorkflowOverviewResponse;
+  baseline: BaselineResponse;
+  review: WorkflowReviewResponse;
+  results: ExperimentResultsResponse;
+  report_bundle: ReportBundleResponse;
+  diffs: { file_path: string; modified: boolean; unified_diff: string }[];
+  diagnostics: Record<string, any[]>;
+  verification: Record<string, any>;
+  pr_markdown: string;
+  detected_files: string[];
 }

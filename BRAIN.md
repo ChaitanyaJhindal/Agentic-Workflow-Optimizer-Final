@@ -1,8 +1,8 @@
 # AWO (Agentic Workflow Optimizer) v2.1 — SYSTEM BRAIN & SINGLE SOURCE OF TRUTH
 
 > **LAST UPDATED**: 2026-12-10
-> **VERSION**: `2.1.0` (Universal Drop-Anything Platform + Visual 3-Option Enterprise Control Plane + Target-MAS Benchmark & Sandbox Harness)
-> **VERIFIED STATUS**: `tests_awo`: **28 passed** | `Target-MAS-Dataset-main/tests -m "not smoke"`: **229 passed (3 smoke deselected)** | Frontend (`tsc`, `vitest`, `vite build`): **4 test files / 12 tests passed**
+> **VERSION**: `2.1.0` (Dynamic Zero-Hardcode 2D Pixel Office + Universal Drop-Anything + 3-Option Enterprise Control Plane)
+> **VERIFIED STATUS**: `tests_awo`: **32 passed** | `Target-MAS-Dataset-main/tests -m "not smoke"`: **229 passed (3 smoke deselected)** | Frontend (`tsc`, `vitest`, `vite build`): **5 test files / 14 tests passed**
 > **MAINTAINER PROTOCOL**: Mandatory session onboarding & auto-update register for every AI coding agent working on this repository.
 
 ---
@@ -78,12 +78,13 @@ The repository unites two tightly decoupled layers:
                                        |
               +------------------------+------------------------+
               v                                                 v
-   +-------------------------+                       +---------------------+
-   | SHA-256 SavingsLedger   |                       | SQLite WAL          |
-   | Immutable hash-chained  |                       | ActivityLog         |
-   | USD savings & 20%       |                       | -> WS /ws/enterprise|
-   | gain-share invoicing    |                       | -> React UI Stream  |
-   +-------------------------+                       +---------------------+
+   +-------------------------+                       +-------------------------+
+   | SHA-256 SavingsLedger   |                       | WAL ActivityLog &       |
+   | Immutable hash-chained  |                       | SessionStore ->         |
+   | USD savings & 20%       |                       | /api/v2/sessions* &     |
+   | gain-share invoicing    |                       | WS /ws/enterprise ->    |
+   +-------------------------+                       | 2D Dynamic Pixel Office |
+                                                     +-------------------------+
 ```
 
 ### Provider Isolation Matrix
@@ -111,6 +112,7 @@ The repository unites two tightly decoupled layers:
 | **ADR-08** | **4-Tier Behavioral Equivalence Gate** | Cost savings without accuracy parity destroys trust. `VerificationGate` mandates Tier-0 valid JSON/schema (`>= 1.0`), Tier-1 canonical decision leaf parity (`0` decision flips allowed!), Tier-2 TF-IDF cosine (`>= 0.75`), optional swap-consistent Tier-3 diff judge (`>= 0.75`), and paired bootstrap 95% CIs before approving rollouts. | Embedding cosine alone misses single-token semantic flips (`APPROVE` -> `REJECT`). |
 | **ADR-09** | **SHA-256 Hash-Chained `SavingsLedger`** | Every cached response, routed model, or pruned handoff appends an entry linking `prev_hash` -> `entry_hash` (`SHA-256`), enabling tamper-evident ROI verification and automated 20% gain-share invoicing. | Plain integer counters cannot withstand enterprise finance or procurement audits. |
 | **ADR-10** | **Strict `<= 350`-Line Module Cap & Lazy Cross-Module Imports** | Keeps every file under `awo/` focused and maintainable (`max = 346L`). Moves shared helpers (`_try_parse_json`, `_flatten_canonical` inside `budget_packer.py` functions; `GroqConsolidationClient` inside `llm_client.py` factories) lazily to guarantee zero import cycles. | Monolithic files (`> 1000L`) and top-level cross-package cycles stall development and break isolated imports. |
+| **ADR-11** | **Dynamic Zero-Hardcode 2D Pixel Office (`SessionStore` + `/api/v2/sessions*`)** | Frontend `Office` & Workplace tabs read exclusively from `/api/v2/sessions*` and auto-sync over `WS /ws/enterprise` whenever Drop UI, MCP tools (`awo_scan_repo`, `awo_optimize_anything`, `awo_verify_equivalence`), Live Proxy, or PR Linter analyze a codebase, with a 3-option empty state when none exist. Legacy `/api/workflows/*` routes remain untouched for backend tests. | Loading fixed `Target-MAS-Dataset-main/Agents/*` fixtures in the UI broke multi-tenant onboarding and masked live customer uploads/MCP/proxy streams. |
 
 ---
 
@@ -135,19 +137,20 @@ The repository unites two tightly decoupled layers:
 | `JEV_testing/run_jev_workflow.py` | 218L | Standalone benchmark/verification harness for testing TypeSafe JEV model-selection calls. |
 | `Ingestion_Traces_final/Ingestion_Traces/` | Dir | Recorded runtime execution traces across all 11 workflows (`contract_review`, `customer_support`, `expense_reimbursement`, `incident_triage`, `inventory_replenishment`, `invoice_processing`, `market_research`, `order_fulfillment_synthetic`, `procurement_supplier_selection`, `recruitment_screening`, `sales_lead_qualification`). |
 
-### 3.2 Core Platform Package (`awo/` — 59 Python Files, All `<= 350` Lines)
+### 3.2 Core Platform Package (`awo/` — 60 Python Files, All `<= 350` Lines)
 
 #### Entrypoints, Configuration, IR & Engine
 | File | Lines | Key Classes / Functions & Responsibilities |
 | :--- | ---: | :--- |
 | `awo/__init__.py` | 32L | Public SDK facade (`__version__ = "2.1.0"`): exports `AWOSettings`, `AWOOptimizer`, `optimize_anything`, `create_provider`, `create_target_agent_provider`, `AsyncDAGEngine`. |
 | `awo/config.py` | 208L | `AWOSettings`, `mask_secret`, `scrub_secrets`, `discover_groq_key_entries`; Pydantic settings loading `.env`, honoring `AWO_SKIP_DOTENV=1`, tiered OpenRouter/JEV config. |
-| `awo/drop_in.py` | 289L | `AWOOptimizer`, `optimize_anything`, `_extract_zip_safely`, `_looks_like_trace_json`; universal orchestrator running 6 visual pipeline stages + `PRLinter` + `ActivityLog`. |
+| `awo/drop_in.py` | 298L | `AWOOptimizer`, `optimize_anything`, `_extract_zip_safely`, `_looks_like_trace_json`; universal orchestrator running 6 visual pipeline stages + `PRLinter` + `ActivityLog` + `SessionStore` sync. |
 | `awo/cli.py` | 175L | `main`; 8 CLI subcommands: `scan`, `analyze`, `optimize`, `drop`, `query`, `proxy`, `savings`, `mcp`. |
 | `awo/ir/__init__.py` | 33L | Exports canonical IR Pydantic models. |
 | `awo/ir/models.py` | 210L | `ModelConfig`, `PromptTemplate`, `ToolSpec`, `AgentNode`, `DataEdge`, `WorkflowGraph`, `SpanRecord`, `ExecutionTrace`, `NodeTelemetryStats`, `WorkflowStats`, `OptimizationCandidate`, `OptimizationPlan`, `VerificationReport`. |
 | `awo/engine/__init__.py` | 18L | Re-exports DAG engine, checkpoints, event bus, and activity telemetry. |
 | `awo/engine/activity_log.py` | 201L | `ActivityLog`, `emit_activity`; cross-process SQLite WAL telemetry table `awo_activity_events` with automatic secret scrubbing & `since_id` tailing. |
+| `awo/engine/session_store.py` | 296L | `SessionStore`, `compact_traces_for_session`, `save_dynamic_session`, `record_proxy_session_call`, `attach_verification_to_session`; WAL SQLite store (`awo_sessions`) persisting latest analyzed codebases across Drop, MCP, Proxy & PR Bot and emitting `"session_updated"` WS sync events. |
 | `awo/engine/dag.py` | 189L | `AsyncDAGEngine`, `DAGNode`, `DAGCycleError`; zero-framework topological parallel wave execution with HITL pause/resume checkpoints. |
 | `awo/engine/events.py` | 80L | `EngineEvent`, `EventBus`; async secret-scrubbing pub/sub event emitter. |
 | `awo/engine/state.py` | 109L | `CheckpointStore`, `WorkflowRunState`; SQLite-persisted DAG pause/resume checkpoints. |
@@ -200,20 +203,22 @@ The repository unites two tightly decoupled layers:
 | `awo/billing/__init__.py` | 5L | Exports `SavingsLedger`, `SavingsEntry`. |
 | `awo/billing/savings_ledger.py` | 327L | `SavingsLedger`, `SavingsEntry`, `_compute_entry_hash`; immutable SHA-256 hash-chained SQLite savings ledger, chain integrity audit & 20% gain-share invoicing. |
 | `awo/gateway/__init__.py` | 5L | Exports `create_proxy_app`. |
-| `awo/gateway/proxy.py` | 342L | `ChatCompletionRequest`, `_choose_routed_model`, `create_proxy_app`; OpenAI-compatible `/v1/chat/completions`, `/v1/models`, `/v1/awo/*` live caching + routing + `ActivityLog`. |
+| `awo/gateway/proxy.py` | 345L | `ChatCompletionRequest`, `_choose_routed_model`, `create_proxy_app`; OpenAI-compatible `/v1/chat/completions`, `/v1/models`, `/v1/awo/*` live caching + routing + `ActivityLog` + `SessionStore`. |
 | `awo/mcp/__init__.py` | 28L | Exports `create_awo_mcp_server`, `handle_mcp_jsonrpc`, `mcp_endpoint_info`, and all 8 `tool_awo_*` callables. |
 | `awo/mcp/http_transport.py` | 91L | `handle_mcp_jsonrpc`, `mcp_endpoint_info`; Streamable HTTP JSON-RPC 2.0 adapter (`initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`) for hosted `/mcp`. |
-| `awo/mcp/server.py` | 265L | `create_awo_mcp_server` (`MCPServer`), 8 async-safe MCP tools supporting both local paths and remote inline `source_files_json` payloads with `"mcp_agent"` activity telemetry. |
+| `awo/mcp/server.py` | 334L | `create_awo_mcp_server` (`MCPServer`), 8 async-safe MCP tools supporting both local paths and remote inline `source_files_json` payloads with `"mcp_agent"` activity & `SessionStore` sync. |
 | `awo/integrations/__init__.py` | 1L | Integration namespace marker. |
 | `awo/integrations/github_app/__init__.py` | 6L | Exports `PRLinter`, `PRLintReport`, `PRCreator`, `PRPatchBundle`. |
-| `awo/integrations/github_app/pr_linter.py` | 86L | `PRLinter`, `PRLintReport`; scans repos/snippets and formats Markdown PR audit tables with USD/month projections. |
+| `awo/integrations/github_app/pr_linter.py` | 90L | `PRLinter`, `PRLintReport`; scans repos/snippets and formats Markdown PR audit tables with USD/month projections plus graph/stats capture. |
 | `awo/integrations/github_app/pr_creator.py` | 102L | `PRCreator`, `PRPatchBundle`; validates patches inside `IsolatedCodeSandbox` and optionally opens GitHub PRs via REST API. |
 
-### 3.3 `awo` Test Suite (`tests_awo/` — 7 Files, 28 Tests)
+### 3.3 `awo` Test Suite (`tests_awo/` — 9 Files, 32 Tests)
 
 | File | Lines | Verified Test Coverage |
 | :--- | ---: | :--- |
+| `tests_awo/conftest.py` | 15L | Autouse fixture isolating `AWO_STORAGE_DIR` per test into `tmp_path/.awo_data`. |
 | `tests_awo/test_codemods_and_gate.py` | 177L | LibCST/TS lossless codemods preserving comments, `IsolatedCodeSandbox` SHA-256 hash invariance + pytest execution, Shadow Replay + 4-Tier Gate. |
+| `tests_awo/test_dynamic_office_sessions.py` | 173L | Dynamic session empty default (`[]`), Option 1 multipart upload & name inference, HITL scope approval, DELETE, Option 2 `/mcp` + `WS /ws/enterprise` live sync + 4-Tier gate attachment, Option 3 Live Proxy + PR Lint sessions, and `AWO_API_KEY` enforcement. |
 | `tests_awo/test_enterprise_surfaces.py` | 295L | `SavingsLedger` SHA-256 chain & tamper detection, Proxy routing/cache/billing headers, `PRLinter`/`PRCreator`, CLI/MCP tools, FastAPI `/api/v2` health/pool/scan/optimize/savings & traversal block. |
 | `tests_awo/test_enterprise_visual_platform.py` | 197L | `ActivityLog` secret scrubbing & `since_id` tailing; `.zip` (with zip-slip rejection), `.ipynb`, `.go`, `.toml`, arbitrary JSON traces; `/api/v2/drop/upload`, `/api/v2/query`, `/api/v2/skill`, `/api/v2/verify` (pass + Tier-1 flip), `/api/v2/pr-lint`, `/api/v2/proxy/v1/chat/completions` (MISS->HIT + ledger increment), `/api/v2/activity`, `WS /ws/enterprise`. |
 | `tests_awo/test_indexing_and_analyst.py` | 349L | Drop-anything unstructured repo + CSV trace-only synthesis, `TraceIndex` + `HybridSearchIndex` + sandboxed `TraceAnalyst` AST safety, `budget_packer` token reduction verification, OpenRouter provider isolation & HTTP 402 fast-fail. |
@@ -221,14 +226,14 @@ The repository unites two tightly decoupled layers:
 | `tests_awo/test_optimizers.py` | 272L | Individual guardrails & outputs across all 6 engines + `OptimizationOrchestrator` Pareto selection & conflict resolution. |
 | `tests_awo/test_providers_and_engine.py` | 378L | `AWOSettings` secret masking & test isolation, Go duration parsing, 50-concurrent `GroqPoolProvider` calls + 429 failover, mocked `OpenRouterProvider`, `TwoTierSemanticCache`, `AsyncDAGEngine` HITL waves, zero legacy imports assertion. |
 
-### 3.4 FastAPI Control Plane (`Target-MAS-Dataset-main/api/` — 18 Python Files)
+### 3.4 FastAPI Control Plane (`Target-MAS-Dataset-main/api/` — 19 Python Files)
 
 | File | Lines | Key Symbols & Role |
 | :--- | ---: | :--- |
 | `Target-MAS-Dataset-main/api/__init__.py` | 1L | Package marker. |
 | `Target-MAS-Dataset-main/api/main.py` | 175L | `create_app`; FastAPI factory, Render/localhost CORS (`expose_headers` for `X-AWO-*`), unauthenticated `/health`, `AWO_API_KEY`-protected `/mcp` (Streamable HTTP JSON-RPC) + `/ws/enterprise`, mounts 5 routers. |
 | `Target-MAS-Dataset-main/api/routes/__init__.py` | 15L | Exports `agents_router`, `enterprise_router`, `experiments_router`, `reports_router`, `workflows_router`. |
-| `Target-MAS-Dataset-main/api/routes/enterprise.py` | 515L | All `/api/v2/*` routes: `health`, `pool`, `activity`, `skill`, `scan`, `optimize`, `drop`, `drop/upload`, `query`, `verify`, `pr-lint`, `proxy/v1/*`, `savings`. |
+| `Target-MAS-Dataset-main/api/routes/enterprise.py` | 636L | All `/api/v2/*` routes: `health`, `pool`, `activity`, `skill`, `sessions`, `sessions/latest`, `sessions/{id}`, `sessions/{id}/approve`, `scan`, `optimize`, `drop`, `drop/upload`, `query`, `verify`, `pr-lint`, `proxy/v1/*`, `savings`. |
 | `Target-MAS-Dataset-main/api/routes/workflows.py` | 81L | `/api/workflows`: inventory, overview, fixed historical baseline traces, candidate review, HITL scope approval. |
 | `Target-MAS-Dataset-main/api/routes/agents.py` | 22L | `/api/agents/{workflow_id}` agent metadata & telemetry. |
 | `Target-MAS-Dataset-main/api/routes/experiments.py` | 73L | `/api/experiments`: list, start sandbox experiment, status, results, event replay. |
@@ -238,7 +243,8 @@ The repository unites two tightly decoupled layers:
 | `Target-MAS-Dataset-main/api/schemas/events.py` | 16L | `OfficeEvent`. |
 | `Target-MAS-Dataset-main/api/schemas/experiment.py` | 148L | `BaselineResponse`, `QualityCriteriaInput`, `EquivalenceCriteriaInput`, `ExperimentStartRequest`, `ExperimentStatusResponse`, `ExperimentResultsResponse`. |
 | `Target-MAS-Dataset-main/api/services/__init__.py` | 7L | Exports `ArtifactService`, `EventService`, `ExperimentService`. |
-| `Target-MAS-Dataset-main/api/services/enterprise_service.py` | 385L | `extract_uploaded_files`, `require_enterprise_api_key`, `is_authorized_awo_key`, `build_skill_and_mcp_bundle` (Remote HTTP + Local Stdio MCP configs), `handle_embedded_proxy_completion`. |
+| `Target-MAS-Dataset-main/api/services/dynamic_workplace_service.py` | 479L | `build_session_summary`, `build_dynamic_workplace_bundle`; projects any dynamic `SessionStore` record into Workplace `overview`, `baseline`, `review`, `results`, `report_bundle`, and `diffs`. |
+| `Target-MAS-Dataset-main/api/services/enterprise_service.py` | 451L | `infer_workflow_id_from_files`, `extract_uploaded_files`, `require_enterprise_api_key`, `is_authorized_awo_key`, `build_skill_and_mcp_bundle`, `handle_embedded_proxy_completion`. |
 | `Target-MAS-Dataset-main/api/services/artifact_service.py` | 510L | `validate_safe_id`, `ArtifactService`; read-only loader for baselines, approved scopes, saved studies; path-traversal protection. |
 | `Target-MAS-Dataset-main/api/services/ast_metadata.py` | 193L | `ast_expr_to_text`, `normalize_responsibilities`, `extract_workflow_agent_metadata`. |
 | `Target-MAS-Dataset-main/api/services/event_service.py` | 114L | `EventService`; thread-safe WebSocket broadcaster + JSONL tailer scrubbing API secrets. |
@@ -338,24 +344,24 @@ The repository unites two tightly decoupled layers:
 | `tools/convert_traces_to_csv.py` | 385L | `TraceToCSVConverter`; converts JSON execution traces into CSV tables. |
 | `main.py` / `generate_dummy_data.py` / `ARCHITECTURE.md` / `requirements.txt` / `launch_phoenix.bat` / `run_workflow.bat` | — | Target-MAS CLI runner (`cmd_list`, `cmd_run`), synthetic data generator, architecture docs, deps & Windows scripts. |
 
-### 3.7 React + PixiJS Frontend (`Target-MAS-Dataset-main/frontend/src/` — 42 Files)
+### 3.7 React + PixiJS Frontend (`Target-MAS-Dataset-main/frontend/src/` — 43 Files)
 
 | File | Lines | Component / Purpose |
 | :--- | ---: | :--- |
-| `App.tsx` / `main.tsx` / `vite-env.d.ts` / `testSetup.ts` | 88 / 11 / 9 / 1L | Root app shell switching 6 tabs (`office`, `experiments`, `quality_lab`, `performance_review`, `reports`, `enterprise`). |
+| `App.tsx` / `main.tsx` / `vite-env.d.ts` / `testSetup.ts` | 135 / 11 / 9 / 1L | Root app shell switching 6 tabs (`office`, `experiments`, `quality_lab`, `performance_review`, `reports`, `enterprise`) plus hosted `AWO_API_KEY` unlock bar. |
 | `styles/tokens.css` / `styles/global.css` | 40 / 154L | Retro warm-paper pixel design tokens (`--bg-cream`, `--ink-primary`, `--accent-gold`, `.pixel-panel`, `.pixel-btn`, `.mono`). |
-| `types/workplace.ts` / `types/enterprise.ts` | 232 / 138L | TypeScript interfaces for workplace experiments & AWO v2.1 Enterprise 3-Option control plane. |
-| `services/api.ts` / `services/apiConfig.ts` / `services/staticMode.ts` / `services/sound.ts` | 133 / 78 / 367 / 49L | REST API client, `VITE_API_BASE_URL` Render URL/WS/auth header helpers, `VITE_STATIC_MODE` demo fixtures, retro WebAudio SFX. |
-| `store/workplaceStore.ts` / `socketClient.ts` / `traceSimulator.ts` | 559 / 76 / 148L | Zustand store, WebSocket experiment client, animated replay engine. |
-| `components/Header.tsx` / `ErrorBoundary.tsx` / `ActivityFeed.tsx` / `AgentInspector.tsx` / `DimensionLensBanner.tsx` / `DimensionToolbar.tsx` / `TraceSimulationBar.tsx` | 154 / 56 / 83 / 186 / 83 / 72 / 104L | Navigation bar, error boundary, PixiJS office sidebars & trace simulation bar. |
+| `types/workplace.ts` / `types/enterprise.ts` | 261 / 138L | TypeScript interfaces for dynamic `DynamicSessionBundle`, 6-dimension lenses, & AWO v2.1 Enterprise control plane. |
+| `services/api.ts` / `services/apiConfig.ts` / `services/staticMode.ts` / `services/sound.ts` | 168 / 78 / 367 / 49L | REST API client (`/api/v2/sessions*` + `ApiHttpError`), Render URL/WS/auth header helpers, static demo fixtures, retro WebAudio SFX. |
+| `store/workplaceStore.ts` / `socketClient.ts` / `traceSimulator.ts` | 490 / 76 / 148L | Dynamic Zustand store loading exclusively from `/api/v2/sessions*` + global `WS /ws/enterprise` auto-sync, trace replay & audio engine. |
+| `components/Header.tsx` / `ErrorBoundary.tsx` / `ActivityFeed.tsx` / `AgentInspector.tsx` / `DimensionLensBanner.tsx` / `DimensionToolbar.tsx` / `TraceSimulationBar.tsx` | 190 / 56 / 83 / 232 / 90 / 73 / 104L | Dynamic Codebase selector with delete/connect controls, 6-dimension toolbar (`6. Caching / KV`), Inspector w/ targeted candidates & diffs. |
 | `components/enterprise/LivePipelineStream.tsx` | 250L | Live 6-stage visual pipeline stepper (`1. Ingest`..`6. Diffs & Gate`) + `WS /ws/enterprise` telemetry stream filtered by source (`Drop UI`, `MCP Agent`, `Proxy API`, `GitHub PR`). |
-| `components/enterprise/DropAnythingPanel.tsx` | 543L | **Option 1 UI**: Multi-file / folder (`webkitdirectory`) / `.zip` drag-and-drop uploader, quick presets, Trace Analyst recipe switcher, Pareto table, and color-coded diff viewer + `.patch` download. |
-| `components/enterprise/AgentSkillMcpPanel.tsx` | 317L | **Option 2 UI**: 4-step BYO coding agent architecture flow, IDE MCP config tabs (Antigravity, Cursor, Claude Code, Windsurf), `Copy`/`Download SKILL.md`, interactive 4-Tier Gate checker (`/api/v2/verify`). |
-| `components/enterprise/ProxyAndPrPanel.tsx` | 314L | **Option 3 UI**: Python/TS/cURL 1-line integration snippets, Live Proxy Playground (`Run 2x Cache-Hit Demo`), and GitHub PR Cost Linter (`/api/v2/pr-lint`). |
-| `office/OfficeCanvas.tsx`, `agentSprite.ts`, `dimensionMapper.ts`, `officeAnimations.ts`, `officeLayout.ts`, `officeScene.ts`, `officeStations.ts` | 205 / 177 / 228 / 174 / 234 / 146 / 269L | PixiJS 2D animated retro office visualizing agent execution & optimization dimensions. |
-| `pages/EnterprisePage.tsx` | 239L | Hosts live Provider/Savings KPI bar, 3 Option selector cards (`drop`, `skill_mcp`, `proxy_pr`), active option panel, and persistent `LivePipelineStream`. |
-| `pages/OfficePage.tsx`, `ExperimentsPage.tsx`, `QualityLabPage.tsx`, `PerformanceReviewPage.tsx`, `ReportsPage.tsx` | 189 / 588 / 435 / 259 / 118L | Workplace interactive pages for Target-MAS simulations, approvals, RAGAS quality lab, metrics, and reports. |
-| `office/__tests__/officeLayout.test.ts`, `store/__tests__/workplaceStore.test.ts`, `pages/__tests__/ExperimentsPage.test.tsx`, `pages/__tests__/EnterprisePage.test.tsx` | 102 / 202 / 169 / 126L | Vitest suites (**4 files, 12 tests** passing). |
+| `components/enterprise/DropAnythingPanel.tsx` | 556L | **Option 1 UI**: Multi-file / folder (`webkitdirectory`) / `.zip` drag-and-drop uploader, smart filename inference, Trace Analyst recipes, diff viewer, and `View in 2D Office ->` action. |
+| `components/enterprise/AgentSkillMcpPanel.tsx` | 372L | **Option 2 UI**: Remote/local MCP config tabs (Antigravity, Cursor, Claude Code, Windsurf), `SKILL.md` download, 4-Tier Gate tester wired directly into session verification. |
+| `components/enterprise/ProxyAndPrPanel.tsx` | 332L | **Option 3 UI**: Python/TS/cURL 1-line integration snippets, Live Proxy Playground spawning agents into the 2D Office, and GitHub PR Cost Linter. |
+| `office/OfficeCanvas.tsx`, `agentSprite.ts`, `dimensionMapper.ts`, `officeAnimations.ts`, `officeLayout.ts`, `officeScene.ts`, `officeStations.ts` | 210 / 177 / 271 / 191 / 244 / 146 / 269L | PixiJS 2D animated retro office supporting dynamic agent counts (`1..N`), 6-dimension overlays (`caching` KV pills, pruned packets, parallel clusters, model tiers). |
+| `pages/EnterprisePage.tsx` | 313L | Hosts live Provider/Savings KPI bar, 3 Option selector cards synced via store (`drop`, `skill_mcp`, `proxy_pr`), active option panel, and persistent `LivePipelineStream`. |
+| `pages/OfficePage.tsx`, `ExperimentsPage.tsx`, `QualityLabPage.tsx`, `PerformanceReviewPage.tsx`, `ReportsPage.tsx` | 271 / 622 / 435 / 259 / 118L | Dynamic 2D Office (with zero-hardcode 3-option empty state when clean), candidate approval + diffs, quality lab, Pareto charts, and Markdown/JSON audit reports. |
+| `office/__tests__/officeLayout.test.ts`, `store/__tests__/workplaceStore.test.ts`, `pages/__tests__/ExperimentsPage.test.tsx`, `pages/__tests__/EnterprisePage.test.tsx`, `pages/__tests__/DynamicOffice.test.tsx` | 102 / 202 / 169 / 126 / 239L | Vitest suites (**5 files, 14 tests** passing). |
 
 ### 3.8 The 11 Target-MAS Benchmark Workflows & `Target-MAS-Dataset-main/tests/`
 
@@ -450,15 +456,18 @@ And **33 test files** in `Target-MAS-Dataset-main/tests/` (**229 unit/integratio
 | `GET /api/v2/health` | — | Service status, active provider, Groq key count, `openrouter_configured`. |
 | `GET /api/v2/pool` | — | Masked Groq pool slots (`slot_01..20`), healthy counts, masked OpenRouter key & base URL. |
 | `GET /api/v2/activity` | `?limit=50&since_id=0&session_id=&source=` | `{"events": [...]}` from WAL `ActivityLog`. |
+| `GET /api/v2/sessions`, `/latest`, `/{id}` | `?limit=30` | Lists / retrieves dynamic `SessionStore` bundles for 2D Pixel Office (`overview`, `baseline`, `review`, `results`, `report_bundle`, `diffs`). |
+| `POST /api/v2/sessions/{id}/approve` | `{selected_candidate_ids[], risk_acknowledged_candidate_ids[]}` | Persists HITL approved scope on dynamic session and broadcasts `session_updated`. |
+| `DELETE /api/v2/sessions/{id}` | — | Removes dynamic session and emits `session_deleted` WS sync event. |
 | `GET /api/v2/skill` | — | `SKILL.md`, resolved `.venv` Python path, MCP JSON configs (`antigravity`, `cursor`, `claude_code`, `windsurf`), MCP tool list. |
-| `POST /api/v2/scan` | `{workflow_id?, repo_path? \| source_files?}` | Canonical `WorkflowGraph` JSON (strict workspace path check blocks `..`). |
-| `POST /api/v2/optimize` | `{workflow_id?, repo_path? \| source_files?, traces_path?, provider?, monthly_run_volume}` | `graph`, `stats`, `plan`, unified `diffs`, `pr_markdown`. |
+| `POST /api/v2/scan` | `{workflow_id?, repo_path? \| source_files?}` | Canonical `WorkflowGraph` JSON + saves dynamic session (`source="drop_ui"`). |
+| `POST /api/v2/optimize` | `{workflow_id?, repo_path? \| source_files?, traces_path?, provider?, monthly_run_volume}` | `graph`, `stats`, `plan`, unified `diffs`, `pr_markdown` + saves dynamic session. |
 | `POST /api/v2/drop` | `{workflow_id?, repo_path?, traces_path?, source_files?, provider?, monthly_run_volume?, question?}` | Async `AWOOptimizer.optimize_async`: `session_id`, 6 `pipeline_steps`, `detected_files`, `graph`, `index_counts`, `diagnostics`, `question_answer`, `plan`, `diffs`, `pr_markdown`. |
-| `POST /api/v2/drop/upload` | Multipart form: `files[]` (incl. `.zip`), `workflow_id?`, `provider?`, `monthly_run_volume?`, `question?` | Extracts & unpacks safely via `extract_uploaded_files`, runs `optimize_async`, adds `uploaded_files` manifest. |
+| `POST /api/v2/drop/upload` | Multipart form: `files[]` (incl. `.zip`), `workflow_id?`, `provider?`, `monthly_run_volume?`, `question?` | Extracts & unpacks safely via `extract_uploaded_files`, infers workflow name when omitted, runs `optimize_async`, adds `uploaded_files` manifest. |
 | `POST /api/v2/query` | `{workflow_id?, repo_path?, traces_path?, source_files?, recipe?, question?}` | Indexes inputs cleanly into `TraceIndex` and runs `TraceAnalyst` recipe or Q&A. |
-| `POST /api/v2/verify` | `{workflow_id, candidate_ids[], samples[]}` | Runs `VerificationGate`, emits `"mcp_agent"` activity event, returns `VerificationReport`. |
-| `POST /api/v2/pr-lint` | `{repo_path? \| source_files?, provider?, monthly_run_volume?}` | Runs `PRLinter`, emits `"github_pr"` activity event, returns `{findings, passed, projected_monthly_savings_usd, markdown_comment}`. |
-| `POST /api/v2/proxy/v1/chat/completions` | Chat body + headers `X-AWO-Tenant`, `X-AWO-Workflow`, `X-AWO-Policy` (`balanced`/`aggressive`/`passthrough`), `X-AWO-Simulate` | Embedded OpenAI-compatible proxy setting `X-AWO-Cache`, `X-AWO-Model-Routed`, `X-AWO-Saved-USD` response headers. |
+| `POST /api/v2/verify` | `{workflow_id, candidate_ids[], samples[]}` | Runs `VerificationGate`, attaches result to `SessionStore`, emits WS sync, returns `VerificationReport`. |
+| `POST /api/v2/pr-lint` | `{workflow_id?, repo_path? \| source_files?, provider?, monthly_run_volume?}` | Runs `PRLinter`, saves `"github_pr"` dynamic session, returns `{session_id, findings, passed, projected_monthly_savings_usd, markdown_comment}`. |
+| `POST /api/v2/proxy/v1/chat/completions` | Chat body + headers `X-AWO-Tenant`, `X-AWO-Workflow`, `X-AWO-Agent`, `X-AWO-Policy`, `X-AWO-Simulate` | Embedded OpenAI-compatible proxy setting `X-AWO-Cache`, `X-AWO-Model-Routed`, `X-AWO-Saved-USD` and updating live Office session nodes. |
 | `GET /api/v2/proxy/v1/models` & `/api/v2/proxy/stats` | Optional `?tenant_id=` | Catalog list & live cache/savings stats. |
 | `GET /api/v2/savings` | `?tenant_id=default&gain_share_pct=20.0` | `summary` (incl. `chain_integrity.valid`) + `invoice`. |
 | `WS /ws/enterprise` | WebSocket | Streams initial last-40 `ActivityLog` events then polls `since_id` every `0.35s` with heartbeats across Drop UI, MCP Agent, Proxy API, CLI & PR Linter. |
@@ -562,13 +571,13 @@ Run all commands from workspace root (`c:\Users\Chait\Downloads\Desktop\Agentic-
 .\.venv\Scripts\python.exe -m awo proxy --host 127.0.0.1 --port 8100
 .\.venv\Scripts\python.exe -m awo mcp
 
-# 4. Run AST Size (<= 350 lines in awo/) & Unused-Import Audit + tests_awo (28 tests)
+# 4. Run AST Size (<= 350 lines in awo/) & Unused-Import Audit + tests_awo (32 tests)
 .\.venv\Scripts\python.exe -m pytest tests_awo -v --tb=short
 
 # 5. Run Target-MAS Backend Suite (229 non-smoke tests)
 Set-Location Target-MAS-Dataset-main; ..\.venv\Scripts\python.exe -m pytest tests -m "not smoke" -v --tb=short
 
-# 6. Run Frontend TypeCheck, Vitest (4 files / 12 tests) & Production Build
+# 6. Run Frontend TypeCheck, Vitest (5 files / 14 tests) & Production Build
 Set-Location Target-MAS-Dataset-main\frontend; npx tsc --noEmit; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; npm test -- --run; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; npm run build
 ```
 
@@ -580,4 +589,5 @@ Set-Location Target-MAS-Dataset-main\frontend; npx tsc --noEmit; if ($LASTEXITCO
 - **Phase 2 — Framework-Agnostic `awo/` Platform v2.0**: Built zero-framework core (`awo/`): 20-key header-aware `GroqPoolProvider`, configurable `OpenRouterProvider`, SQLite `TwoTierSemanticCache`, `AsyncDAGEngine` with HITL checkpoints, polyglot Py/TS code analyzers, OTel/Proxy trace collectors, 6 research-grade optimizers + conflict-resolving Pareto `OptimizationOrchestrator`, lossless LibCST/TS codemods, `IsolatedCodeSandbox`, 4-Tier `VerificationGate`, SHA-256 `SavingsLedger`, FastAPI proxy gateway, GitHub PR Linter/Creator, CLI, and MCP server (`21 passed` in `tests_awo`).
 - **Phase 3 — OpenRouter Platform Switch, Token-Minimal Indexing & "Drop Anything" v2.1**: Switched optimizer/evaluator/JEV layers strictly to OpenRouter (`OPENROUTER_API_KEY`, `typesafe/jev-1.14`, live smoke verified) while maintaining 100% Groq isolation on dataset agents (`ISOLATION_HITS=0`). Eliminated raw trace/payload dumps via `TraceIndex`, `HybridSearchIndex`, `budget_packer`, and sandboxed Python `TraceAnalyst`. Added schema-free `drop_in.py`, `prompt_scanner.py`, `generic_traces.py`, `/api/v2/drop` & `/api/v2/query`, generalized `discovery.py`, removed obsolete legacy runners (`app.py`, `dashboard.py`, `.bat`), resolved circular imports & backward-compatible test schemas (**25/25 `tests_awo`**, **229/229 `Target-MAS` tests**).
 - **Phase 4 — 3-Option Visual Platform, Universal Format Support & Live Telemetry Bus**: Added WAL `ActivityLog` (`awo/engine/activity_log.py`), `WS /ws/enterprise`, instrumented MCP/Drop/Proxy sources, expanded ingestion to `.zip` archives (with zip-slip/binary protection), `.ipynb` notebooks, `.toml`/`.prompt`/`.jinja`/`.j2` prompts, polyglot `.go/.java/.rb/.rs/.cs/.php/.swift/.kt`, and arbitrary trace exports; added `/api/v2/drop/upload`, `/api/v2/skill`, `/api/v2/verify`, `/api/v2/pr-lint`, `/api/v2/proxy/v1/*`, refreshed `skills/awo-optimize/SKILL.md`, and built modular React components (`EnterprisePage.tsx`, `DropAnythingPanel.tsx`, `AgentSkillMcpPanel.tsx`, `ProxyAndPrPanel.tsx`, `LivePipelineStream.tsx`).
-- **Phase 5 — Render Cloud Deployment, Remote HTTPS MCP & API Security (`Current v2.1.0`)**: Added `awo/mcp/http_transport.py` + `GET/POST /mcp` Streamable HTTP JSON-RPC 2.0 with inline `source_files_json` support (zero local Python install needed for remote coding agents), `AWO_API_KEY` guard keeping `/health` open for keep-alive crons, dynamic Render CORS (`expose_headers` for `X-AWO-*`), `apiConfig.ts` (`VITE_API_BASE_URL` host normalization + auth headers + remote/local MCP UI toggle + dynamic proxy snippets), lean `requirements-render.txt`, and 2-service `render.yaml` Blueprint.
+- **Phase 5 — Render Cloud Deployment, Remote HTTPS MCP & API Security**: Added `awo/mcp/http_transport.py` + `GET/POST /mcp` Streamable HTTP JSON-RPC 2.0 with inline `source_files_json` support (zero local Python install needed for remote coding agents), `AWO_API_KEY` guard keeping `/health` open for keep-alive crons, dynamic Render CORS (`expose_headers` for `X-AWO-*`), `apiConfig.ts` (`VITE_API_BASE_URL` host normalization + auth headers + remote/local MCP UI toggle + dynamic proxy snippets), lean `requirements-render.txt`, and 2-service `render.yaml` Blueprint.
+- **Phase 6 — 100% Dynamic Zero-Hardcode 2D Pixel Office (`Current v2.1.0`)**: Added WAL `SessionStore` (`awo/engine/session_store.py`) and `dynamic_workplace_service.py` exposing `/api/v2/sessions*`, instrumented Option 1 (Drop UI/upload/scan/optimize), Option 2 (MCP `awo_scan_repo`/`awo_optimize_anything`/`awo_verify_equivalence`), and Option 3 (Live Proxy + PR Linter) to persist dynamic workflow sessions and stream `"session_updated"` events over `WS /ws/enterprise`; removed hardcoded Target-MAS benchmark loading from the frontend (`workplaceStore.ts`, `OfficePage.tsx`, `Header.tsx`, `App.tsx`) in favor of live dynamic sessions + a 3-option empty state, and added the 6th `Caching / KV` PixiJS dimension lens (**32/32 `tests_awo`**, **229/229 `Target-MAS` tests**, **5/5 frontend test suites / 14 tests**).

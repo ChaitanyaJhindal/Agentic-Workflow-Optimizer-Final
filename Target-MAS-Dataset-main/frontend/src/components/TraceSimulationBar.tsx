@@ -97,7 +97,7 @@ export const TraceSimulationBar: React.FC<TraceSimulationBarProps> = ({
       </div>
 
       <div className="mono" style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
-        Step: <strong>{simStepIndex >= 0 ? Math.min(simStepIndex + 1, waveCount) : 0} / {waveCount}</strong> • 0 Groq API Calls
+        Step: <strong>{simStepIndex >= 0 ? Math.min(simStepIndex + 1, waveCount) : 0} / {waveCount}</strong> • 0 Extra LLM Calls
       </div>
     </div>
   );

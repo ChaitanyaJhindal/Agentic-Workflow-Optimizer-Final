@@ -35,7 +35,14 @@ export const DimensionLensBanner: React.FC<DimensionLensBannerProps> = ({
       }
       if (activeDimension === 'model_selection' && Array.isArray(sup.proposed_candidate_models)) {
         const lastModel = sup.proposed_candidate_models[sup.proposed_candidate_models.length - 1];
-        return `${c.candidate_id} (${sup.current_model || '120b'} -> ${lastModel})`;
+        return `${c.candidate_id} (${sup.current_model || 'heavy'} -> ${lastModel})`;
+      }
+      if (activeDimension === 'caching') {
+        const pct = Math.round(Number(c.estimated_cost_reduction_pct ?? c.estimated_reduction_pct ?? 0));
+        return `${c.candidate_id} (${pct}% est. cost saving)`;
+      }
+      if (activeDimension === 'agent_consolidation') {
+        return `${c.candidate_id} (merge ${(c.target_agents || []).join(' + ')})`;
       }
       return `${c.candidate_id} [${(c.target_agents || []).join(', ')}]`;
     })

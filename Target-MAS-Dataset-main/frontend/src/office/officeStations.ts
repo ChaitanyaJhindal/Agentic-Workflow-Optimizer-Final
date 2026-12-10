@@ -118,7 +118,7 @@ function createStationNode(st: StationRegion, layout: OfficeLayoutModel): Contai
       { heavy: 0, medium: 0, light: 0 }
     );
     const rackTxt = new Text({
-      text: `120B:${tierCounts.heavy}\nMED:${tierCounts.medium}\n8B:${tierCounts.light}`,
+      text: `HVY:${tierCounts.heavy}\nMED:${tierCounts.medium}\nFST:${tierCounts.light}`,
       style: SUB_STYLE,
     });
     rackTxt.x = 80;

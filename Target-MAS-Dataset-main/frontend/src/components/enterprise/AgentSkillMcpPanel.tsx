@@ -35,9 +35,15 @@ const FALLBACK_BUNDLE: SkillBundleResponse = {
 
 interface AgentSkillMcpPanelProps {
   onBusyChange?: (label: string | null) => void;
+  onVerified?: (result: VerifyGateResult) => void;
+  onViewOffice?: () => void;
 }
 
-export const AgentSkillMcpPanel: React.FC<AgentSkillMcpPanelProps> = ({ onBusyChange }) => {
+export const AgentSkillMcpPanel: React.FC<AgentSkillMcpPanelProps> = ({
+  onBusyChange,
+  onVerified,
+  onViewOffice,
+}) => {
   const [bundle, setBundle] = useState<SkillBundleResponse>(FALLBACK_BUNDLE);
   const [mcpMode, setMcpMode] = useState<'remote' | 'local'>('remote');
   const [activeIde, setActiveIde] = useState<string>('antigravity');
@@ -103,7 +109,9 @@ export const AgentSkillMcpPanel: React.FC<AgentSkillMcpPanelProps> = ({ onBusyCh
         }),
       });
       if (res.ok) {
-        setVerifyRes((await res.json()) as VerifyGateResult);
+        const ver = (await res.json()) as VerifyGateResult;
+        setVerifyRes(ver);
+        onVerified?.(ver);
       }
     } finally {
       setVerifyBusy(false);
@@ -348,6 +356,13 @@ export const AgentSkillMcpPanel: React.FC<AgentSkillMcpPanelProps> = ({ onBusyCh
             Tier-2 Cosine: {verifyRes.tier2_semantic_cosine.toFixed(2)}
             {verifyRes.failures.length > 0 && (
               <div style={{ marginTop: 4 }}>Reason: {verifyRes.failures.join('; ')}</div>
+            )}
+            {onViewOffice && (
+              <div style={{ marginTop: 8 }}>
+                <button type="button" className="pixel-btn pixel-btn-primary" style={{ padding: '4px 10px', fontSize: 11 }} onClick={onViewOffice}>
+                  Inspect Gate Verdict in Office &amp; Quality Lab →
+                </button>
+              </div>
             )}
           </div>
         )}

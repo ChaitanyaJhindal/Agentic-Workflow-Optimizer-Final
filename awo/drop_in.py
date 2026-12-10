@@ -19,6 +19,7 @@ from awo.analyst.trace_analyst import TraceAnalyst
 from awo.codemods.python_codemod import apply_codemods_to_repo
 from awo.config import AWOSettings
 from awo.engine.activity_log import emit_activity
+from awo.engine.session_store import compact_traces_for_session, save_dynamic_session
 from awo.indexing.search_index import HybridSearchIndex
 from awo.indexing.trace_index import TraceIndex
 from awo.ingestion.code_analyzer import PolyglotCodeAnalyzer
@@ -258,24 +259,32 @@ class AWOOptimizer:
                                 diffs.append({"file_path": cm.file_path, "modified": True, "unified_diff": cm.unified_diff})
                 if code_targets[0].is_dir():
                     try:
-                        pr_markdown = PRLinter().lint_repo(code_targets[0], traces=all_traces, provider=eff_provider, monthly_run_volume=monthly_run_volume).markdown_comment
+                        pr_markdown = PRLinter().lint_repo(code_targets[0], workflow_id=wf_id, traces=all_traces, provider=eff_provider, monthly_run_volume=monthly_run_volume).markdown_comment
                     except Exception:
                         pr_markdown = ""
             _record_step(steps, sid=sid, source=source, act_db=act_db, stage="diffs", label="Lossless Codemod Diffs & PR Review", detail=f"{len(diffs)} patch(es) generated", started=t5, metrics={"diffs": len(diffs)})
 
+            detected_files = sorted(set(src_files))[:80]
+            graph_d, stats_d, plan_d = graph.model_dump(), stats.model_dump(), plan.model_dump()
+            save_dynamic_session(
+                db_path=act_db, session_id=sid, workflow_id=wf_id, source=source, provider=eff_provider,
+                graph=graph_d, stats=stats_d, plan=plan_d, diffs=diffs, diagnostics=diagnostics,
+                traces=compact_traces_for_session(all_traces), pr_markdown=pr_markdown,
+                metadata={"detected_files": detected_files, "index_counts": index_counts, "question_answer": question_answer},
+            )
             return {
                 "session_id": sid,
                 "workflow_id": wf_id,
                 "provider": eff_provider,
                 "pipeline_steps": steps,
-                "detected_files": sorted(set(src_files))[:80],
+                "detected_files": detected_files,
                 "pr_markdown": pr_markdown,
-                "graph": graph.model_dump(),
-                "stats": stats.model_dump(),
+                "graph": graph_d,
+                "stats": stats_d,
                 "index_counts": index_counts,
                 "diagnostics": diagnostics,
                 "question_answer": question_answer,
-                "plan": plan.model_dump(),
+                "plan": plan_d,
                 "diffs": diffs,
             }
 

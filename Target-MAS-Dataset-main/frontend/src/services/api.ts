@@ -2,6 +2,7 @@ import type {
   AgentProfile,
   ApproveScopeRequest,
   BaselineResponse,
+  DynamicSessionBundle,
   ExperimentResultsResponse,
   ExperimentStartRequest,
   ExperimentStatusResponse,
@@ -13,6 +14,14 @@ import type {
 } from '../types/workplace';
 import { isStaticDemoMode, staticWorkplaceApi } from './staticMode';
 import { apiUrl, getAuthHeaders, wsUrl } from './apiConfig';
+
+export class ApiHttpError extends Error {
+  status: number;
+  constructor(status: number, detail: string) {
+    super(detail);
+    this.status = status;
+  }
+}
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(apiUrl(url), {
@@ -33,7 +42,7 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
     } catch {
       // keep default HTTP status message
     }
-    throw new Error(detail);
+    throw new ApiHttpError(res.status, detail);
   }
   return (await res.json()) as T;
 }
@@ -75,6 +84,18 @@ const liveWorkplaceApi = {
     requestJson<OfficeEvent[]>(`/api/experiments/${encodeURIComponent(experimentId)}/events`),
   getReportBundle: (experimentId: string) =>
     requestJson<ReportBundleResponse>(`/api/reports/${encodeURIComponent(experimentId)}`),
+  listDynamicSessions: () => requestJson<WorkflowSummary[]>('/api/v2/sessions'),
+  getDynamicSession: (sessionId: string) =>
+    requestJson<DynamicSessionBundle>(`/api/v2/sessions/${encodeURIComponent(sessionId)}`),
+  approveDynamicSessionScope: (sessionId: string, payload: ApproveScopeRequest) =>
+    requestJson<DynamicSessionBundle>(`/api/v2/sessions/${encodeURIComponent(sessionId)}/approve`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteDynamicSession: (sessionId: string) =>
+    requestJson<{ deleted: boolean; session_id: string }>(`/api/v2/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'DELETE',
+    }),
 };
 
 export const workplaceApi = {
@@ -126,6 +147,20 @@ export const workplaceApi = {
     isStaticDemoMode()
       ? staticWorkplaceApi.getReportBundle(experimentId)
       : liveWorkplaceApi.getReportBundle(experimentId),
+  listDynamicSessions: async () =>
+    isStaticDemoMode() ? [] : liveWorkplaceApi.listDynamicSessions(),
+  getDynamicSession: async (sessionId: string) => {
+    if (isStaticDemoMode()) throw new Error('Dynamic sessions require live API mode.');
+    return liveWorkplaceApi.getDynamicSession(sessionId);
+  },
+  approveDynamicSessionScope: async (sessionId: string, payload: ApproveScopeRequest) => {
+    if (isStaticDemoMode()) throw new Error('Dynamic scope approval requires live API mode.');
+    return liveWorkplaceApi.approveDynamicSessionScope(sessionId, payload);
+  },
+  deleteDynamicSession: async (sessionId: string) => {
+    if (isStaticDemoMode()) return { deleted: false, session_id: sessionId };
+    return liveWorkplaceApi.deleteDynamicSession(sessionId);
+  },
 };
 
 export function buildExperimentWebSocketUrl(experimentId: string): string {

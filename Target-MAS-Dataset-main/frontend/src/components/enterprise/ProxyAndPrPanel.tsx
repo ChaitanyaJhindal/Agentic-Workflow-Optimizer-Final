@@ -35,11 +35,13 @@ const resp = await client.chat.completions.create({
 interface ProxyAndPrPanelProps {
   onBusyChange?: (label: string | null) => void;
   onLedgerUpdated?: () => void;
+  onViewOffice?: () => void;
 }
 
 export const ProxyAndPrPanel: React.FC<ProxyAndPrPanelProps> = ({
   onBusyChange,
   onLedgerUpdated,
+  onViewOffice,
 }) => {
   const [langTab, setLangTab] = useState<'python' | 'typescript' | 'curl'>('python');
   const [copied, setCopied] = useState<boolean>(false);
@@ -144,6 +146,7 @@ export const ProxyAndPrPanel: React.FC<ProxyAndPrPanelProps> = ({
       });
       if (res.ok) {
         setPrRes((await res.json()) as PrLintResult);
+        onLedgerUpdated?.();
       }
     } finally {
       setPrBusy(false);
@@ -285,6 +288,13 @@ export const ProxyAndPrPanel: React.FC<ProxyAndPrPanelProps> = ({
               ))}
             </tbody>
           </table>
+        )}
+        {(runs.length > 0 || prRes) && onViewOffice && (
+          <div style={{ marginTop: 10, display: 'flex', justifyContent: 'flex-end' }}>
+            <button type="button" className="pixel-btn pixel-btn-primary" style={{ padding: '5px 12px', fontSize: 11 }} onClick={onViewOffice}>
+              View Live Proxy / PR Workflow in 2D Office →
+            </button>
+          </div>
         )}
       </section>
 

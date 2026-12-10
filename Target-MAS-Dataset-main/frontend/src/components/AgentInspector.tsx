@@ -5,9 +5,16 @@ import type { AgentProfile, AgentRuntimeTelemetry } from '../types/workplace';
 interface AgentInspectorProps {
   agent: AgentProfile | null;
   telemetry: AgentRuntimeTelemetry | null;
+  candidates?: Record<string, any>[];
+  diffs?: { file_path: string; unified_diff: string }[];
 }
 
-export const AgentInspector: React.FC<AgentInspectorProps> = ({ agent, telemetry }) => {
+export const AgentInspector: React.FC<AgentInspectorProps> = ({
+  agent,
+  telemetry,
+  candidates = [],
+  diffs = [],
+}) => {
   if (!agent) {
     return (
       <div className="pixel-panel" style={{ padding: 14 }}>
@@ -180,6 +187,45 @@ export const AgentInspector: React.FC<AgentInspectorProps> = ({ agent, telemetry
             {agent.original_prompt_preview}
           </pre>
         </div>
+      )}
+
+      {candidates.length > 0 && (
+        <div style={{ marginTop: 10 }}>
+          <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 4 }}>
+            Targeted Optimizations ({candidates.length})
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            {candidates.slice(0, 5).map((c, idx) => (
+              <div key={c.candidate_id || idx} className="pixel-panel-inset mono" style={{ padding: 6, fontSize: 10 }}>
+                <span className="pixel-badge pixel-badge-pass" style={{ marginRight: 6 }}>
+                  {c.dimension_label || c.dimension}
+                </span>
+                <span>{c.title}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {diffs.length > 0 && (
+        <details style={{ marginTop: 10 }}>
+          <summary className="mono" style={{ cursor: 'pointer', fontWeight: 700, fontSize: 11 }}>
+            Generated Unified Diffs ({diffs.length})
+          </summary>
+          <pre
+            className="pixel-panel-inset mono"
+            style={{
+              marginTop: 6,
+              padding: 8,
+              fontSize: 10,
+              maxHeight: 140,
+              overflow: 'auto',
+              whiteSpace: 'pre-wrap',
+            }}
+          >
+            {diffs.map((d) => d.unified_diff).join('\n\n')}
+          </pre>
+        </details>
       )}
     </div>
   );

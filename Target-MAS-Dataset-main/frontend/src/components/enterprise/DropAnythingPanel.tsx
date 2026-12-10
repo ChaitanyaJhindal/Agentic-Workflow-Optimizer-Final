@@ -64,11 +64,13 @@ const RECIPES = [
 interface DropAnythingPanelProps {
   onBusyChange?: (label: string | null) => void;
   onDropCompleted?: (result: DropResult) => void;
+  onViewOffice?: () => void;
 }
 
 export const DropAnythingPanel: React.FC<DropAnythingPanelProps> = ({
   onBusyChange,
   onDropCompleted,
+  onViewOffice,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
@@ -119,8 +121,9 @@ export const DropAnythingPanel: React.FC<DropAnythingPanelProps> = ({
         if (question.trim()) fd.append('question', question.trim());
         res = await enterpriseFetch('/api/v2/drop/upload', { method: 'POST', body: fd });
       } else {
+        const stem = (pastedName || 'workflow').replace(/^.*[/\\]/, '').replace(/\.[^.]+$/, '') || 'pasted_codebase';
         const bodyPayload: Record<string, any> = {
-          workflow_id: 'dropped_bundle',
+          workflow_id: workspacePath.trim() ? undefined : stem,
           provider,
           monthly_run_volume: monthlyRuns,
           question: question.trim() || undefined,
@@ -402,6 +405,16 @@ export const DropAnythingPanel: React.FC<DropAnythingPanelProps> = ({
       {/* Results View */}
       {result && (
         <section className="pixel-panel" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {onViewOffice && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+              <span className="mono" style={{ fontSize: 12, fontWeight: 700, color: '#1b5c3b' }}>
+                Synced `{result.workflow_id}` to the 2D Pixel Office
+              </span>
+              <button type="button" className="pixel-btn pixel-btn-primary" style={{ padding: '5px 12px', fontSize: 11 }} onClick={onViewOffice}>
+                View in 2D Office →
+              </button>
+            </div>
+          )}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 8 }}>
             <div className="mono" style={{ background: 'var(--bg-inset)', padding: 8, borderRadius: 4, fontSize: 11 }}>
               <div>Workflow / Nodes</div>

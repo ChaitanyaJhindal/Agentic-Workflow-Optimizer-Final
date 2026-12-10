@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from awo.ingestion.code_analyzer import PolyglotCodeAnalyzer
 from awo.ingestion.correlator import correlate_static_and_runtime
-from awo.ir.models import ExecutionTrace, OptimizationPlan
+from awo.ir.models import ExecutionTrace, OptimizationPlan, WorkflowGraph, WorkflowStats
 from awo.optimizers.orchestrator import OptimizationOrchestrator
 
 
@@ -24,6 +24,8 @@ class PRLintReport(BaseModel):
     frameworks_detected: List[str] = Field(default_factory=list)
     estimated_monthly_savings_usd: float = 0.0
     plan: OptimizationPlan
+    graph: Optional[WorkflowGraph] = None
+    stats: Optional[WorkflowStats] = None
     markdown_comment: str = ""
 
 
@@ -34,11 +36,12 @@ class PRLinter:
         self,
         repo_dir: str | Path,
         *,
+        workflow_id: Optional[str] = None,
         traces: Optional[List[ExecutionTrace]] = None,
         provider: str = "groq",
         monthly_run_volume: int = 100_000,
     ) -> PRLintReport:
-        graph = PolyglotCodeAnalyzer().analyze_path(repo_dir)
+        graph = PolyglotCodeAnalyzer().analyze_path(repo_dir, workflow_id=workflow_id)
         stats = correlate_static_and_runtime(graph, list(traces or []))
         plan = OptimizationOrchestrator().build_plan(
             graph,
@@ -82,5 +85,7 @@ class PRLinter:
             frameworks_detected=graph.frameworks_detected,
             estimated_monthly_savings_usd=plan.estimated_total_monthly_savings_usd,
             plan=plan,
+            graph=graph,
+            stats=stats,
             markdown_comment="\n".join(lines),
         )

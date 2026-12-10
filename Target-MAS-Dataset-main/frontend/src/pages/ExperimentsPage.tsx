@@ -34,6 +34,7 @@ export const ExperimentsPage: React.FC = () => {
   const {
     overview,
     baseline,
+    activeSessionBundle,
     reviewData,
     experiments,
     activeExperimentId,
@@ -43,6 +44,7 @@ export const ExperimentsPage: React.FC = () => {
     selectExperiment,
     startExperiment,
     approveWorkflowScope,
+    openConnectOption,
   } = useWorkplaceStore();
 
   const [experimentType, setExperimentType] = useState<ExperimentMode>('two_phase_study');
@@ -161,6 +163,24 @@ export const ExperimentsPage: React.FC = () => {
     startingExperiment ||
     (experimentType === 'dimension_ablation_suite' && selectedDims.length === 0);
 
+  if (!overview) {
+    return (
+      <div className="pixel-panel" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="pixel-title" style={{ fontSize: 12 }}>
+          No Analyzed Codebase Selected
+        </div>
+        <div className="mono" style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
+          Drop a codebase, connect an AI Coding Agent via MCP, or send live Proxy calls in Enterprise AWO v2 to populate optimization candidates, diffs, and experiment controls.
+        </div>
+        <div>
+          <button type="button" className="pixel-btn pixel-btn-primary" onClick={() => openConnectOption('drop')}>
+            Connect or Drop a Codebase →
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 14 }}>
       {/* Left: Start Experiment Form */}
@@ -174,7 +194,7 @@ export const ExperimentsPage: React.FC = () => {
             Workflow: <strong>{overview?.workflow_name}</strong> ({overview?.agents.length ?? 0} agents)
           </div>
           <div style={{ marginTop: 4 }}>
-            Historical Baseline: <strong>{baseline?.matched_input_count ?? 0} matched records</strong> (Read-only • 0 Groq API calls)
+            Baseline Telemetry: <strong>{baseline?.matched_input_count ?? 0} matched records</strong> (Read-only • 0 Extra LLM calls)
           </div>
         </div>
 
@@ -582,6 +602,20 @@ export const ExperimentsPage: React.FC = () => {
             </div>
           )}
         </div>
+
+        {activeSessionBundle && activeSessionBundle.diffs && activeSessionBundle.diffs.length > 0 && (
+          <div className="pixel-panel" style={{ padding: 16 }}>
+            <div className="pixel-title" style={{ fontSize: 11, marginBottom: 8 }}>
+              Lossless Generated Code Patches ({activeSessionBundle.diffs.length} file(s))
+            </div>
+            <pre
+              className="pixel-panel-inset mono"
+              style={{ margin: 0, padding: 10, fontSize: 10, maxHeight: 220, overflow: 'auto', whiteSpace: 'pre-wrap' }}
+            >
+              {activeSessionBundle.diffs.map((d) => d.unified_diff).join('\n\n')}
+            </pre>
+          </div>
+        )}
       </div>
     </div>
   );

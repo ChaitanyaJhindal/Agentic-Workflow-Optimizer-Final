@@ -23,6 +23,7 @@ from awo.codemods.python_codemod import apply_codemods_to_repo
 from awo.config import AWOSettings
 from awo.drop_in import _is_safe_rel_path, optimize_anything
 from awo.engine.activity_log import emit_activity
+from awo.engine.session_store import attach_verification_to_session, compact_traces_for_session, save_dynamic_session
 from awo.evaluation.gate import VerificationGate
 from awo.indexing.budget_packer import minified_json
 from awo.indexing.trace_index import TraceIndex
@@ -112,6 +113,7 @@ def tool_awo_scan_repo(
     with _resolve_repo_or_inline(repo_path, source_files) as root:
         graph = PolyglotCodeAnalyzer().analyze_path(root, workflow_id=workflow_id)
     emit_activity(session_id=sid, source="mcp_agent", stage="graph", status="completed", title="MCP: awo_scan_repo completed", detail=f"{len(graph.nodes)} nodes", metrics={"nodes": len(graph.nodes)})
+    save_dynamic_session(session_id=sid, workflow_id=graph.workflow_id, source="mcp_agent", graph=graph.model_dump())
     return _compact_graph_dict(graph, summary_only=summary_only, node_ids=node_ids)
 
 
@@ -128,6 +130,7 @@ def tool_awo_analyze_traces(
     if not graph.nodes and traces:
         graph = synthesize_graph_from_traces(traces, workflow_id=workflow_id or graph.workflow_id)
     stats = correlate_static_and_runtime(graph, traces)
+    save_dynamic_session(workflow_id=graph.workflow_id, source="mcp_agent", graph=graph.model_dump(), stats=stats.model_dump(), traces=compact_traces_for_session(traces))
     return {"graph": _compact_graph_dict(graph, summary_only=summary_only, node_ids=node_ids), "stats": stats.model_dump()}
 
 
@@ -212,6 +215,7 @@ def tool_awo_propose_optimizations(
     stats = correlate_static_and_runtime(graph, traces)
     plan = OptimizationOrchestrator().build_plan(graph, stats, traces, provider=eff_prov, monthly_run_volume=monthly_run_volume)
     emit_activity(session_id=sid, source="mcp_agent", stage="optimize", status="completed", title="MCP: awo_propose_optimizations", detail=f"{len(plan.candidates)} candidates", metrics={"candidates": len(plan.candidates), "monthly_savings_usd": round(plan.estimated_total_monthly_savings_usd, 4)})
+    save_dynamic_session(session_id=sid, workflow_id=graph.workflow_id, source="mcp_agent", provider=eff_prov, graph=graph.model_dump(), stats=stats.model_dump(), plan=plan.model_dump(), traces=compact_traces_for_session(traces))
     return plan.model_dump()
 
 
@@ -240,6 +244,7 @@ def tool_awo_verify_equivalence(workflow_id: str, candidate_ids: List[str], samp
     pairs = [ShadowSamplePair(**s) for s in samples]
     rep = VerificationGate().evaluate(workflow_id, candidate_ids, pairs)
     emit_activity(session_id=sid, source="mcp_agent", stage="verify", status="completed" if rep.passed else "failed", title=f"MCP: 4-Tier Gate {'PASSED' if rep.passed else 'REJECTED'}", detail=(rep.failures[0] if rep.failures else f"samples={rep.sample_count}"), metrics={"passed": rep.passed, "flips": rep.tier1_decision_flips})
+    attach_verification_to_session(workflow_id=workflow_id, verification=rep.model_dump(), source="mcp_agent")
     return rep.model_dump()
 
 

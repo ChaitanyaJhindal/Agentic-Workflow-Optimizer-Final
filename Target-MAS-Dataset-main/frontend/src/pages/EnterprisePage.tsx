@@ -6,6 +6,7 @@ import { DropAnythingPanel } from '../components/enterprise/DropAnythingPanel';
 import { AgentSkillMcpPanel } from '../components/enterprise/AgentSkillMcpPanel';
 import { ProxyAndPrPanel } from '../components/enterprise/ProxyAndPrPanel';
 import { LivePipelineStream } from '../components/enterprise/LivePipelineStream';
+import { useWorkplaceStore } from '../store/workplaceStore';
 import type {
   ActivityEvent,
   EnterpriseOptionId,
@@ -36,7 +37,11 @@ const OPTION_CARDS: { id: EnterpriseOptionId; title: string; subtitle: string; i
 ];
 
 export const EnterprisePage: React.FC = () => {
-  const [activeOption, setActiveOption] = useState<EnterpriseOptionId>('drop');
+  const { enterpriseOption, setEnterpriseOption, refreshDynamicSessions, setActiveTab } = useWorkplaceStore();
+  const [activeOption, setActiveOption] = useState<EnterpriseOptionId>(enterpriseOption || 'drop');
+  useEffect(() => {
+    setActiveOption(enterpriseOption || 'drop');
+  }, [enterpriseOption]);
   const [pool, setPool] = useState<PoolResponse | null>(null);
   const [savings, setSavings] = useState<SavingsResponse | null>(null);
   const [events, setEvents] = useState<ActivityEvent[]>([]);
@@ -235,7 +240,10 @@ export const EnterprisePage: React.FC = () => {
               key={card.id}
               type="button"
               className="pixel-panel"
-              onClick={() => setActiveOption(card.id)}
+              onClick={() => {
+                setActiveOption(card.id);
+                setEnterpriseOption(card.id);
+              }}
               style={{
                 padding: 12,
                 textAlign: 'left',
@@ -268,12 +276,29 @@ export const EnterprisePage: React.FC = () => {
           onDropCompleted={(res) => {
             if (res.pipeline_steps) setPipelineSteps(res.pipeline_steps);
             refreshStatusAndLedger();
+            void refreshDynamicSessions(res.session_id);
           }}
+          onViewOffice={() => setActiveTab('office')}
         />
       )}
-      {activeOption === 'skill_mcp' && <AgentSkillMcpPanel onBusyChange={setBusyLabel} />}
+      {activeOption === 'skill_mcp' && (
+        <AgentSkillMcpPanel
+          onBusyChange={setBusyLabel}
+          onVerified={() => {
+            void refreshDynamicSessions();
+          }}
+          onViewOffice={() => setActiveTab('office')}
+        />
+      )}
       {activeOption === 'proxy_pr' && (
-        <ProxyAndPrPanel onBusyChange={setBusyLabel} onLedgerUpdated={refreshStatusAndLedger} />
+        <ProxyAndPrPanel
+          onBusyChange={setBusyLabel}
+          onLedgerUpdated={() => {
+            refreshStatusAndLedger();
+            void refreshDynamicSessions();
+          }}
+          onViewOffice={() => setActiveTab('office')}
+        />
       )}
 
       {/* Persistent Live Pipeline & Activity Stream */}

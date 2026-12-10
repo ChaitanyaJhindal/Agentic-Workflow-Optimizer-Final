@@ -13,20 +13,41 @@ export interface DerivedDimensionVisuals {
   showHandoff: boolean;
   showParallel: boolean;
   showConsolidation: boolean;
+  showCaching: boolean;
   handoffEdges: HandoffEdgeVisual[];
   parallelGroupByAgent: Map<string, number>;
   assignedModels: Map<string, string>;
   consolidatedIntoMap: Map<string, string>;
   absorbedByMap: Map<string, string[]>;
   promptPctMap: Map<string, number>;
+  cacheBadgeMap: Map<string, string>;
 }
 
 export function classifyModelTier(modelName: string): 'heavy' | 'medium' | 'light' {
   const m = (modelName || '').toLowerCase();
-  if (m.includes('8b') || m.includes('instant') || m.includes('mini') || m.includes('gemma2-9b')) {
+  if (
+    m.includes('8b') ||
+    m.includes('instant') ||
+    m.includes('mini') ||
+    m.includes('nano') ||
+    m.includes('20b') ||
+    m.includes('flash') ||
+    m.includes('haiku') ||
+    m.includes('small') ||
+    m.includes('gemma2-9b')
+  ) {
     return 'light';
   }
-  if (m.includes('120b') || m.includes('70b') || m.includes('versatile') || m.includes('405b')) {
+  if (
+    m.includes('120b') ||
+    m.includes('70b') ||
+    m.includes('405b') ||
+    m.includes('opus') ||
+    m.includes('gpt-4o') ||
+    m.includes('sonnet') ||
+    m.includes('pro') ||
+    m.includes('versatile')
+  ) {
     return 'heavy';
   }
   return 'medium';
@@ -89,7 +110,9 @@ export function resolveDimensionVisuals(params: {
   const hasHandoffCands = getDimensionCandidateList(overview, results, 'communication_data_handoff').length > 0;
   const hasParallelCands = getDimensionCandidateList(overview, results, 'workflow_parallelization').length > 0;
   const hasModelCands = getDimensionCandidateList(overview, results, 'model_selection').length > 0;
+  const hasConsCands = getDimensionCandidateList(overview, results, 'agent_consolidation').length > 0;
   const hasPromptCands = getDimensionCandidateList(overview, results, 'prompt_optimization').length > 0;
+  const hasCacheCands = getDimensionCandidateList(overview, results, 'caching').length > 0;
 
   const showHandoff =
     !isBaseline &&
@@ -106,20 +129,27 @@ export function resolveDimensionVisuals(params: {
     ((activeDimension === 'model_selection' && hasModelCands) ||
       (activeDimension === 'all_combined' && isDimensionAcceptedOrActive(results, 'model_selection')));
 
+  const consAccepted =
+    results?.phase_b_variable_dimensions?.dimension_evaluations?.agent_consolidation?.accepted ??
+    results?.phase_b_variable_dimensions?.agent_consolidation?.accepted ??
+    results?.per_dimension_results?.agent_consolidation?.quality_gate_passed;
+
   const showConsolidation =
     !isBaseline &&
-    (activeDimension === 'agent_consolidation' || activeDimension === 'all_combined') &&
-    Boolean(
-      results?.phase_b_variable_dimensions?.dimension_evaluations?.agent_consolidation?.accepted ??
-        results?.phase_b_variable_dimensions?.agent_consolidation?.accepted ??
-        results?.per_dimension_results?.agent_consolidation?.quality_gate_passed ??
-        false
-    );
+    hasConsCands &&
+    ((activeDimension === 'agent_consolidation' && consAccepted !== false) ||
+      (activeDimension === 'all_combined' && Boolean(consAccepted)));
 
   const showPromptOpt =
     !isBaseline &&
     ((activeDimension === 'prompt_optimization' && hasPromptCands) ||
       (activeDimension === 'all_combined' && isDimensionAcceptedOrActive(results, 'prompt_optimization')));
+
+  const showCaching =
+    !isBaseline &&
+    hasCacheCands &&
+    ((activeDimension === 'caching') ||
+      (activeDimension === 'all_combined' && isDimensionAcceptedOrActive(results, 'caching')));
 
   const handoffEdges: HandoffEdgeVisual[] = [];
   const handoffCands = getDimensionCandidateList(overview, results, 'communication_data_handoff');
@@ -214,15 +244,28 @@ export function resolveDimensionVisuals(params: {
     }
   }
 
+  const cacheBadgeMap = new Map<string, string>();
+  if (showCaching) {
+    for (const cand of getDimensionCandidateList(overview, results, 'caching')) {
+      const pct = Math.round(Number(cand.estimated_cost_reduction_pct ?? cand.estimated_reduction_pct ?? 0));
+      const label = String(cand.candidate_id || '').includes('prefix')
+        ? `KV PREFIX${pct > 0 ? ` -${pct}%` : ''}`
+        : `CACHE${pct > 0 ? ` -${pct}%` : ''}`;
+      for (const tid of cand.target_agents || []) cacheBadgeMap.set(tid, label);
+    }
+  }
+
   return {
     showHandoff,
     showParallel,
     showConsolidation,
+    showCaching,
     handoffEdges,
     parallelGroupByAgent,
     assignedModels,
     consolidatedIntoMap,
     absorbedByMap,
     promptPctMap,
+    cacheBadgeMap,
   };
 }

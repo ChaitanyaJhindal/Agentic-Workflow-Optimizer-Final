@@ -15,10 +15,12 @@ from typing import Any, Dict, List, Literal, Optional
 from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
+from api.services.dynamic_workplace_service import build_dynamic_workplace_bundle, build_session_summary
 from api.services.enterprise_service import (
     build_skill_and_mcp_bundle,
     extract_uploaded_files,
     handle_embedded_proxy_completion,
+    infer_workflow_id_from_files,
     require_enterprise_api_key,
 )
 from awo.analyst.trace_analyst import TraceAnalyst
@@ -27,6 +29,7 @@ from awo.codemods.python_codemod import apply_codemods_to_repo
 from awo.config import AWOSettings, mask_secret
 from awo.drop_in import AWOOptimizer, _looks_like_trace_json
 from awo.engine.activity_log import ActivityLog, emit_activity
+from awo.engine.session_store import SessionStore, attach_verification_to_session, save_dynamic_session
 from awo.evaluation.gate import VerificationGate
 from awo.gateway.proxy import ChatCompletionRequest
 from awo.indexing.trace_index import TraceIndex
@@ -96,6 +99,11 @@ class EnterprisePrLintRequest(BaseModel):
     source_files: Optional[List[SourceFileInput]] = None
     provider: Optional[Literal["groq", "openrouter"]] = None
     monthly_run_volume: int = Field(default=100_000, ge=1, le=100_000_000)
+
+
+class SessionApproveScopeRequest(BaseModel):
+    selected_candidate_ids: List[str] = Field(default_factory=list)
+    risk_acknowledged_candidate_ids: List[str] = Field(default_factory=list)
 
 
 def _resolve_safe_workspace_path(raw_path: str, request: Request) -> Path:
@@ -224,38 +232,131 @@ def enterprise_skill_bundle(request: Request) -> Dict[str, Any]:
     return build_skill_and_mcp_bundle(_REPO_ROOT, public_url=pub)
 
 
+@router.get("/sessions", dependencies=_PROTECTED)
+def enterprise_list_sessions(request: Request, limit: int = 30) -> List[Dict[str, Any]]:
+    """List analyzed dynamic workflow sessions newest-first (replaces static benchmark datasets)."""
+    cfg = _get_settings(request)
+    store = SessionStore(cfg.resolved_db_path())
+    try:
+        return [build_session_summary(s) for s in store.list_sessions(limit=limit)]
+    finally:
+        store.close()
+
+
+@router.get("/sessions/latest", dependencies=_PROTECTED)
+def enterprise_latest_session(request: Request) -> Dict[str, Any]:
+    cfg = _get_settings(request)
+    store = SessionStore(cfg.resolved_db_path())
+    try:
+        latest = store.get_latest()
+        return {"session": build_dynamic_workplace_bundle(latest) if latest else None}
+    finally:
+        store.close()
+
+
+@router.get("/sessions/{session_id}", dependencies=_PROTECTED)
+def enterprise_get_session(session_id: str, request: Request) -> Dict[str, Any]:
+    cfg = _get_settings(request)
+    store = SessionStore(cfg.resolved_db_path())
+    try:
+        rec = store.get_session(session_id)
+        if rec is None:
+            raise HTTPException(status_code=404, detail=f"Dynamic session '{session_id}' not found.")
+        return build_dynamic_workplace_bundle(rec)
+    finally:
+        store.close()
+
+
+@router.post("/sessions/{session_id}/approve", dependencies=_PROTECTED)
+def enterprise_approve_session_scope(
+    session_id: str,
+    payload: SessionApproveScopeRequest,
+    request: Request,
+) -> Dict[str, Any]:
+    cfg = _get_settings(request)
+    db_path = cfg.resolved_db_path()
+    store = SessionStore(db_path)
+    try:
+        updated = store.update_approved_candidates(session_id, payload.selected_candidate_ids)
+        if updated is None:
+            raise HTTPException(status_code=404, detail=f"Dynamic session '{session_id}' not found.")
+        bundle = build_dynamic_workplace_bundle(updated)
+    finally:
+        store.close()
+    emit_activity(
+        db_path=db_path,
+        session_id=updated["session_id"],
+        source=updated.get("source", "drop_ui"),
+        stage="session_updated",
+        status="completed",
+        title=f"Approved scope ({len(payload.selected_candidate_ids)} candidates)",
+        detail=updated["workflow_name"],
+        metrics={"session_id": updated["session_id"], "workflow_id": updated["workflow_id"], "source": updated.get("source", "drop_ui")},
+    )
+    return bundle
+
+
+@router.delete("/sessions/{session_id}", dependencies=_PROTECTED)
+def enterprise_delete_session(session_id: str, request: Request) -> Dict[str, Any]:
+    cfg = _get_settings(request)
+    db_path = cfg.resolved_db_path()
+    store = SessionStore(db_path)
+    try:
+        deleted = store.delete_session(session_id)
+    finally:
+        store.close()
+    if not deleted:
+        raise HTTPException(status_code=404, detail=f"Dynamic session '{session_id}' not found.")
+    emit_activity(
+        db_path=db_path,
+        session_id=session_id,
+        source="drop_ui",
+        stage="session_deleted",
+        status="completed",
+        title=f"Removed session {session_id}",
+        metrics={"session_id": session_id},
+    )
+    return {"deleted": True, "session_id": session_id}
+
+
 @router.post("/scan", dependencies=_PROTECTED)
 def enterprise_scan(payload: EnterpriseScanRequest, request: Request) -> Dict[str, Any]:
+    cfg = _get_settings(request)
+    act_db = cfg.resolved_db_path()
     if payload.source_files:
         with tempfile.TemporaryDirectory(prefix="awo_upload_") as td:
             root = _materialize_temp_sources(td, payload.source_files)
-            return PolyglotCodeAnalyzer().analyze_path(root, workflow_id=payload.workflow_id or "uploaded_workflow").model_dump()
+            wf_id = payload.workflow_id or infer_workflow_id_from_files({sf.file_path: sf.content for sf in payload.source_files})
+            graph_d = PolyglotCodeAnalyzer().analyze_path(root, workflow_id=wf_id).model_dump()
+            save_dynamic_session(db_path=act_db, workflow_id=wf_id, source="drop_ui", graph=graph_d)
+            return graph_d
     if payload.repo_path:
         target = _resolve_safe_workspace_path(payload.repo_path, request)
-        return PolyglotCodeAnalyzer().analyze_path(target, workflow_id=payload.workflow_id).model_dump()
+        graph_d = PolyglotCodeAnalyzer().analyze_path(target, workflow_id=payload.workflow_id).model_dump()
+        save_dynamic_session(db_path=act_db, workflow_id=graph_d["workflow_id"], source="drop_ui", graph=graph_d)
+        return graph_d
     raise HTTPException(status_code=400, detail="Provide either 'repo_path' or 'source_files'.")
 
 
 @router.post("/optimize", dependencies=_PROTECTED)
 def enterprise_optimize(payload: EnterpriseOptimizeRequest, request: Request) -> Dict[str, Any]:
     cfg = _get_settings(request)
+    act_db = cfg.resolved_db_path()
     eff_prov = payload.provider or ("openrouter" if cfg.llm_provider == "openrouter" else "groq")
     if payload.source_files:
         with tempfile.TemporaryDirectory(prefix="awo_opt_") as td:
             root = _materialize_temp_sources(td, payload.source_files)
-            graph = PolyglotCodeAnalyzer().analyze_path(root, workflow_id=payload.workflow_id or "uploaded_workflow")
+            wf_id = payload.workflow_id or infer_workflow_id_from_files({sf.file_path: sf.content for sf in payload.source_files})
+            graph = PolyglotCodeAnalyzer().analyze_path(root, workflow_id=wf_id)
             stats = correlate_static_and_runtime(graph, [])
             plan = OptimizationOrchestrator().build_plan(graph, stats, [], provider=eff_prov, monthly_run_volume=payload.monthly_run_volume)
             specs = [sp for c in plan.candidates for sp in c.codemod_specs]
             cms = apply_codemods_to_repo(root, specs)
-            pr_rep = PRLinter().lint_repo(root, provider=eff_prov, monthly_run_volume=payload.monthly_run_volume)
-            return {
-                "graph": graph.model_dump(),
-                "stats": stats.model_dump(),
-                "plan": plan.model_dump(),
-                "diffs": [{"file_path": cm.file_path, "modified": cm.modified, "unified_diff": cm.unified_diff} for cm in cms if cm.modified],
-                "pr_markdown": pr_rep.markdown_comment,
-            }
+            pr_rep = PRLinter().lint_repo(root, workflow_id=wf_id, provider=eff_prov, monthly_run_volume=payload.monthly_run_volume)
+            diffs = [{"file_path": cm.file_path, "modified": cm.modified, "unified_diff": cm.unified_diff} for cm in cms if cm.modified]
+            g_d, s_d, p_d = graph.model_dump(), stats.model_dump(), plan.model_dump()
+            save_dynamic_session(db_path=act_db, workflow_id=wf_id, source="drop_ui", provider=eff_prov, graph=g_d, stats=s_d, plan=p_d, diffs=diffs, pr_markdown=pr_rep.markdown_comment)
+            return {"graph": g_d, "stats": s_d, "plan": p_d, "diffs": diffs, "pr_markdown": pr_rep.markdown_comment}
 
     if payload.repo_path:
         target = _resolve_safe_workspace_path(payload.repo_path, request)
@@ -268,13 +369,10 @@ def enterprise_optimize(payload: EnterpriseOptimizeRequest, request: Request) ->
         specs = [sp for c in plan.candidates for sp in c.codemod_specs]
         cms = apply_codemods_to_repo(target, specs)
         pr_rep = PRLinter().lint_repo(target, traces=traces, provider=eff_prov, monthly_run_volume=payload.monthly_run_volume)
-        return {
-            "graph": graph.model_dump(),
-            "stats": stats.model_dump(),
-            "plan": plan.model_dump(),
-            "diffs": [{"file_path": cm.file_path, "modified": cm.modified, "unified_diff": cm.unified_diff} for cm in cms if cm.modified],
-            "pr_markdown": pr_rep.markdown_comment,
-        }
+        diffs = [{"file_path": cm.file_path, "modified": cm.modified, "unified_diff": cm.unified_diff} for cm in cms if cm.modified]
+        g_d, s_d, p_d = graph.model_dump(), stats.model_dump(), plan.model_dump()
+        save_dynamic_session(db_path=act_db, workflow_id=graph.workflow_id, source="drop_ui", provider=eff_prov, graph=g_d, stats=s_d, plan=p_d, diffs=diffs, pr_markdown=pr_rep.markdown_comment)
+        return {"graph": g_d, "stats": s_d, "plan": p_d, "diffs": diffs, "pr_markdown": pr_rep.markdown_comment}
 
     raise HTTPException(status_code=400, detail="Provide either 'repo_path' or 'source_files'.")
 
@@ -292,9 +390,10 @@ async def enterprise_drop_optimize(payload: EnterpriseDropRequest, request: Requ
             if rel.is_absolute() or ".." in rel.parts:
                 raise HTTPException(status_code=400, detail=f"Unsafe file_path '{sf.file_path}'.")
             files_map[sf.file_path] = sf.content
+        inferred_wf = payload.workflow_id or infer_workflow_id_from_files(files_map)
         return await opt.optimize_async(
             files_map,
-            workflow_id=payload.workflow_id or "uploaded_bundle",
+            workflow_id=inferred_wf,
             provider=eff_prov,
             monthly_run_volume=payload.monthly_run_volume,
             question=payload.question,
@@ -329,9 +428,10 @@ async def enterprise_drop_upload(
     cfg = _get_settings(request)
     eff_prov = provider or ("openrouter" if cfg.llm_provider == "openrouter" else "groq")
     files_map, manifest = await extract_uploaded_files(files)
+    inferred_wf = workflow_id or infer_workflow_id_from_files(files_map, [f.filename or "" for f in files])
     res = await AWOOptimizer(settings=cfg).optimize_async(
         files_map,
-        workflow_id=workflow_id or "uploaded_bundle",
+        workflow_id=inferred_wf,
         provider=eff_prov,
         monthly_run_volume=max(1, monthly_run_volume),
         question=question or None,
@@ -408,6 +508,7 @@ def enterprise_verify_gate(payload: EnterpriseVerifyRequest, request: Request) -
         detail=(rep.failures[0] if rep.failures else f"samples={rep.sample_count} flips={rep.tier1_decision_flips}"),
         metrics={"passed": rep.passed, "tier1_flips": rep.tier1_decision_flips, "tier1_score": rep.tier1_structural_decision_score},
     )
+    attach_verification_to_session(db_path=act_db, workflow_id=payload.workflow_id, verification=rep.model_dump(), source="mcp_agent")
     return rep.model_dump()
 
 
@@ -417,12 +518,13 @@ def enterprise_pr_lint(payload: EnterprisePrLintRequest, request: Request) -> Di
     eff_prov = payload.provider or ("openrouter" if cfg.llm_provider == "openrouter" else "groq")
     act_db = cfg.resolved_db_path()
     if payload.source_files:
+        pr_wf = payload.workflow_id or infer_workflow_id_from_files({sf.file_path: sf.content for sf in payload.source_files})
         with tempfile.TemporaryDirectory(prefix="awo_pr_") as td:
             root = _materialize_temp_sources(td, payload.source_files)
-            rep = PRLinter().lint_repo(root, provider=eff_prov, monthly_run_volume=payload.monthly_run_volume)
+            rep = PRLinter().lint_repo(root, workflow_id=pr_wf, provider=eff_prov, monthly_run_volume=payload.monthly_run_volume)
     elif payload.repo_path:
         target = _resolve_safe_workspace_path(payload.repo_path, request)
-        rep = PRLinter().lint_repo(target, provider=eff_prov, monthly_run_volume=payload.monthly_run_volume)
+        rep = PRLinter().lint_repo(target, workflow_id=payload.workflow_id, provider=eff_prov, monthly_run_volume=payload.monthly_run_volume)
     else:
         raise HTTPException(status_code=400, detail="Provide either 'repo_path' or 'source_files'.")
 
@@ -439,9 +541,11 @@ def enterprise_pr_lint(payload: EnterprisePrLintRequest, request: Request) -> Di
         for c in rep.plan.candidates
     ]
     passed = not any(c.risk_level == "high" for c in rep.plan.candidates)
+    pr_sid = f"pr_{uuid.uuid4().hex[:8]}"
+    pr_wf = payload.workflow_id or (infer_workflow_id_from_files({sf.file_path: sf.content for sf in payload.source_files}) if payload.source_files else rep.workflow_id)
     emit_activity(
         db_path=act_db,
-        session_id=f"pr_{uuid.uuid4().hex[:8]}",
+        session_id=pr_sid,
         source="github_pr",
         stage="pr_lint",
         status="completed",
@@ -449,8 +553,20 @@ def enterprise_pr_lint(payload: EnterprisePrLintRequest, request: Request) -> Di
         detail=f"{len(findings)} finding(s), est ${rep.estimated_monthly_savings_usd:.2f}/mo",
         metrics={"nodes": rep.nodes_scanned, "findings": len(findings), "monthly_savings_usd": round(rep.estimated_monthly_savings_usd, 2)},
     )
+    save_dynamic_session(
+        db_path=act_db,
+        session_id=pr_sid,
+        workflow_id=pr_wf,
+        source="github_pr",
+        provider=eff_prov,
+        graph=rep.graph.model_dump() if rep.graph else None,
+        stats=rep.stats.model_dump() if rep.stats else None,
+        plan=rep.plan.model_dump(),
+        pr_markdown=rep.markdown_comment,
+    )
     return {
-        "workflow_id": rep.workflow_id,
+        "session_id": pr_sid,
+        "workflow_id": pr_wf,
         "nodes_scanned": rep.nodes_scanned,
         "frameworks_detected": rep.frameworks_detected,
         "projected_monthly_savings_usd": rep.estimated_monthly_savings_usd,
@@ -487,6 +603,7 @@ async def enterprise_proxy_completions(
     x_awo_workflow: str = Header(default="proxy_playground"),
     x_awo_policy: str = Header(default="balanced"),
     x_awo_simulate: str = Header(default="false"),
+    x_awo_agent: Optional[str] = Header(default=None),
 ) -> Dict[str, Any]:
     if payload.stream:
         raise HTTPException(status_code=400, detail="Streaming SSE not enabled in synchronous JSON proxy mode.")
@@ -503,6 +620,7 @@ async def enterprise_proxy_completions(
         workflow_id=x_awo_workflow,
         policy=x_awo_policy,
         simulate=simulate,
+        agent_id=x_awo_agent,
     )
     for k, v in hdrs.items():
         response.headers[k] = v

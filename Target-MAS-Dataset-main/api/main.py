@@ -51,7 +51,7 @@ def create_app(
         allow_origins=cors_origins,
         allow_origin_regex=r"https://.*\.onrender\.com" if allow_render else None,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
         allow_headers=["*"],
         expose_headers=["X-AWO-Cache", "X-AWO-Model-Routed", "X-AWO-Saved-USD"],
     )

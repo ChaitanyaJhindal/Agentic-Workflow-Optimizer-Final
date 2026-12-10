@@ -117,6 +117,23 @@ export function buildDimensionOverlayLayer(
       txt.y = desk.y - 42;
       container.addChild(pill, txt);
     }
+    if (desk.cacheBadge && !desk.consolidatedInto) {
+      const cy = desk.promptCompressedPct !== null ? desk.y - 58 : desk.y - 44;
+      const cpill = new Graphics();
+      cpill.rect(desk.x - 44, cy, 88, 12).fill(0xd6eef8).stroke({ width: 1, color: 0x1d5b5d });
+      const ctxt = new Text({
+        text: desk.cacheBadge.slice(0, 14),
+        style: new TextStyle({
+          fontFamily: 'IBM Plex Mono, monospace',
+          fontSize: 7,
+          fontWeight: '700',
+          fill: 0x1d5b5d,
+        }),
+      });
+      ctxt.x = desk.x - 40;
+      ctxt.y = cy + 2;
+      container.addChild(cpill, ctxt);
+    }
   }
 
   return { container, envelopes };
