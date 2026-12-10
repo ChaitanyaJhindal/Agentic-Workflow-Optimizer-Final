@@ -1,2 +1,5 @@
 @echo off
-"C:\Users\radhi\AppData\Roaming\uv\tools\crewai\Scripts\python.exe" main.py run %*
+setlocal
+set "PYTHON_CMD=python"
+if exist "%~dp0..\.venv\Scripts\python.exe" set "PYTHON_CMD=%~dp0..\.venv\Scripts\python.exe"
+"%PYTHON_CMD%" main.py run %*

@@ -1,0 +1,36 @@
+services:
+  awo-proxy:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    ports:
+      - "8100:8100"
+    env_file:
+      - ../.env
+    environment:
+      - LLM_PROVIDER=${LLM_PROVIDER:-groq}
+      - AWO_STORAGE_DIR=/data/awo
+    volumes:
+      - awo_data:/data/awo
+    restart: unless-stopped
+
+  awo-workplace-api:
+    image: python:3.11-slim
+    working_dir: /workspace/Target-MAS-Dataset-main
+    volumes:
+      - ..:/workspace
+      - awo_data:/data/awo
+    env_file:
+      - ../.env
+    environment:
+      - PYTHONPATH=/workspace:/workspace/Target-MAS-Dataset-main
+      - AWO_STORAGE_DIR=/data/awo
+    command: >
+      sh -c "pip install --no-cache-dir -e /workspace &&
+             uvicorn api.main:app --host 0.0.0.0 --port 8000"
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+volumes:
+  awo_data:

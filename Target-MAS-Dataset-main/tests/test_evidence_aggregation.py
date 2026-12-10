@@ -30,9 +30,8 @@ def generated_evidence(aggregator):
 
 
 def test_workflow_discovery(aggregator):
-    """Verify that all 10 target workflows are discovered."""
+    """Verify that all 10 core workflows plus order_fulfillment_synthetic are discovered."""
     workflows = aggregator.discover_workflows()
-    assert len(workflows) == 10
     expected = {
         "contract_review",
         "customer_support",
@@ -44,13 +43,15 @@ def test_workflow_discovery(aggregator):
         "procurement_supplier_selection",
         "recruitment_screening",
         "sales_lead_qualification",
+        "order_fulfillment_synthetic",
     }
+    assert len(workflows) == 11
     assert set(workflows) == expected
 
 
 def test_evidence_generation_and_validation(aggregator, generated_evidence):
-    """Verify that workflow_evidence.json is generated and valid for all 10 workflows."""
-    assert len(generated_evidence) == 10
+    """Verify that workflow_evidence.json is generated and valid for all 11 workflows."""
+    assert len(generated_evidence) == 11
     validator = EvidenceValidator(aggregator.output_dir)
     results = validator.validate_all()
 
@@ -59,17 +60,18 @@ def test_evidence_generation_and_validation(aggregator, generated_evidence):
 
 
 def test_trace_accounting(generated_evidence):
-    """Verify that all 30 traces are accounted for in each workflow."""
+    """Verify that all historical traces (30 per core workflow, 10 for synthetic) are accounted for."""
     for wf_name, ev_path in generated_evidence.items():
         data = json.loads(ev_path.read_text(encoding="utf-8"))
         meta = data["metadata"]
         runtime = data["runtime_observations"]
+        expected_traces = 10 if wf_name == "order_fulfillment_synthetic" else 30
 
-        assert meta["traces_discovered"] == 30, f"{wf_name} did not discover 30 traces"
-        assert meta["traces_processed"] == 30, f"{wf_name} did not process 30 traces"
+        assert meta["traces_discovered"] == expected_traces, f"{wf_name} did not discover {expected_traces} traces"
+        assert meta["traces_processed"] == expected_traces, f"{wf_name} did not process {expected_traces} traces"
         assert meta["traces_failed"] == 0, f"{wf_name} had failed traces"
-        assert runtime["total_runs"] == 30, f"{wf_name} total_runs mismatch"
-        assert runtime["successful_runs"] == 30, f"{wf_name} successful_runs mismatch"
+        assert runtime["total_runs"] == expected_traces, f"{wf_name} total_runs mismatch"
+        assert runtime["successful_runs"] == expected_traces, f"{wf_name} successful_runs mismatch"
 
 
 def test_mathematical_metrics_reproduction(generated_evidence):

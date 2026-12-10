@@ -691,6 +691,7 @@ def test_check_14_langgraph_pipeline_runs_baseline_optimized_quality_and_report(
     initial_state = {
         "workflow_id": "recruitment_screening",
         "evidence_dir": None,
+        "reports_dir": str(tmp_path / "reports"),
         "target_model": "openai/gpt-oss-120b",
         "stage_status": {},
         "retrieval_errors": [],

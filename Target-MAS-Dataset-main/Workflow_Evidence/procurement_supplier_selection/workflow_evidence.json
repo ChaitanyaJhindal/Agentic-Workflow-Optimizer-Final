@@ -3,14 +3,14 @@
     "workflow_id": "procurement_supplier_selection",
     "workflow_name": "procurement_supplier_selection",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-11-24T19:33:01.236626+00:00",
+    "generated_at": "2026-12-10T12:33:02.431471+00:00",
     "traces_discovered": 30,
     "traces_processed": 30,
     "traces_failed": 0,
     "input_files": {
-      "workflow_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\procurement_supplier_selection\\workflow.json",
-      "workflow_context_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\procurement_supplier_selection\\workflow_context.json",
-      "traces_directory": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Ingestion_Traces_final\\Ingestion_Traces\\procurement_supplier_selection",
+      "workflow_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\procurement_supplier_selection\\workflow.json",
+      "workflow_context_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\procurement_supplier_selection\\workflow_context.json",
+      "traces_directory": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Ingestion_Traces_final\\Ingestion_Traces\\procurement_supplier_selection",
       "trace_files": [
         "live_20261031_133429_trace01.json",
         "live_20261031_133506_trace02.json",
@@ -293,16 +293,16 @@
   },
   "static_implementation_context": {
     "source_files": [
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      ""
+      "contract_analysis_agent.py",
+      "cost_comparison_agent.py",
+      "delivery_analysis_agent.py",
+      "final_review_agent.py",
+      "quotation_analysis_agent.py",
+      "selection_recommendation_agent.py",
+      "supplier_profile_agent.py",
+      "supplier_risk_agent.py",
+      "weighted_evaluation_agent.py",
+      "workflow.py"
     ],
     "agents": [
       {
@@ -312,7 +312,7 @@
         "backstory": "A corporate contract analyst reviewing vendor terms to protect organizational interests.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_contract_analysis_agent_1",
             "description": "f\"Analyze contract terms across all competing suppliers.\\nContract Terms by Supplier:\\n{json.dumps(contract_data, indent=2)}\\n\\nTasks:\\n1. Compare payment terms (e.g. Net 30 vs Net 45), warranty length, and delay penalties.\\n2. Identify any unfavorable or restrictive clauses.\\nReturn strictly valid JSON with keys: 'contract_comparison', 'best_terms_supplier', and 'contract_risks'.\"",
             "expected_output": "Strictly valid JSON containing contract_comparison, best_terms_supplier, and contract_risks.",
             "tools": []
@@ -344,7 +344,7 @@
         "backstory": "A financial procurement analyst calculating total cost of ownership across competing supplier bids.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_cost_comparison_agent_1",
             "description": "f\"Analyze the total commercial cost of competing supplier quotations.\\nDeterministic Landed Cost Ranking from Python:\\n{json.dumps(cost_ranking, indent=2)}\\n\\nTasks:\\n1. Explain the cost breakdown (unit price vs. shipping vs. tax).\\n2. Highlight the lowest-cost bidder and the cost variance to other bidders.\\nReturn strictly valid JSON with keys: 'cost_ranking', 'lowest_cost_bidder', 'cost_spread_percentage', and 'commercial_summary'.\"",
             "expected_output": "Strictly valid JSON containing cost_ranking, lowest_cost_bidder, cost_spread_percentage, and commercial_summary.",
             "tools": []
@@ -376,7 +376,7 @@
         "backstory": "A logistics specialist focused on critical path analysis and preventing supply chain delays.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_delivery_analysis_agent_1",
             "description": "f\"Analyze delivery commitments and schedule risks for this procurement request.\\nRequired Target Date: {required_date_str}\\nDeterministic Schedule Analysis from Python:\\n{json.dumps(delivery_eval, indent=2)}\\n\\nInstructions:\\n1. Highlight suppliers that meet vs. violate the delivery deadline.\\n2. Assess buffer margins and fulfillment risk.\\nReturn strictly valid JSON with keys: 'delivery_evaluation', 'on_time_suppliers', 'late_risk_suppliers', and 'logistics_summary'.\"",
             "expected_output": "Strictly valid JSON containing delivery_evaluation, on_time_suppliers, late_risk_suppliers, and logistics_summary.",
             "tools": []
@@ -408,7 +408,7 @@
         "backstory": "The final governance authority ensuring procurement awards comply with organizational ethics and policy.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_final_review_agent_procurement_1",
             "description": "f\"Perform the final governance audit on this supplier selection process.\\nComplete Sourcing Audit File:\\n{json.dumps(complete_procurement_audit, indent=2)}\\n\\nTasks:\\n1. Verify that the recommended supplier actually meets mandatory criteria and passed weighted evaluation.\\n2. Confirm there are no unverified cost calculations or unaddressed risk flags.\\n3. Generate the final executive procurement report.\\nOutput strictly valid JSON with keys: 'workflow_status' ('COMPLETED'), 'selected_supplier', 'compliance_verification', 'summary_report', and 'award_justification'.\"",
             "expected_output": "Strictly valid JSON containing workflow_status, selected_supplier, compliance_verification, summary_report, and award_justification.",
             "tools": []
@@ -439,7 +439,7 @@
         "backstory": "A procurement analyst specializing in normalizing commercial bids across disparate supplier formats.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_quotation_analysis_agent_1",
             "description": "f\"Analyze and normalize competing quotations for this procurement request.\\nProcurement Request:\\n{json.dumps(procurement_request, indent=2)}\\n\\nSubmitted Supplier Quotations:\\n{json.dumps(quotations, indent=2)}\\n\\nTasks:\\n1. Normalize item quantities, unit prices, shipping, and taxes per supplier.\\n2. Identify missing pricing elements, validity periods, or currency discrepancies.\\n3. Return normalized quotation summaries for all competing bidders.\\nReturn strictly valid JSON with keys: 'request_id', 'normalized_quotations', and 'extraction_flags'.\"",
             "expected_output": "Strictly valid JSON containing request_id, normalized_quotations, and extraction_flags.",
             "tools": []
@@ -470,7 +470,7 @@
         "backstory": "An executive procurement director balancing strategic risk, quality, and commercial value.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_selection_recommendation_agent_1",
             "description": "f\"Formulate an authoritative supplier award recommendation.\\nConsolidated Procurement Evidence:\\n{json.dumps(all_procurement_evidence, indent=2)}\\n\\nInstructions:\\n1. Recommend the winning supplier or explain why no supplier qualifies.\\n2. Explicitly detail trade-offs (e.g. lowest cost vs. delivery buffer).\\n3. Note: NEVER issue binding contracts or purchase orders.\\nReturn strictly valid JSON with keys: 'recommended_supplier_id', 'commercial_rationale', 'risk_acceptance', and 'next_steps'.\"",
             "expected_output": "Strictly valid JSON containing recommended_supplier_id, commercial_rationale, risk_acceptance, and next_steps.",
             "tools": []
@@ -501,7 +501,7 @@
         "backstory": "A strategic sourcing specialist who audits supplier corporate health, certifications, and technical capacity.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_supplier_profile_agent_1",
             "description": "f\"Evaluate the profiles of competing suppliers.\\nTarget Supplier Profiles from Registry:\\n{json.dumps(profiles, indent=2)}\\n\\nTasks:\\n1. Compare technical capability, ISO certifications, and manufacturing capacity.\\n2. Note any operational limitations or unverified profile data.\\nReturn strictly valid JSON with keys: 'evaluated_profiles', 'profile_strengths', and 'operational_concerns'.\"",
             "expected_output": "Strictly valid JSON containing evaluated_profiles, profile_strengths, and operational_concerns.",
             "tools": []
@@ -533,7 +533,7 @@
         "backstory": "A risk governance analyst evaluating supplier reliability and preventing vendor failures.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_supplier_risk_agent_1",
             "description": "f\"Perform risk assessment across all competing suppliers.\\nSynthetic Supplier Risk Records:\\n{json.dumps(risk_data, indent=2)}\\n\\nInstructions:\\n1. Evaluate defect rates, delivery failure rates, and audit warnings.\\n2. Categorize each supplier's risk ('LOW', 'MEDIUM', 'HIGH').\\n3. Highlight red flags that should block supplier selection.\\nReturn strictly valid JSON with keys: 'supplier_risk_scores', 'flagged_suppliers', and 'risk_mitigation_notes'.\"",
             "expected_output": "Strictly valid JSON containing supplier_risk_scores, flagged_suppliers, and risk_mitigation_notes.",
             "tools": []
@@ -565,7 +565,7 @@
         "backstory": "An operations research analyst calculating quantitative scoring models for vendor selection.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_weighted_evaluation_agent_1",
             "description": "f\"Review and explain the multi-criteria weighted scoring across competing suppliers.\\nDeterministic Weighted Scores from Python:\\n{json.dumps(scored_results, indent=2)}\\n\\nInstructions:\\n1. Explain why the top-ranked supplier achieved the highest score.\\n2. Discuss the trade-offs between cost savings and risk/delivery factors.\\nReturn strictly valid JSON with keys: 'weighted_scores', 'top_ranked_supplier', 'score_spread', and 'evaluation_rationale'.\"",
             "expected_output": "Strictly valid JSON containing weighted_scores, top_ranked_supplier, score_spread, and evaluation_rationale.",
             "tools": []
@@ -591,7 +591,98 @@
         ]
       }
     ],
-    "invocation_relationships": [],
+    "invocation_relationships": [
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:quotation_analysis_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:supplier_profile_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:delivery_analysis_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:supplier_risk_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:contract_analysis_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:cost_comparison_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:weighted_evaluation_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:selection_recommendation_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:final_review_agent_procurement",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      }
+    ],
     "data_handoffs": [],
     "conditional_branches": [],
     "tools_and_helpers": {
@@ -1756,57 +1847,57 @@
         "source": "multi_source"
       },
       {
-        "id": "task:contract_analysis_agent_task",
+        "id": "task:task_contract_analysis_agent_1",
         "type": "task",
-        "name": "contract_analysis_agent_task",
+        "name": "task_contract_analysis_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:cost_comparison_agent_task",
+        "id": "task:task_cost_comparison_agent_1",
         "type": "task",
-        "name": "cost_comparison_agent_task",
+        "name": "task_cost_comparison_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:delivery_analysis_agent_task",
+        "id": "task:task_delivery_analysis_agent_1",
         "type": "task",
-        "name": "delivery_analysis_agent_task",
+        "name": "task_delivery_analysis_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:final_review_agent_procurement_task",
+        "id": "task:task_final_review_agent_procurement_1",
         "type": "task",
-        "name": "final_review_agent_procurement_task",
+        "name": "task_final_review_agent_procurement_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:quotation_analysis_agent_task",
+        "id": "task:task_quotation_analysis_agent_1",
         "type": "task",
-        "name": "quotation_analysis_agent_task",
+        "name": "task_quotation_analysis_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:selection_recommendation_agent_task",
+        "id": "task:task_selection_recommendation_agent_1",
         "type": "task",
-        "name": "selection_recommendation_agent_task",
+        "name": "task_selection_recommendation_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:supplier_profile_agent_task",
+        "id": "task:task_supplier_profile_agent_1",
         "type": "task",
-        "name": "supplier_profile_agent_task",
+        "name": "task_supplier_profile_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:supplier_risk_agent_task",
+        "id": "task:task_supplier_risk_agent_1",
         "type": "task",
-        "name": "supplier_risk_agent_task",
+        "name": "task_supplier_risk_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:weighted_evaluation_agent_task",
+        "id": "task:task_weighted_evaluation_agent_1",
         "type": "task",
-        "name": "weighted_evaluation_agent_task",
+        "name": "task_weighted_evaluation_agent_1",
         "source": "statically_observed"
       },
       {
@@ -1855,7 +1946,7 @@
     "edges": [
       {
         "source": "agent:contract_analysis_agent",
-        "target": "task:contract_analysis_agent_task",
+        "target": "task:task_contract_analysis_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1864,7 +1955,7 @@
       },
       {
         "source": "agent:cost_comparison_agent",
-        "target": "task:cost_comparison_agent_task",
+        "target": "task:task_cost_comparison_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1873,7 +1964,7 @@
       },
       {
         "source": "agent:delivery_analysis_agent",
-        "target": "task:delivery_analysis_agent_task",
+        "target": "task:task_delivery_analysis_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1882,7 +1973,7 @@
       },
       {
         "source": "agent:final_review_agent_procurement",
-        "target": "task:final_review_agent_procurement_task",
+        "target": "task:task_final_review_agent_procurement_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1891,7 +1982,7 @@
       },
       {
         "source": "agent:quotation_analysis_agent",
-        "target": "task:quotation_analysis_agent_task",
+        "target": "task:task_quotation_analysis_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1900,7 +1991,7 @@
       },
       {
         "source": "agent:selection_recommendation_agent",
-        "target": "task:selection_recommendation_agent_task",
+        "target": "task:task_selection_recommendation_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1909,7 +2000,7 @@
       },
       {
         "source": "agent:supplier_profile_agent",
-        "target": "task:supplier_profile_agent_task",
+        "target": "task:task_supplier_profile_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1918,7 +2009,7 @@
       },
       {
         "source": "agent:supplier_risk_agent",
-        "target": "task:supplier_risk_agent_task",
+        "target": "task:task_supplier_risk_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1927,7 +2018,7 @@
       },
       {
         "source": "agent:weighted_evaluation_agent",
-        "target": "task:weighted_evaluation_agent_task",
+        "target": "task:task_weighted_evaluation_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -2071,13 +2162,6 @@
       },
       {
         "source": "workflow:procurement_supplier_selection",
-        "target": "agent:final_review_agent_procurement",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:procurement_supplier_selection",
         "target": "agent:contract_analysis_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
@@ -2092,7 +2176,14 @@
       },
       {
         "source": "workflow:procurement_supplier_selection",
-        "target": "agent:weighted_evaluation_agent",
+        "target": "agent:final_review_agent_procurement",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:procurement_supplier_selection",
+        "target": "agent:supplier_profile_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -2100,6 +2191,20 @@
       {
         "source": "workflow:procurement_supplier_selection",
         "target": "agent:cost_comparison_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:procurement_supplier_selection",
+        "target": "agent:selection_recommendation_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:procurement_supplier_selection",
+        "target": "agent:weighted_evaluation_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -2114,20 +2219,6 @@
       {
         "source": "workflow:procurement_supplier_selection",
         "target": "agent:delivery_analysis_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:procurement_supplier_selection",
-        "target": "agent:selection_recommendation_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:procurement_supplier_selection",
-        "target": "agent:supplier_profile_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"

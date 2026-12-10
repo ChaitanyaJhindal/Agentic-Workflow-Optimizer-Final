@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from optimization_agent.consolidation.groq_client import GroqConsolidationClient
+from optimization_agent.llm_client import get_optimizer_llm_client
 from optimization_agent.consolidation.prompt_combiner import (
     check_group_io_compatibility,
     generate_and_validate_unified_prompt,
@@ -43,11 +44,11 @@ class AgentConsolidationEngine:
         self.model = model
         self.groq_client = groq_client
 
-    def _get_groq_client(self, baseline_model: Optional[str]) -> GroqConsolidationClient:
-        if self.groq_client is not None:
-            return self.groq_client
-        return GroqConsolidationClient(
+    def _get_groq_client(self, baseline_model: Optional[str]) -> Any:
+        return get_optimizer_llm_client(
+            "agent_consolidation",
             key_manager=self.key_mgr,
+            groq_client=self.groq_client,
             model=self.model or baseline_model or "openai/gpt-oss-120b",
         )
 
@@ -240,9 +241,18 @@ class AgentConsolidationEngine:
 
         classifications: Dict[str, Dict[str, Any]] = {}
         if remaining_agent_ids:
+            validator_client = (
+                self.groq_client
+                if self.groq_client is not None
+                else get_optimizer_llm_client(
+                    "validator_classification",
+                    key_manager=self.key_mgr,
+                    model=self.model,
+                )
+            )
             classifications = classify_agents_with_groq(
                 agent_ids=remaining_agent_ids,
-                groq_client=groq_client,
+                groq_client=validator_client,
                 profile_map=profile_map,
                 prompt_metrics_map=prompt_metrics_map,
                 dep_parents_map=dep_parents_map,

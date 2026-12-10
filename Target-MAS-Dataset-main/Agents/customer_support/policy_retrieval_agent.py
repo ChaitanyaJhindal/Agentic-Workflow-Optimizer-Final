@@ -4,6 +4,7 @@ Retrieves relevant customer service policies, SLAs, and troubleshooting SOPs.
 """
 
 import json
+import re
 from pathlib import Path
 from crewai import Agent, Task
 from common.agent_runner import create_groq_llm_for_agent
@@ -11,24 +12,36 @@ from common.settings import DATA_DIR
 
 AGENT_ID = "policy_retrieval_agent"
 
+_CATEGORY_ALIASES = {
+    "technical failure": ("service outage", "outage", "technical"),
+    "delivery": ("shipping", "hardware", "delivery"),
+    "refund request": ("refund",),
+}
+
+
 def deterministic_policy_retrieval(category: str) -> dict:
     """Matches ticket category against local synthetic support policies and troubleshooting SOPs."""
     pol_file = DATA_DIR / "customer_support" / "policies.json"
     tsg_file = DATA_DIR / "customer_support" / "troubleshooting_guides.json"
+
+    raw_cat = (category or "").strip()
+    norm_cat = re.sub(r"[_-]+", " ", raw_cat.lower()).strip()
+    search_terms = (norm_cat,) + _CATEGORY_ALIASES.get(norm_cat, ())
 
     matched_policies = []
     if pol_file.exists():
         with open(pol_file, "r", encoding="utf-8") as f:
             for p in json.load(f):
                 cat_lower = p.get("category", "").lower()
-                if category.lower() in cat_lower or (category == "refund_request" and "refund" in cat_lower):
+                if any(term and term in cat_lower for term in search_terms):
                     matched_policies.append(p)
 
     matched_guides = []
     if tsg_file.exists():
         with open(tsg_file, "r", encoding="utf-8") as f:
             for g in json.load(f):
-                if g.get("issue_category") == category:
+                issue_cat = (g.get("issue_category") or "").strip().lower()
+                if issue_cat == raw_cat.lower() or re.sub(r"[_-]+", " ", issue_cat) == norm_cat:
                     matched_guides.append(g)
 
     return {

@@ -3,14 +3,14 @@
     "workflow_id": "sales_lead_qualification",
     "workflow_name": "sales_lead_qualification",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-11-24T19:33:01.288842+00:00",
+    "generated_at": "2026-12-10T12:33:02.451267+00:00",
     "traces_discovered": 30,
     "traces_processed": 30,
     "traces_failed": 0,
     "input_files": {
-      "workflow_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\sales_lead_qualification\\workflow.json",
-      "workflow_context_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\sales_lead_qualification\\workflow_context.json",
-      "traces_directory": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Ingestion_Traces_final\\Ingestion_Traces\\sales_lead_qualification",
+      "workflow_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\sales_lead_qualification\\workflow.json",
+      "workflow_context_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\sales_lead_qualification\\workflow_context.json",
+      "traces_directory": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Ingestion_Traces_final\\Ingestion_Traces\\sales_lead_qualification",
       "trace_files": [
         "live_20261031_161037_trace01.json",
         "live_20261031_161249_trace02.json",
@@ -262,14 +262,14 @@
   },
   "static_implementation_context": {
     "source_files": [
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      ""
+      "final_review_agent.py",
+      "intent_analysis_agent.py",
+      "lead_enrichment_agent.py",
+      "lead_fit_agent.py",
+      "lead_scoring_agent.py",
+      "next_action_agent.py",
+      "opportunity_assessment_agent.py",
+      "workflow.py"
     ],
     "agents": [
       {
@@ -279,7 +279,7 @@
         "backstory": "An executive operations leader maintaining high pipeline hygiene and conversion accuracy.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_final_review_agent_sales_1",
             "description": "f\"Perform the final quality review on this sales lead qualification.\\nComplete Lead Qualification Audit:\\n{json.dumps(complete_lead_audit, indent=2)}\\n\\nTasks:\\n1. Verify that the next action strictly aligns with the qualification score tier.\\n2. Ensure obviously unsuitable leads are not marked as high priority.\\n3. Generate the final structured qualification report.\\nOutput strictly valid JSON with keys: 'workflow_status' ('COMPLETED'), 'lead_id', 'final_qualification_tier', 'final_score', 'summary_report', and 'audit_findings'.\"",
             "expected_output": "Strictly valid JSON containing workflow_status, lead_id, final_qualification_tier, final_score, summary_report, and audit_findings.",
             "tools": []
@@ -310,7 +310,7 @@
         "backstory": "A growth marketing analyst interpreting digital engagement signals and buyer readiness.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_intent_analysis_agent_1",
             "description": "f\"Analyze buyer intent for this lead.\\nLead Details (Timeline & Stated Budget):\\n{json.dumps(lead_data, indent=2)}\\n\\nRecorded Engagement Events:\\n{json.dumps(events, indent=2)}\\n\\nTasks:\\n1. Classify buyer intent: 'HIGH_INTENT', 'MEDIUM_INTENT', or 'LOW_INTENT'.\\n2. Cite high-value signals (e.g. demo request, pricing page views) vs. weak signals (newsletter signup).\\nReturn strictly valid JSON with keys: 'intent_level', 'intent_score', 'high_value_signals', and 'behavioral_summary'.\"",
             "expected_output": "Strictly valid JSON containing intent_level, intent_score, high_value_signals, and behavioral_summary.",
             "tools": []
@@ -342,7 +342,7 @@
         "backstory": "A CRM operations specialist normalizing inbound sales records against known company databases.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_lead_enrichment_agent_1",
             "description": "f\"Enrich this inbound sales lead record.\\nInbound Lead Data:\\n{json.dumps(lead_data, indent=2)}\\n\\nSynthetic Company Profile from Internal Database:\\n{json.dumps(company_info, indent=2)}\\n\\nInstructions:\\n1. Normalize lead contact name, title, company industry, employee count, and annual revenue.\\n2. Retain company_id and lead_id references.\\n3. Note: Do not make external web searches or invent missing attributes.\\nReturn strictly valid JSON with keys: 'lead_id', 'enriched_lead_profile', and 'missing_attributes'.\"",
             "expected_output": "Strictly valid JSON containing lead_id, enriched_lead_profile, and missing_attributes.",
             "tools": []
@@ -374,7 +374,7 @@
         "backstory": "A revenue operations specialist assessing inbound lead market segment fit.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_lead_fit_agent_1",
             "description": "f\"Evaluate the ICP fit for this sales lead.\\nLead Profile:\\n{json.dumps(lead_data, indent=2)}\\n\\nCompany Details:\\n{json.dumps(company_data, indent=2)}\\n\\nDeterministic ICP Rule Evaluation from Python:\\n{json.dumps(icp_eval, indent=2)}\\n\\nInstructions:\\n1. Evaluate industry fit, employee size, and decision-maker seniority.\\n2. Categorize fit: 'STRONG_FIT', 'MODERATE_FIT', or 'DISQUALIFIED'.\\n3. Highlight specific reasons supporting the fit classification.\\nReturn strictly valid JSON with keys: 'fit_category', 'industry_fit_score', 'company_size_fit_score', and 'fit_rationale'.\"",
             "expected_output": "Strictly valid JSON containing fit_category, industry_fit_score, company_size_fit_score, and fit_rationale.",
             "tools": []
@@ -406,7 +406,7 @@
         "backstory": "A RevOps scoring architect quantifying inbound lead potential using rigorous rubrics.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_lead_scoring_agent_1",
             "description": "f\"Review and formalize the lead scoring breakdown.\\nDeterministic Scoring Model Results from Python:\\n{json.dumps(scoring_result, indent=2)}\\n\\nInstructions:\\n1. Explain the score calculation and tier classification ('SALES_QUALIFIED_LEAD', 'MARKETING_NURTURE', 'DISQUALIFIED').\\n2. Identify the highest-scoring and lowest-scoring dimensions.\\nReturn strictly valid JSON with keys: 'total_score', 'qualification_tier', 'component_scores', and 'scoring_rationale'.\"",
             "expected_output": "Strictly valid JSON containing total_score, qualification_tier, component_scores, and scoring_rationale.",
             "tools": []
@@ -438,7 +438,7 @@
         "backstory": "An inside sales director orchestrating outbound sequences and qualification handoffs.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_next_action_agent_1",
             "description": "f\"Recommend the specific next commercial action for this sales lead.\\nUpstream Evidence:\\n{json.dumps(upstream_evidence, indent=2)}\\n\\nRule-Based Routing Action:\\n{json.dumps(rule_guidance, indent=2)}\\n\\nInstructions:\\n1. Choose action: 'schedule_executive_demo', 'request_missing_info', 'marketing_nurture', or 'disqualify_lead'.\\n2. Explain why this action is optimal given budget, timeline, and fit.\\n3. Note: Never send real emails or update live external CRMs.\\nReturn strictly valid JSON with keys: 'recommended_action', 'target_team', 'priority', and 'action_justification'.\"",
             "expected_output": "Strictly valid JSON containing recommended_action, target_team, priority, and action_justification.",
             "tools": []
@@ -470,7 +470,7 @@
         "backstory": "A strategic account director evaluating enterprise deal feasibility and sales viability.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_opportunity_assessment_agent_1",
             "description": "f\"Evaluate the commercial opportunity viability for this lead.\\nConsolidated Lead Evidence:\\n{json.dumps(upstream_evidence, indent=2)}\\n\\nInstructions:\\n1. Evaluate whether this opportunity is high-potential, nurture-track, or fundamentally unviable.\\n2. Note whether any missing information blocks advancing the deal.\\nReturn strictly valid JSON with keys: 'opportunity_viability' ('HIGH', 'MEDIUM', 'UNVIABLE'), 'estimated_deal_size', 'pipeline_stage', and 'key_risks'.\"",
             "expected_output": "Strictly valid JSON containing opportunity_viability, estimated_deal_size, pipeline_stage, and key_risks.",
             "tools": []
@@ -495,7 +495,78 @@
         ]
       }
     ],
-    "invocation_relationships": [],
+    "invocation_relationships": [
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:lead_enrichment_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:lead_fit_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:intent_analysis_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:lead_scoring_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:opportunity_assessment_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:next_action_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:final_review_agent_sales",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      }
+    ],
     "data_handoffs": [],
     "conditional_branches": [],
     "tools_and_helpers": {
@@ -1355,45 +1426,45 @@
         "source": "multi_source"
       },
       {
-        "id": "task:final_review_agent_sales_task",
+        "id": "task:task_final_review_agent_sales_1",
         "type": "task",
-        "name": "final_review_agent_sales_task",
+        "name": "task_final_review_agent_sales_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:intent_analysis_agent_task",
+        "id": "task:task_intent_analysis_agent_1",
         "type": "task",
-        "name": "intent_analysis_agent_task",
+        "name": "task_intent_analysis_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:lead_enrichment_agent_task",
+        "id": "task:task_lead_enrichment_agent_1",
         "type": "task",
-        "name": "lead_enrichment_agent_task",
+        "name": "task_lead_enrichment_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:lead_fit_agent_task",
+        "id": "task:task_lead_fit_agent_1",
         "type": "task",
-        "name": "lead_fit_agent_task",
+        "name": "task_lead_fit_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:lead_scoring_agent_task",
+        "id": "task:task_lead_scoring_agent_1",
         "type": "task",
-        "name": "lead_scoring_agent_task",
+        "name": "task_lead_scoring_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:next_action_agent_task",
+        "id": "task:task_next_action_agent_1",
         "type": "task",
-        "name": "next_action_agent_task",
+        "name": "task_next_action_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:opportunity_assessment_agent_task",
+        "id": "task:task_opportunity_assessment_agent_1",
         "type": "task",
-        "name": "opportunity_assessment_agent_task",
+        "name": "task_opportunity_assessment_agent_1",
         "source": "statically_observed"
       },
       {
@@ -1436,7 +1507,7 @@
     "edges": [
       {
         "source": "agent:final_review_agent_sales",
-        "target": "task:final_review_agent_sales_task",
+        "target": "task:task_final_review_agent_sales_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1445,7 +1516,7 @@
       },
       {
         "source": "agent:intent_analysis_agent",
-        "target": "task:intent_analysis_agent_task",
+        "target": "task:task_intent_analysis_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1454,7 +1525,7 @@
       },
       {
         "source": "agent:lead_enrichment_agent",
-        "target": "task:lead_enrichment_agent_task",
+        "target": "task:task_lead_enrichment_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1463,7 +1534,7 @@
       },
       {
         "source": "agent:lead_fit_agent",
-        "target": "task:lead_fit_agent_task",
+        "target": "task:task_lead_fit_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1472,7 +1543,7 @@
       },
       {
         "source": "agent:lead_scoring_agent",
-        "target": "task:lead_scoring_agent_task",
+        "target": "task:task_lead_scoring_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1481,7 +1552,7 @@
       },
       {
         "source": "agent:next_action_agent",
-        "target": "task:next_action_agent_task",
+        "target": "task:task_next_action_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1490,7 +1561,7 @@
       },
       {
         "source": "agent:opportunity_assessment_agent",
-        "target": "task:opportunity_assessment_agent_task",
+        "target": "task:task_opportunity_assessment_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1614,6 +1685,13 @@
       },
       {
         "source": "workflow:sales_lead_qualification",
+        "target": "agent:lead_enrichment_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:sales_lead_qualification",
         "target": "agent:final_review_agent_sales",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
@@ -1621,7 +1699,7 @@
       },
       {
         "source": "workflow:sales_lead_qualification",
-        "target": "agent:intent_analysis_agent",
+        "target": "agent:lead_fit_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -1635,14 +1713,7 @@
       },
       {
         "source": "workflow:sales_lead_qualification",
-        "target": "agent:lead_enrichment_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:sales_lead_qualification",
-        "target": "agent:lead_fit_agent",
+        "target": "agent:intent_analysis_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"

@@ -339,7 +339,8 @@ def test_06_optimized_subprocess_resolves_imports_from_sandbox_copy(tmp_path: Pa
 # ---------------------------------------------------------------------------
 # Requirements 7 & 12: Real Worker Subprocess JSON Output & Explicit Replay
 # ---------------------------------------------------------------------------
-def test_07_and_12_real_os_subprocess_worker_replay_and_structured_json(tmp_path: Path):
+def test_07_and_12_real_os_subprocess_worker_replay_and_structured_json(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("GROQ_BASE_URL", "http://127.0.0.1:1")
     exp_dir = tmp_path / "experiments"
     mgr = SandboxManager(experiments_base_dir=exp_dir)
     env = mgr.prepare_sandbox(
@@ -419,7 +420,8 @@ def test_09_subprocess_timeout_handled_cleanly(tmp_path: Path):
 # ---------------------------------------------------------------------------
 # Requirement 10: Live API Connection Errors in Real OS Subprocess Without Fallback
 # ---------------------------------------------------------------------------
-def test_10_real_os_subprocess_live_api_error_never_falls_back(tmp_path: Path):
+def test_10_real_os_subprocess_live_api_error_never_falls_back(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("GROQ_BASE_URL", "http://127.0.0.1:1")
     exp_dir = tmp_path / "experiments"
     orig_hashes_before = compute_directory_hashes(ROOT_DIR / "Agents" / "recruitment_screening")
 

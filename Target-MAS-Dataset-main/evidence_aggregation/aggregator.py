@@ -240,9 +240,9 @@ class EvidenceAggregator:
     def _build_static_context(self, data: Dict[str, Any]) -> StaticImplementationContext:
         """Extract and structure implementation evidence from workflow_context.json."""
         source_files = [
-            f.get("file_path", "")
+            f.get("path") or f.get("file_path", "")
             for f in data.get("source_inventory", {}).get("files", [])
-            if isinstance(f, dict)
+            if isinstance(f, dict) and (f.get("path") or f.get("file_path"))
         ]
 
         agents: List[StaticAgentContext] = []
@@ -254,7 +254,7 @@ class EvidenceAggregator:
                 if isinstance(t, dict):
                     tasks.append(
                         StaticTaskInfo(
-                            task_name=t.get("task_name"),
+                            task_name=t.get("task_id") or t.get("task_name"),
                             description=t.get("description"),
                             expected_output=t.get("expected_output"),
                             tools=t.get("tools", []),
@@ -293,11 +293,18 @@ class EvidenceAggregator:
             )
 
         outer_flow = data.get("outer_workflow_flow", {}) or {}
-        invocations = []
+        dep_edges = (data.get("dependency_graph") or {}).get("edges") or []
+        invocations: List[Dict[str, Any]] = [e for e in dep_edges if isinstance(e, dict)]
         for s in outer_flow.get("execution_steps", []):
-            if isinstance(s, dict) and s.get("agent_id"):
-                invocations.append(s)
+            if isinstance(s, dict) and (s.get("agent_id") or s.get("agent")):
+                entry = dict(s)
+                if not entry.get("agent_id") and entry.get("agent"):
+                    entry["agent_id"] = entry["agent"]
+                invocations.append(entry)
 
+        cond_branches = [
+            b for b in (outer_flow.get("conditional_branches") or []) if isinstance(b, dict)
+        ]
         tools_helpers = data.get("tool_and_helper_inventory", {}) or {}
         limitations = data.get("analysis_limitations", {}) or {}
 
@@ -306,7 +313,7 @@ class EvidenceAggregator:
             agents=agents,
             invocation_relationships=invocations,
             data_handoffs=[],  # Static AST extractor did not populate dynamic handoffs
-            conditional_branches=[],
+            conditional_branches=cond_branches,
             tools_and_helpers=tools_helpers,
             analysis_limitations=limitations,
         )

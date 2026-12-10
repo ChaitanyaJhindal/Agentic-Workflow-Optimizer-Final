@@ -11,6 +11,7 @@ from api.schemas.experiment import (
     ExperimentStartRequest,
     ExperimentStatusResponse,
 )
+from api.services.artifact_service import validate_safe_id
 from api.services.experiment_service import DuplicateExperimentError
 
 router = APIRouter(prefix="/api/experiments", tags=["experiments"])
@@ -64,5 +65,9 @@ def get_experiment_results(experiment_id: str, request: Request) -> ExperimentRe
 
 @router.get("/{experiment_id}/events")
 def get_experiment_events(experiment_id: str, request: Request) -> List[Dict[str, Any]]:
+    try:
+        exp_id = validate_safe_id(experiment_id, "experiment_id")
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     ev_svc = request.app.state.event_service
-    return ev_svc.get_history(experiment_id)
+    return ev_svc.get_history(exp_id)

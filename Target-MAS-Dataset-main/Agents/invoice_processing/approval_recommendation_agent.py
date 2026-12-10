@@ -9,13 +9,43 @@ from common.agent_runner import create_groq_llm_for_agent
 
 AGENT_ID = "approval_recommendation_agent"
 
+def _unwrap_stage_dict(consolidated_evidence: dict, primary_key: str, nested_key: str, fallback_key: str) -> dict:
+    """Resolve either nested workflow.py stage_evidence dicts or flat unit-test dicts."""
+    val = consolidated_evidence.get(primary_key)
+    if isinstance(val, dict):
+        nested = val.get(nested_key)
+        if isinstance(nested, dict):
+            return nested
+        return val
+    fb = consolidated_evidence.get(fallback_key)
+    return fb if isinstance(fb, dict) else {}
+
+
 def deterministic_recommendation_rule(consolidated_evidence: dict) -> dict:
     """Deterministic baseline decision rule engine."""
-    val_status = consolidated_evidence.get("validation", {}).get("validation_status", "PASSED")
-    dup_status = consolidated_evidence.get("duplicate", {}).get("duplicate_status", "NONE")
-    po_status = consolidated_evidence.get("po_match", {}).get("po_match_status", "EXACT_MATCH")
-    is_compliant = consolidated_evidence.get("policy", {}).get("is_compliant", True)
-    exceptions = consolidated_evidence.get("exceptions", {})
+    val_dict = _unwrap_stage_dict(consolidated_evidence, "validation", "deterministic_audit", "validation")
+    dup_dict = _unwrap_stage_dict(consolidated_evidence, "duplicate_detection", "deterministic_duplicates", "duplicate")
+    po_dict = _unwrap_stage_dict(consolidated_evidence, "po_matching", "deterministic_match", "po_match")
+    pol_dict = _unwrap_stage_dict(consolidated_evidence, "policy_compliance", "deterministic_compliance", "policy")
+
+    if "validation_status" in val_dict:
+        val_status = val_dict.get("validation_status", "PASSED")
+    elif "is_arithmetic_valid" in val_dict:
+        val_status = "PASSED" if val_dict.get("is_arithmetic_valid") else "FAILED"
+    else:
+        val_status = "PASSED"
+
+    if "duplicate_status" in dup_dict:
+        dup_status = dup_dict.get("duplicate_status", "NONE")
+    elif dup_dict.get("exact_matches"):
+        dup_status = "EXACT_DUPLICATE"
+    elif dup_dict.get("potential_matches") or dup_dict.get("is_duplicate"):
+        dup_status = "POTENTIAL_DUPLICATE"
+    else:
+        dup_status = "NONE"
+
+    po_status = po_dict.get("po_match_status") or po_dict.get("match_status") or "EXACT_MATCH"
+    is_compliant = pol_dict.get("is_compliant", True)
 
     # Rejection triggers
     if val_status == "FAILED" or dup_status == "EXACT_DUPLICATE":
@@ -24,7 +54,7 @@ def deterministic_recommendation_rule(consolidated_evidence: dict) -> dict:
             "primary_reason": "Arithmetic calculation failure or confirmed exact duplicate invoice submission."
         }
     if not is_compliant:
-        critical_violations = [v for v in consolidated_evidence.get("policy", {}).get("violations", []) if v.get("severity") == "critical"]
+        critical_violations = [v for v in pol_dict.get("violations", []) if v.get("severity") == "critical"]
         if critical_violations:
             return {
                 "recommended_outcome": "rejected",

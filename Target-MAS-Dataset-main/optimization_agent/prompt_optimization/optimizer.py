@@ -12,6 +12,8 @@ import json
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
+from awo.indexing.budget_packer import minified_json
+from awo.optimizers.prompt_opt import compress_prompt_preserving_invariants, count_tokens
 from optimization_agent.consolidation.groq_client import GroqConsolidationClient
 from optimization_agent.consolidation.prompt_combiner import _extract_schema_field_names
 
@@ -71,13 +73,17 @@ _FORBIDDEN_NEW_CAPABILITY_PHRASES: Tuple[str, ...] = (
 )
 
 
-def build_optimization_request_payload(target: Dict[str, Any]) -> Dict[str, Any]:
-    """Assemble all 8 required inputs for the single Groq prompt optimization call."""
+def build_optimization_request_payload(target: Dict[str, Any], *, precompressed_prompt: Optional[str] = None) -> Dict[str, Any]:
+    """Assemble compact prompt optimization payload (reusing Stage-1 lossless compression & deduping metadata)."""
+    raw_pt = precompressed_prompt if precompressed_prompt is not None else str(target.get("prompt_text") or "")
+    low_pt = raw_pt.lower()
+    role = target.get("role")
+    goal = target.get("goal")
     return {
         "agent_id": target["target_id"],
-        "original_prompt_text": target["prompt_text"],
-        "role": target.get("role"),
-        "goal": target.get("goal"),
+        "original_prompt_text": raw_pt,
+        "role": "[in_prompt]" if (role and role.lower() in low_pt) else role,
+        "goal": "[in_prompt]" if (goal and goal.lower() in low_pt) else goal,
         "required_responsibilities": target.get("required_responsibilities", []),
         "required_input_schema": target.get("required_inputs", []),
         "required_output_schema": target.get("required_outputs", []),
@@ -236,16 +242,58 @@ def validate_optimized_prompt_output(
 
 def optimize_prompt_with_groq(
     target: Dict[str, Any],
-    groq_client: GroqConsolidationClient,
+    groq_client: Any,
 ) -> Dict[str, Any]:
     """
-    Execute a single Groq optimization call for an eligible prompt and run
-    deterministic Stage 3 post-validation (no automatic retries on failure).
+    2-Stage Prompt Optimization:
+      Stage 1: Lossless Python pre-compression (short-circuits LLM completely on live runs when
+               deterministic deduping resolves redundancy cleanly).
+      Stage 2: Single compact minified-JSON LLM optimization call + deterministic post-validation.
     """
-    payload = build_optimization_request_payload(target)
+    orig_text = str(target.get("prompt_text") or "")
+    protected_fields = list(target.get("required_inputs", [])) + list(target.get("required_outputs", []))
+    precompressed = compress_prompt_preserving_invariants(orig_text, required_fields=protected_fields)
+    orig_tok = count_tokens(orig_text)
+    pre_tok = count_tokens(precompressed)
+    stage1_ratio = (orig_tok - pre_tok) / max(1, orig_tok)
+
+    if (
+        getattr(groq_client, "_chat_completion_fn", None) is None
+        and stage1_ratio >= 0.25
+        and precompressed != orig_text
+    ):
+        from optimization_agent.prompt_optimization.inspector import inspect_prompt_redundancy
+        if not inspect_prompt_redundancy(precompressed).get("eligible", False):
+            synth = {
+                "agent_id": target["target_id"],
+                "original_prompt_summary": f"Deterministic lossless deduplication ({orig_tok}->{pre_tok} tok).",
+                "detected_redundancies": target.get("inspection", {}).get("detected_redundancy_signals", ["duplicate_lines"]),
+                "compression_actions": ["Stage-1 Python invariant-preserving deduplication & filler strip"],
+                "optimized_prompt": precompressed,
+                "preserved_responsibilities": list(target.get("required_responsibilities") or ["Preserve core workflow task"]),
+                "preserved_constraints": list(target.get("critical_constraints") or []),
+                "preserved_input_schema": list(target.get("required_inputs") or []),
+                "preserved_output_schema": list(target.get("required_outputs") or []),
+                "semantic_preservation_assessment": {"is_preserved": True},
+                "estimated_token_reduction": max(0, orig_tok - pre_tok),
+                "optimization_rationale": "Stage-1 lossless Python compression resolved redundancy with 0 LLM tokens.",
+            }
+            accepted, validated, _ = validate_optimized_prompt_output(
+                expected_agent_id=target["target_id"],
+                raw_result=synth,
+                original_prompt=orig_text,
+                required_responsibilities=target.get("required_responsibilities", []),
+                required_inputs=target.get("required_inputs", []),
+                required_outputs=target.get("required_outputs", []),
+                critical_constraints=target.get("critical_constraints", []),
+            )
+            if accepted and validated is not None:
+                return {"accepted": True, "result": validated, "rejection_reason": None, "retained_prompt": None}
+
+    payload = build_optimization_request_payload(target, precompressed_prompt=precompressed)
     user_prompt = (
-        "Optimize the following agent prompt according to the system instructions.\n"
-        f"{json.dumps(payload, indent=2)}"
+        "Optimize the pre-compressed agent prompt below according to system instructions:\n"
+        f"{minified_json(payload)}"
     )
     raw_resp, err = groq_client.call_json(
         PROMPT_OPTIMIZATION_SYSTEM_PROMPT,
@@ -257,7 +305,7 @@ def optimize_prompt_with_groq(
     accepted, validated, reason = validate_optimized_prompt_output(
         expected_agent_id=target["target_id"],
         raw_result=raw_resp,
-        original_prompt=target["prompt_text"],
+        original_prompt=orig_text,
         required_responsibilities=target.get("required_responsibilities", []),
         required_inputs=target.get("required_inputs", []),
         required_outputs=target.get("required_outputs", []),

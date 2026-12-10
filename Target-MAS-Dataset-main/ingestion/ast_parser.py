@@ -329,6 +329,8 @@ class ModuleASTVisitor(ast.NodeVisitor):
 
         self._current_function: Optional[FunctionDefInfo] = None
         self._current_class: Optional[ClassDefInfo] = None
+        self._pending_call_assignment: Dict[int, Optional[str]] = {}
+        self._assigned_call_infos: Dict[int, CallInfo] = {}
 
     def visit_Import(self, node: ast.Import) -> None:
         items = [ImportItem(name=alias.name, asname=alias.asname) for alias in node.names]
@@ -460,6 +462,7 @@ class ModuleASTVisitor(ast.NodeVisitor):
                 stat, val, raw_repr = safe_eval_literal(kw.value)
                 keywords[kw.arg] = val if val is not None else raw_repr
 
+        assigned_to = self._pending_call_assignment.get(id(node))
         call_info = CallInfo(
             func_name=full_name,
             caller_obj=caller,
@@ -469,7 +472,10 @@ class ModuleASTVisitor(ast.NodeVisitor):
             raw_node=node,
             start_line=node.lineno,
             end_line=getattr(node, "end_lineno", node.lineno),
+            assigned_to=assigned_to,
         )
+        if id(node) in self._pending_call_assignment:
+            self._assigned_call_infos[id(node)] = call_info
 
         self.all_calls.append(call_info)
 
@@ -501,36 +507,11 @@ class ModuleASTVisitor(ast.NodeVisitor):
         except Exception:
             val_repr = "<expr>"
 
-        # Check if right-hand side is a Call
-        call_info = None
-        if isinstance(node.value, ast.Call):
-            full_name, caller, method = extract_call_name(node.value.func)
-            args = []
-            for arg in node.value.args:
-                stat, val, r = safe_eval_literal(arg)
-                args.append(val if stat else r)
-            kws = {}
-            for kw in node.value.keywords:
-                if kw.arg:
-                    stat, val, r = safe_eval_literal(kw.value)
-                    kws[kw.arg] = val if stat else r
-            call_info = CallInfo(
-                func_name=full_name,
-                caller_obj=caller,
-                method_name=method,
-                args=args,
-                keywords=kws,
-                raw_node=node.value,
-                start_line=node.lineno,
-                end_line=getattr(node, "end_lineno", node.lineno),
-                assigned_to=targets[0] if targets else None,
-            )
-
         assign_info = AssignmentInfo(
             targets=targets,
             value_repr=val_repr,
             value_node=node.value,
-            call_info=call_info,
+            call_info=None,
             start_line=node.lineno,
             end_line=getattr(node, "end_lineno", node.lineno),
         )
@@ -547,7 +528,15 @@ class ModuleASTVisitor(ast.NodeVisitor):
         elif not self._current_class:
             self.top_level_assignments.append(assign_info)
 
-        self.generic_visit(node)
+        val_id = id(node.value)
+        if isinstance(node.value, ast.Call):
+            self._pending_call_assignment[val_id] = targets[0] if targets else None
+        try:
+            self.generic_visit(node)
+        finally:
+            self._pending_call_assignment.pop(val_id, None)
+        if isinstance(node.value, ast.Call):
+            assign_info.call_info = self._assigned_call_infos.pop(val_id, None)
 
     def visit_Return(self, node: ast.Return) -> None:
         if self._current_function and node.value:

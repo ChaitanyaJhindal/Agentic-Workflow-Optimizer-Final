@@ -59,7 +59,7 @@ def test_mcp_server_call_tool(mcp_server):
         res = await mcp_server.call_tool("list_workflows", {})
         assert not res.is_error
         data = json.loads(res.content[0].text)
-        assert data["total_workflows"] == 10
+        assert data["total_workflows"] == 11
 
     asyncio.run(_test())
 
@@ -69,10 +69,11 @@ def test_mcp_server_call_tool(mcp_server):
 # ============================================================================
 def test_list_workflows():
     res = t.list_workflows()
-    assert res["total_workflows"] == 10
+    assert res["total_workflows"] == 11
     wf_ids = {w["workflow_id"] for w in res["workflows"]}
     assert "contract_review" in wf_ids
     assert "customer_support" in wf_ids
+    assert "order_fulfillment_synthetic" in wf_ids
 
 
 def test_get_workflow_overview():

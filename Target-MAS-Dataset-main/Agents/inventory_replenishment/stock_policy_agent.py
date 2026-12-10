@@ -66,6 +66,7 @@ def run_stock_policy(
     # Deterministic Python calculation
     usable_inventory = calculate_usable_inventory(current_stock, reserved_stock, incoming_stock)
     replenishment_needed = usable_inventory <= reorder_threshold
+    status_note = "Current stock is below reorder threshold" if replenishment_needed else "Stock is healthy"
 
     task_desc = f"""
 SKU ID: {sku_id}
@@ -94,7 +95,7 @@ Assess policy conformance and return structured JSON matching:
   "replenishment_needed": {str(replenishment_needed).lower()},
   "policy_notes": [
     "Usable inventory incorporates incoming purchase orders without double-counting",
-    "Current stock is below reorder threshold" if replenishment_needed else "Stock is healthy"
+    "{status_note}"
   ]
 }}
 """

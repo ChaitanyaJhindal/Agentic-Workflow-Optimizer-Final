@@ -139,6 +139,7 @@ def _build_ablation_comparison_rows(
         opt_m = eval_res.get("optimized_metrics") or {}
         comp = eval_res.get("comparison") or {}
         rt = res.get("runtime_results") or {}
+        eq_res = res.get("equivalence_evaluation") or res.get("ragas_evaluation") or {}
         return {
             "label": label,
             "scope_kind": scope_kind,
@@ -153,6 +154,9 @@ def _build_ablation_comparison_rows(
             "cost_improvement_pct": (comp.get("execution_cost") or {}).get("improvement_pct_catalog_normalized"),
             "groq_api_calls": int(rt.get("groq_api_calls") or opt_m.get("groq_api_calls") or 0),
             "structural_validity_pass_rate_pct": opt_m.get("structural_validity_pass_rate_pct"),
+            "structural_decision_score": eq_res.get("structural_decision_score"),
+            "semantic_cosine_similarity": eq_res.get("semantic_cosine_similarity"),
+            "decision_flip_count": eq_res.get("decision_flip_count"),
             "assessment_status": (res.get("final_experiment_assessment") or {}).get("status"),
             "json_report_path": res.get("json_report_path"),
             "markdown_report_path": res.get("markdown_report_path"),
@@ -666,12 +670,14 @@ class SandboxExperimentRunner:
                 for r in (dim_res.get("execution_results") or {}).get("candidate_results") or []
                 for aid in (r.get("target_agents") or [])
             ]
-            dim_res["ragas_evaluation"] = evaluate_behavioral_equivalence(
+            dim_eq = evaluate_behavioral_equivalence(
                 baseline_runtime_results=baseline_bundle,
                 optimized_runtime_results=dim_res.get("runtime_results"),
                 target_agents=dim_targets or None,
                 enable_llm_judge=False,
             )
+            dim_res["equivalence_evaluation"] = dim_eq
+            dim_res["ragas_evaluation"] = dim_eq  # legacy alias preserved for callers
             per_dimension_results[dim] = dim_res
             executed_dimensions.append(dim)
 
@@ -687,11 +693,13 @@ class SandboxExperimentRunner:
                     preloaded_baseline_bundle=baseline_bundle,
                     num_runs=num_runs,
                 )
-                combined_result["ragas_evaluation"] = evaluate_behavioral_equivalence(
+                comb_eq = evaluate_behavioral_equivalence(
                     baseline_runtime_results=baseline_bundle,
                     optimized_runtime_results=combined_result.get("runtime_results"),
                     enable_llm_judge=False,
                 )
+                combined_result["equivalence_evaluation"] = comb_eq
+                combined_result["ragas_evaluation"] = comb_eq  # legacy alias preserved for callers
 
         # Suite-wide post-execution original integrity check
         post_orig_hashes = compute_directory_hashes(orig_dir)
@@ -921,7 +929,10 @@ class SandboxExperimentRunner:
             sole_dim = fixed_foundation[0]
             fixed_foundation_result = phase_a_exp_results[sole_dim]
             fixed_foundation_verification = phase_a_evals[sole_dim]
-            fixed_foundation_row = phase_a_rows[0]
+            fixed_foundation_row = next(
+                (r for r in phase_a_rows if r.get("dimension") == sole_dim),
+                phase_a_rows[0],
+            )
             foundation_ragas_scores = phase_a_evals[sole_dim]["ragas"]
             foundation_eq_scores = phase_a_evals[sole_dim].get("equivalence")
 
@@ -1114,6 +1125,7 @@ class SandboxExperimentRunner:
                 "skipped_dimensions": phase_a_skipped,
                 "fixed_foundation_verification": fixed_foundation_verification,
                 "fixed_foundation_experiment_result": fixed_foundation_result,
+                "fixed_foundation_row": fixed_foundation_row,
             },
             "phase_b_variable_dimensions": {
                 "executed_dimensions": executed_var_dims,

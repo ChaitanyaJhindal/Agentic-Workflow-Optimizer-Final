@@ -12,6 +12,7 @@ import logging
 from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 
+from awo.indexing.budget_packer import clip_on_line_boundary, summarize_value
 from mcp_server import tools as mcp_tools
 
 logger = logging.getLogger("optimization_agent.model_selection.mcp_context_builder")
@@ -125,7 +126,7 @@ def build_agent_context_from_mcp(
     if not baseline_model and model_cfg.get("declared_model"):
         baseline_model = model_cfg.get("declared_model")
 
-    # 3. Tasks and tools
+    # 3. Compact Tasks and Tools (deduplicated & capped)
     raw_tasks = profile.get("tasks", [])
     task_summaries = []
     task_tools = []
@@ -140,12 +141,12 @@ def build_agent_context_from_mcp(
 
                 task_summaries.append({
                     "task_name": _first_present(task, "task_name", "name", default=f"{agent_id}_task"),
-                    "description": compact_text(_first_present(task, "description", "task"), 3000),
-                    "expected_output": compact_text(_first_present(task, "expected_output", "output"), 1200),
+                    "description": compact_text(_first_present(task, "description", "task"), 500),
+                    "expected_output": compact_text(_first_present(task, "expected_output", "output"), 240),
                     "tools": t_tools,
                 })
 
-    # 4. Prompt metrics
+    # 4. Prompt metrics (capped cleanly on line boundary)
     prompt_res = mcp_tools.get_prompt_metrics(
         workflow_id,
         agent_ids=[agent_id],
@@ -154,11 +155,11 @@ def build_agent_context_from_mcp(
     )
     prompt_text: List[str] = []
     if prompt_res and "prompt_metrics" in prompt_res:
-        for p in prompt_res.get("prompt_metrics", []):
+        for p in prompt_res.get("prompt_metrics", [])[:1]:
             if isinstance(p, dict):
                 raw_text = p.get("prompt_text") or p.get("sample_prompt_text") or ""
                 if raw_text:
-                    prompt_text.append(compact_text(raw_text, 3000))
+                    prompt_text.append(clip_on_line_boundary(raw_text, 1000))
 
     # 5. Token metrics (specific agent)
     tok_res = mcp_tools.get_token_metrics(workflow_id, agent_ids=[agent_id], evidence_dir=evidence_dir)
@@ -180,10 +181,19 @@ def build_agent_context_from_mcp(
     median_latency = _first_present(agent_lat, "median_seconds", "median_latency_seconds")
     max_latency = _first_present(agent_lat, "max_seconds", "max_latency_seconds")
 
-    # 7. Execution evidence (sample outputs and observed execution order)
+    # 7. Compact Execution Evidence Schema Profile (replaces raw 2,200-char trace dump)
     exec_ev = mcp_tools.get_execution_evidence(workflow_id, agent_id=agent_id, evidence_dir=evidence_dir)
     sample_outputs = exec_ev.get("sample_outputs") if isinstance(exec_ev, dict) else None
-    rep_output = compact_text(sample_outputs, 2200)
+    rep_output: Any = None
+    if isinstance(sample_outputs, dict):
+        rep_output = {
+            "output_keys": {k: type(v).__name__ for k, v in list(sample_outputs.items())[:12]},
+            "sample_preview": summarize_value(sample_outputs, max_cell_chars=80),
+        }
+    elif isinstance(sample_outputs, list) and sample_outputs:
+        rep_output = {"count": len(sample_outputs), "sample0": summarize_value(sample_outputs[0], max_cell_chars=120)}
+    elif sample_outputs is not None:
+        rep_output = clip_on_line_boundary(str(sample_outputs), 240)
 
     # 8. Execution order position
     execution_order_pos = None
@@ -222,9 +232,9 @@ def build_agent_context_from_mcp(
             "agent_id": agent_id,
             "name": profile.get("agent_id"),
             "role": profile.get("role"),
-            "responsibilities": profile.get("declared_responsibilities"),
-            "goal": compact_text(profile.get("goal"), 1800),
-            "backstory": compact_text(profile.get("backstory"), 1500),
+            "responsibilities": summarize_value(profile.get("declared_responsibilities"), 240),
+            "goal": clip_on_line_boundary(str(profile.get("goal") or ""), 300) or None,
+            "backstory": clip_on_line_boundary(str(profile.get("backstory") or ""), 240) or None,
             "declared_inputs": profile.get("declared_inputs", []),
             "declared_outputs": profile.get("declared_outputs", []),
             "dependencies": profile.get("dependencies", []),

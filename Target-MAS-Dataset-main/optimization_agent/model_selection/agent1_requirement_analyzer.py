@@ -124,11 +124,34 @@ def run_agent1_requirement_analyzer(
 
     questions = build_agent1_questions(token_low_cut=low_cut, token_high_cut=high_cut)
 
+    # On live calls, compute `token_consumption` deterministically in Python (0 JEV/LLM tokens for math!)
+    det_tok_cls: Optional[Dict[str, Any]] = None
+    mean_tok = (agent_context.get("execution_metrics") or {}).get("mean_total_tokens")
+    if custom_call_jev is None and isinstance(mean_tok, (int, float)) and not isinstance(mean_tok, bool):
+        questions_to_ask = {k: v for k, v in questions.items() if k != "token_consumption"}
+        if float(mean_tok) <= low_cut:
+            cls_lbl = "Low"
+            probs = {"Low": 1.0, "Medium": 0.0, "High": 0.0}
+        elif float(mean_tok) <= high_cut:
+            cls_lbl = "Medium"
+            probs = {"Low": 0.0, "Medium": 1.0, "High": 0.0}
+        else:
+            cls_lbl = "High"
+            probs = {"Low": 0.0, "Medium": 0.0, "High": 1.0}
+        det_tok_cls = {
+            "class": cls_lbl,
+            "score_position": {"Low": 0, "Medium": 1, "High": 2}[cls_lbl],
+            "probabilities": probs,
+            "top_level_probability": 1.0,
+        }
+    else:
+        questions_to_ask = questions
+
     caller = custom_call_jev or call_jev
-    response = caller(agent_context, questions)
+    response = caller(agent_context, questions_to_ask)
 
     answers = response.get("answers", {})
-    missing = [key for key in questions if key not in answers]
+    missing = [key for key in questions_to_ask if key not in answers]
     if missing:
         raise ValueError(
             f"JEV response missing Agent 1 answers {missing}. Raw response: "
@@ -142,7 +165,7 @@ def run_agent1_requirement_analyzer(
         "jev_model": response.get("model"),
         "task_complexity": extract_score_answer(answers["task_complexity"]),
         "prompt_complexity": extract_score_answer(answers["prompt_complexity"]),
-        "token_consumption": extract_score_answer(answers["token_consumption"]),
+        "token_consumption": det_tok_cls if det_tok_cls is not None else extract_score_answer(answers["token_consumption"]),
         "jev_usage": response.get("usage", {}),
     }
 

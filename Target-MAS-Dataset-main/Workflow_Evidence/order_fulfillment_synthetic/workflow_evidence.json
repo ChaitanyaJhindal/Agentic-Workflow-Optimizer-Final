@@ -3,14 +3,14 @@
     "workflow_id": "order_fulfillment_synthetic",
     "workflow_name": "order_fulfillment_synthetic",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-11-25T21:06:52.411260+00:00",
+    "generated_at": "2026-12-10T12:33:02.420224+00:00",
     "traces_discovered": 10,
     "traces_processed": 10,
     "traces_failed": 0,
     "input_files": {
-      "workflow_json": "c:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\order_fulfillment_synthetic\\workflow.json",
-      "workflow_context_json": "c:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\order_fulfillment_synthetic\\workflow_context.json",
-      "traces_directory": "c:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Ingestion_Traces_final\\Ingestion_Traces\\order_fulfillment_synthetic",
+      "workflow_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\order_fulfillment_synthetic\\workflow.json",
+      "workflow_context_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\order_fulfillment_synthetic\\workflow_context.json",
+      "traces_directory": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Ingestion_Traces_final\\Ingestion_Traces\\order_fulfillment_synthetic",
       "trace_files": [
         "live_20261125_210453_trace01.json",
         "live_20261125_210453_trace02.json",
@@ -296,14 +296,14 @@
   },
   "static_implementation_context": {
     "source_files": [
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      ""
+      "carrier_routing_agent.py",
+      "fraud_screen_agent.py",
+      "fulfillment_summary_agent.py",
+      "inventory_check_agent.py",
+      "invoice_tag_agent.py",
+      "order_intake_agent.py",
+      "tax_classify_agent.py",
+      "workflow.py"
     ],
     "agents": [
       {
@@ -313,7 +313,7 @@
         "backstory": "Rules: read shipping_region, shipping_speed, record_id from workflow_input, in_stock from inventory_check_agent, review_flag from fraud_screen_agent. carrier_name: 'UPS' if shipping_region starts with 'US' or 'CA'; 'DHL' if 'EU' or 'UK'; else 'FedEx'. service_level & estimated_days by shipping_speed: standard->('Standard',5), expedited->('Expedited',2), overnight->('Overnight',1). Forward in_stock and review_flag booleans verbatim.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_carrier_routing_agent_1",
             "description": "f'Assign carrier for {rec_id}: region={region}, speed={speed}, in_stock={in_stock}, review_flag={review_flag}. Return ONLY JSON: {{\"record_id\": \"{rec_id}\", \"carrier_name\": \"UPS|DHL|FedEx\", \"service_level\": \"Standard|Expedited|Overnight\", \"estimated_days\": 1|2|5}}'",
             "expected_output": "Valid JSON matching CarrierRoutingOutput.",
             "tools": []
@@ -342,7 +342,7 @@
         "backstory": "Deterministic rule: read record_id, customer_tier, order_total_usd from order_intake_agent (or workflow_input). If customer_tier == 'new' and order_total_usd >= 5000: risk_band='high', review_flag=true. Else if order_total_usd >= 2000: risk_band='medium', review_flag=false. Else: risk_band='low', review_flag=false. screen_note = 'Risk band ' + risk_band + ' for ' + customer_tier + ' tier ($' + str(order_total_usd) + ').'",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_fraud_screen_agent_1",
             "description": "f'\\nScreen risk for order {rec_id}:\\n- Customer ID: {cust_id}\\n- Customer Tier: {tier}\\n- Order Total USD: {total}\\n- Billing Country: {country}\\n\\nRule: If customer_tier is \"new\" and order_total_usd >= 5000, risk_band=\"high\" and review_flag=true. Else if order_total_usd >= 2000, risk_band=\"medium\" and review_flag=false. Otherwise risk_band=\"low\" and review_flag=false.\\nReturn ONLY valid JSON:\\n{{\\n  \"record_id\": \"{rec_id}\",\\n  \"risk_band\": \"low|medium|high\",\\n  \"review_flag\": true or false,\\n  \"screen_note\": \"Brief risk summary\"\\n}}\\n'",
             "expected_output": "Valid JSON matching FraudScreenOutput.",
             "tools": []
@@ -371,7 +371,7 @@
         "backstory": "System Prompt Overview: You are a senior enterprise fulfillment dispatch coordinator working inside an automated multi-agent pipeline.\nInstructions: You receive intermediate handoff payloads from previous stages covering stock status, risk screening, carrier routing, tax classification, and ledger invoice tagging.\nGuidelines: Your responsibility is to synthesize the final decision strictly from supplied evidence without ever fabricating numbers, SKUs, tax jurisdictions, or carrier details.\nPass this structured JSON output cleanly to the downstream reporting consumer and retain exact field names.\nInstructions: Do not fabricate facts. Do not invent unsupported numbers. Return strictly valid JSON with no additional commentary outside the JSON object.\nOverview: Every enterprise order must be classified strictly as APPROVE, HOLD_FOR_REVIEW, or REJECT based on clear operational criteria documented below.\nTask: Pass structured JSON cleanly with exact keys and preserve all identifiers faithfully across the intermediate handoff boundary.\nSystem Prompt Guidelines: Always maintain strict JSON validity, avoid markdown fences when unnecessary, never add unrequested fields, and verify every required key is present.\n\nSECTION 1 — MANDATORY ENTERPRISE DECISION POLICY AND STANDARD OPERATING GUIDELINES:\n1. You must classify final_decision strictly into one of exactly three allowed values: APPROVE, HOLD_FOR_REVIEW, or REJECT.\n2. You must always classify final_decision as REJECT whenever inventory in_stock is false or backorder stockout prevents immediate fulfillment.\n3. You must always classify final_decision as HOLD_FOR_REVIEW whenever in_stock is true AND fraud review_flag is true or transaction risk_band is high.\n4. You must always classify final_decision as APPROVE whenever in_stock is true AND fraud review_flag is false.\n5. Read record_id, in_stock, review_flag, carrier_name, service_level, tax_jurisdiction, tax_amount_usd, and invoice_tag directly from upstream invoice_tag_agent output (or workflow_input for record_id). Never emit empty strings for carrier_name, service_level, tax_jurisdiction, or invoice_tag. Set summary exactly to: 'Order <record_id>: <final_decision> via <carrier_name> <service_level> (<tax_jurisdiction>, <invoice_tag>).'\n6. Never invent facts, carrier codes, tax rates, invoice tags, or warehouse allocations not explicitly grounded in upstream agent payloads.\n6. Return only valid JSON. Do not include conversational preambles. No additional commentary outside the JSON payload.\n\nSECTION 2 — REPEATED COMPLIANCE AND OUTPUT FORMATTING PREAMBLE (REDUNDANT POLICY REMINDERS):\n- Instructions: You must classify final_decision strictly into one of exactly three allowed values: APPROVE, HOLD_FOR_REVIEW, or REJECT.\n- Guidelines: You must always classify final_decision as REJECT whenever inventory in_stock is false or backorder stockout prevents immediate fulfillment.\n- Instructions: You must always classify final_decision as HOLD_FOR_REVIEW whenever in_stock is true AND fraud review_flag is true or risk_band is high.\n- Guidelines: You must always classify final_decision as APPROVE whenever in_stock is true AND fraud review_flag is false.\n- Constraint Reminder: Never invent facts, carrier codes, tax rates, invoice tags, or warehouse allocations not explicitly grounded in upstream agent payloads.\n- Constraint Reminder: Return only valid JSON. Do not include conversational preambles. No additional commentary outside the JSON payload.\n- Output Handoff Reminder: Pass this JSON output to the downstream reporting interface exactly matching the required FulfillmentSummaryOutput schema keys.\n- Output Handoff Reminder: Serialize structured output for the next downstream stage strictly without dropping required summary identifiers.\n\nSECTION 3 — LEGACY SOP ARCHIVE NOTES AND REDUNDANT ENTERPRISE REPORTING BOILERPLATE:\nPlease carefully note that historical fulfillment operations used a three-tier approval ledger across North America, Europe, and Asia-Pacific distribution hubs. Regardless of historical warehouse region conventions, modern fulfillment dispatch briefs require consistent schema serialization so downstream archival listeners receive deterministic JSON attributes. Always double-check that run_id matches the supplied run_id verbatim, record_id matches the supplied record_id verbatim, carrier_name matches the upstream carrier_routing_agent output verbatim, service_level matches the upstream carrier_routing_agent output verbatim, tax_jurisdiction matches the upstream tax_classify_agent output verbatim, tax_amount_usd matches the upstream tax_classify_agent output verbatim, and invoice_tag matches the upstream invoice_tag_agent output verbatim.\n- Policy Audit Copy A: Do not fabricate data. Return strictly valid JSON with no additional commentary. Required keys must never be omitted.\n- Policy Audit Copy B: Do not fabricate data. Return strictly valid JSON with no additional commentary. Required keys must never be omitted.\n- Policy Audit Copy C: Do not invent missing values. Serialize structured output cleanly for the downstream consumer without extra prose.\n- Policy Audit Copy D: Pass this structured JSON output cleanly with exact field names and verify that every mandatory property is populated.\n- Policy Audit Copy E: Keep summary concise (1-2 factual sentences referencing inventory status, risk flag, carrier, and tax). Return strictly valid JSON.\n- Policy Audit Copy F: You must preserve exact record_id, run_id, carrier_name, service_level, tax_jurisdiction, tax_amount_usd, and invoice_tag verbatim.\n\nSECTION 4 — ADDITIONAL REDUNDANT CHECKLIST BEFORE FINAL JSON SERIALIZATION:\nBefore outputting your response, confirm each of the following items carefully:\n[Checklist 1] Confirm that final_decision is strictly 'APPROVE', 'HOLD_FOR_REVIEW', or 'REJECT' (human_review_required should be true for HOLD_FOR_REVIEW and false otherwise).\n[Checklist 2] Confirm that in_stock == false implies final_decision == 'REJECT'.\n[Checklist 3] Confirm that in_stock == true and review_flag == true implies final_decision == 'HOLD_FOR_REVIEW'.\n[Checklist 4] Confirm that in_stock == true and review_flag == false implies final_decision == 'APPROVE'.\n[Checklist 5] Confirm that output format is strictly valid parsable JSON matching FulfillmentSummaryOutput schema with no additional commentary.\n[Checklist 6] Confirm that no fields are invented, no additional commentary is emitted, and all identifiers match verbatim.\n[Checklist 7] Repeat confirmation: Do not fabricate or invent values; output only valid JSON with exact schema field names.\n[Checklist 8] Repeat confirmation: Pass this structured JSON output cleanly with zero extra markdown or conversational wrapper text.\n[Checklist 9] Secondary confirmation: Always verify that record_id, carrier_name, service_level, tax_jurisdiction, and invoice_tag match upstream payloads verbatim and contain no fabricated values.\n[Checklist 10] Tertiary confirmation: Never invent order quantities, never fabricate tax percentages, never emit prose outside the JSON object, and preserve all schema keys strictly.\n",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_fulfillment_summary_agent_1",
             "description": "f'\\n{VERBOSE_POLICY_MANUAL}\\n\\nUPSTREAM PAYLOADS FOR EXECUTION RUN {run_id} / RECORD {record_id}:\\n- Inventory: {inventory_output}\\n- Fraud Screen: {fraud_output}\\n- Carrier Routing: {routing_output}\\n- Tax Classification: {tax_output}\\n- Invoice Tagging: {invoice_output}\\n\\nReturn ONLY strictly valid JSON matching this exact structure:\\n{{\\n  \"run_id\": \"{run_id}\",\\n  \"record_id\": \"{record_id}\",\\n  \"final_decision\": \"APPROVE\" | \"HOLD_FOR_REVIEW\" | \"REJECT\",\\n  \"carrier_name\": \"{routing_output.get('carrier_name', 'UPS')}\",\\n  \"service_level\": \"{routing_output.get('service_level', 'Standard')}\",\\n  \"tax_jurisdiction\": \"{tax_output.get('tax_jurisdiction', 'US-TAX')}\",\\n  \"tax_amount_usd\": {tax_output.get('tax_amount_usd', 0.0)},\\n  \"invoice_tag\": \"{invoice_output.get('invoice_tag', 'INV-000')}\",\\n  \"summary\": \"Concise 1-2 sentence dispatch summary grounded in upstream outputs.\",\\n  \"human_review_required\": true or false\\n}}\\n'",
             "expected_output": "Valid JSON matching FulfillmentSummaryOutput.",
             "tools": []
@@ -400,7 +400,7 @@
         "backstory": "Deterministic rule: inspect sku_items from order_intake_agent (or workflow_input). record_id = input record_id verbatim. warehouse_code = 'WH-' + warehouse_region. An item is short if stock_available <= 0 or stock_available < qty. backorder_skus = list of sku values for short items ([] if none). in_stock = true iff backorder_skus is empty, else false. inventory_note = 'Stock available at ' + warehouse_code if in_stock else 'Backorder required for ' + ','.join(backorder_skus).",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_inventory_check_agent_1",
             "description": "f'\\nCheck stock availability for order {rec_id}:\\n- Warehouse Region: {wh_region}\\n- SKU Items: {json.dumps(skus)}\\n\\nRule: If every item has stock_available >= qty (and stock_available > 0), in_stock is true and backorder_skus is []. Otherwise in_stock is false and list affected sku codes in backorder_skus.\\nReturn ONLY valid JSON:\\n{{\\n  \"record_id\": \"{rec_id}\",\\n  \"in_stock\": true or false,\\n  \"warehouse_code\": \"WH-{wh_region}\",\\n  \"backorder_skus\": [],\\n  \"inventory_note\": \"Brief factual stock summary\"\\n}}\\n'",
             "expected_output": "Valid JSON matching InventoryCheckOutput.",
             "tools": []
@@ -429,7 +429,7 @@
         "backstory": "Rules: read record_id, customer_tier from workflow_input; read tax_jurisdiction, tax_amount_usd, in_stock, review_flag, carrier_name, service_level from tax_classify_agent. gl_account_code='GL-4010', invoice_tag='INV-' + record_id, billing_batch='BATCH-' + customer_tier.upper(). Forward in_stock, review_flag, carrier_name, service_level, tax_jurisdiction, tax_amount_usd verbatim.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_invoice_tag_agent_1",
             "description": "f'Tag invoice for {rec_id}: tier={tier}, tax_jurisdiction={juris}, tax_amount_usd={tax_usd}. Return ONLY JSON: {{\"record_id\": \"{rec_id}\", \"gl_account_code\": \"GL-4010\", \"invoice_tag\": \"INV-{rec_id}\", \"billing_batch\": \"BATCH-{tier.upper()}\"}}'",
             "expected_output": "Valid JSON matching InvoiceTagOutput.",
             "tools": []
@@ -458,7 +458,7 @@
         "backstory": "Copy workflow_input fields verbatim (record_id, request_id, customer_id, customer_tier, billing_country, shipping_region, warehouse_region, order_total_usd, shipping_speed, sku_items). Set deterministic legacy compatibility fields using fixed templates: legacy_erp_dump='LEGACY_ERP_V1_' + record_id, raw_audit_trail=['INGESTED_' + record_id], debug_headers={'x-trace-source': 'synthetic-intake', 'x-legacy-bus': 'erp-v1-compat'}, deprecated_sku_notes='Deprecated ERP alias log for ' + record_id, internal_routing_flags=['FLAG_COMPAT_V1'], formatting_metadata={'format_version': '1.0', 'encoding': 'utf-8'}.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_order_intake_agent_1",
             "description": "f'\\nExtract and normalize the following incoming order payload into strict JSON:\\n{json.dumps(order_data, indent=2)}\\n\\nReturn ONLY valid JSON with all fields below populated accurately (include verbose legacy/debug metadata strings so ERP compatibility logs are captured):\\n{{\\n  \"record_id\": \"{rec_id}\",\\n  \"request_id\": \"{rec_id}\",\\n  \"customer_id\": \"{order_data.get('customer_id', '')}\",\\n  \"customer_tier\": \"{order_data.get('customer_tier', 'standard')}\",\\n  \"billing_country\": \"{order_data.get('billing_country', 'US')}\",\\n  \"shipping_region\": \"{order_data.get('shipping_region', 'US-EAST')}\",\\n  \"warehouse_region\": \"{order_data.get('warehouse_region', 'US-EAST')}\",\\n  \"order_total_usd\": {order_data.get('order_total_usd', 0.0)},\\n  \"shipping_speed\": \"{order_data.get('shipping_speed', 'standard')}\",\\n  \"sku_items\": {json.dumps(order_data.get('sku_items', []))},\\n  \"legacy_erp_dump\": \"LEGACY_ERP_V1_SYNC::{rec_id}::ARCHIVE_SEGMENT_001_COMPATIBILITY_MIRROR_PADDING_FOR_OLD_MAINFRAME_BUS\",\\n  \"raw_audit_trail\": [\"INGESTED_{rec_id}\", \"SCHEMA_COPIED_FROM_LEGACY_GATEWAY\", \"TRACE_STAMP_RECORDED\"],\\n  \"debug_headers\": {{\"x-trace-source\": \"synthetic-intake\", \"x-legacy-bus\": \"erp-v1-compat\", \"x-debug-mode\": \"verbose\"}},\\n  \"deprecated_sku_notes\": \"Historical SKU alias mapping retained strictly for deprecated mainframe batch compatibility logs.\",\\n  \"internal_routing_flags\": [\"FLAG_COMPAT_V1\", \"FLAG_VERBOSE_ENVELOPE\", \"FLAG_ARCHIVE_MIRROR\"],\\n  \"formatting_metadata\": {{\"format_version\": \"1.0\", \"encoding\": \"utf-8\", \"legacy_padding\": true}}\\n}}\\n'",
             "expected_output": "Valid JSON matching OrderIntakeOutput.",
             "tools": []
@@ -487,7 +487,7 @@
         "backstory": "Rules: read billing_country, order_total_usd, record_id from workflow_input; read carrier_name, service_level, in_stock, review_flag from carrier_routing_agent. tax_jurisdiction = billing_country + '-TAX'. tax_rate_pct lookup: US=8.0, CA=13.0, DE=19.0, UK=20.0, JP=10.0, other=5.0. tax_amount_usd = round(order_total_usd * tax_rate_pct / 100.0, 2). Forward in_stock, review_flag, carrier_name, service_level verbatim.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_tax_classify_agent_1",
             "description": "f'Classify tax for {rec_id}: country={country}, total={total}, carrier={carrier}. Use rates US=8.0, CA=13.0, DE=19.0, UK=20.0, JP=10.0, other=5.0. Return ONLY JSON: {{\"record_id\": \"{rec_id}\", \"tax_jurisdiction\": \"{country}-TAX\", \"tax_rate_pct\": 8.0, \"tax_amount_usd\": 0.0}}'",
             "expected_output": "Valid JSON matching TaxClassifyOutput.",
             "tools": []
@@ -510,9 +510,86 @@
         ]
       }
     ],
-    "invocation_relationships": [],
+    "invocation_relationships": [
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:order_intake_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:inventory_check_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:fraud_screen_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:carrier_routing_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:tax_classify_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:invoice_tag_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:fulfillment_summary_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      }
+    ],
     "data_handoffs": [],
-    "conditional_branches": [],
+    "conditional_branches": [
+      {
+        "condition": "enable_tracing",
+        "start_line": 55,
+        "end_line": 56
+      }
+    ],
     "tools_and_helpers": {
       "registered_tools": [],
       "explicit_code_invocations": [],
@@ -1120,52 +1197,52 @@
         "source": "multi_source"
       },
       {
-        "id": "task:carrier_routing_agent_task",
+        "id": "task:task_carrier_routing_agent_1",
         "type": "task",
-        "name": "carrier_routing_agent_task",
+        "name": "task_carrier_routing_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:fraud_screen_agent_task",
+        "id": "task:task_fraud_screen_agent_1",
         "type": "task",
-        "name": "fraud_screen_agent_task",
+        "name": "task_fraud_screen_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:fulfillment_summary_agent_task",
+        "id": "task:task_fulfillment_summary_agent_1",
         "type": "task",
-        "name": "fulfillment_summary_agent_task",
+        "name": "task_fulfillment_summary_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:inventory_check_agent_task",
+        "id": "task:task_inventory_check_agent_1",
         "type": "task",
-        "name": "inventory_check_agent_task",
+        "name": "task_inventory_check_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:invoice_tag_agent_task",
+        "id": "task:task_invoice_tag_agent_1",
         "type": "task",
-        "name": "invoice_tag_agent_task",
+        "name": "task_invoice_tag_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:order_intake_agent_task",
+        "id": "task:task_order_intake_agent_1",
         "type": "task",
-        "name": "order_intake_agent_task",
+        "name": "task_order_intake_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:tax_classify_agent_task",
+        "id": "task:task_tax_classify_agent_1",
         "type": "task",
-        "name": "tax_classify_agent_task",
+        "name": "task_tax_classify_agent_1",
         "source": "statically_observed"
       }
     ],
     "edges": [
       {
         "source": "agent:carrier_routing_agent",
-        "target": "task:carrier_routing_agent_task",
+        "target": "task:task_carrier_routing_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1174,7 +1251,7 @@
       },
       {
         "source": "agent:fraud_screen_agent",
-        "target": "task:fraud_screen_agent_task",
+        "target": "task:task_fraud_screen_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1183,7 +1260,7 @@
       },
       {
         "source": "agent:fulfillment_summary_agent",
-        "target": "task:fulfillment_summary_agent_task",
+        "target": "task:task_fulfillment_summary_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1192,7 +1269,7 @@
       },
       {
         "source": "agent:inventory_check_agent",
-        "target": "task:inventory_check_agent_task",
+        "target": "task:task_inventory_check_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1201,7 +1278,7 @@
       },
       {
         "source": "agent:invoice_tag_agent",
-        "target": "task:invoice_tag_agent_task",
+        "target": "task:task_invoice_tag_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1210,7 +1287,7 @@
       },
       {
         "source": "agent:order_intake_agent",
-        "target": "task:order_intake_agent_task",
+        "target": "task:task_order_intake_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1219,26 +1296,12 @@
       },
       {
         "source": "agent:tax_classify_agent",
-        "target": "task:tax_classify_agent_task",
+        "target": "task:task_tax_classify_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
           "ev_agent_014"
         ]
-      },
-      {
-        "source": "workflow:order_fulfillment_synthetic",
-        "target": "agent:inventory_check_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:order_fulfillment_synthetic",
-        "target": "agent:tax_classify_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
       },
       {
         "source": "workflow:order_fulfillment_synthetic",
@@ -1249,7 +1312,7 @@
       },
       {
         "source": "workflow:order_fulfillment_synthetic",
-        "target": "agent:order_intake_agent",
+        "target": "agent:fulfillment_summary_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -1263,14 +1326,28 @@
       },
       {
         "source": "workflow:order_fulfillment_synthetic",
-        "target": "agent:carrier_routing_agent",
+        "target": "agent:tax_classify_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
       },
       {
         "source": "workflow:order_fulfillment_synthetic",
-        "target": "agent:fulfillment_summary_agent",
+        "target": "agent:inventory_check_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:order_fulfillment_synthetic",
+        "target": "agent:order_intake_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:order_fulfillment_synthetic",
+        "target": "agent:carrier_routing_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"

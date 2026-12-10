@@ -441,8 +441,8 @@ def generate_ablation_suite_reports(
         "",
         "## 3. Isolated Per-Dimension vs. Combined Comparison",
         "",
-        "| Configuration | Scope | Applied Candidates | Runs Passed / Executed | Mean Latency (s) | Latency Delta (%) | Mean Tokens | Token Delta (%) | Mean Cost (USD) | Cost Delta (%) | Groq Calls | Structural Validity (%) | Assessment | Report |",
-        "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+        "| Configuration | Scope | Applied Candidates | Runs Passed / Executed | Mean Latency (s) | Latency Delta (%) | Mean Tokens | Token Delta (%) | Mean Cost (USD) | Cost Delta (%) | Groq Calls | Structural Validity (%) | L1 Structural | L2 Semantic | Decision Flips | Assessment | Report |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
     ]
 
     for row in rows:
@@ -455,7 +455,8 @@ def generate_ablation_suite_reports(
             f"{_fmt_val(row.get('mean_tokens'))} | {_fmt_val(row.get('token_improvement_pct'), '%')} | "
             f"{_fmt_val(row.get('mean_cost_usd_catalog_normalized'))} | {_fmt_val(row.get('cost_improvement_pct'), '%')} | "
             f"{_fmt_val(row.get('groq_api_calls'))} | {_fmt_val(row.get('structural_validity_pass_rate_pct'), '%')} | "
-            f"`{row.get('assessment_status')}` | {rep_ref} |"
+            f"{_fmt_val(row.get('structural_decision_score'))} | {_fmt_val(row.get('semantic_cosine_similarity'))} | "
+            f"{_fmt_val(row.get('decision_flip_count'))} | `{row.get('assessment_status')}` | {rep_ref} |"
         )
 
     if skipped:

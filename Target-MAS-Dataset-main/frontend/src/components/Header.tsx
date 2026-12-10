@@ -1,5 +1,5 @@
 import React from 'react';
-import { Volume2, VolumeX, Building2, FlaskConical, ShieldCheck, BarChart3, FileText } from 'lucide-react';
+import { Volume2, VolumeX, Building2, FlaskConical, ShieldCheck, BarChart3, FileText, Cpu } from 'lucide-react';
 import { isStaticDemoMode } from '../services/staticMode';
 import type { NavTab, WorkflowSummary } from '../types/workplace';
 
@@ -19,6 +19,7 @@ const TABS: { id: NavTab; label: string; icon: React.ReactNode }[] = [
   { id: 'quality_lab', label: 'Quality Lab', icon: <ShieldCheck size={15} /> },
   { id: 'performance_review', label: 'Performance Review', icon: <BarChart3 size={15} /> },
   { id: 'reports', label: 'Reports', icon: <FileText size={15} /> },
+  { id: 'enterprise', label: 'Enterprise AWO v2', icon: <Cpu size={15} /> },
 ];
 
 export const Header: React.FC<HeaderProps> = ({

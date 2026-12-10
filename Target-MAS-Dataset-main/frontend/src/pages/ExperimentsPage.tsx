@@ -133,9 +133,12 @@ export const ExperimentsPage: React.FC = () => {
         max_decision_flips: maxDecisionFlips,
       },
       quality_criteria: {
-        max_faithfulness_drop: maxFaithfulnessDrop,
-        max_context_precision_drop: maxPrecisionDrop,
-        max_context_recall_drop: maxRecallDrop,
+        min_faithfulness: Number(Math.max(0, 0.8 - maxFaithfulnessDrop).toFixed(2)),
+        min_context_precision: Number(Math.max(0, 0.8 - maxPrecisionDrop).toFixed(2)),
+        min_context_recall: Number(Math.max(0, 0.8 - maxRecallDrop).toFixed(2)),
+        max_regression_vs_foundation: Number(
+          Math.max(maxFaithfulnessDrop, maxPrecisionDrop, maxRecallDrop).toFixed(2)
+        ),
       },
       enable_trace_replay_fallback: false,
     });

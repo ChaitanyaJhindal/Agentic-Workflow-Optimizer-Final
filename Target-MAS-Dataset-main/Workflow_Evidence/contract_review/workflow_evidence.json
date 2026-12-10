@@ -3,14 +3,14 @@
     "workflow_id": "contract_review",
     "workflow_name": "contract_review",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-11-24T19:33:01.025457+00:00",
+    "generated_at": "2026-12-10T12:33:02.349256+00:00",
     "traces_discovered": 30,
     "traces_processed": 30,
     "traces_failed": 0,
     "input_files": {
-      "workflow_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\contract_review\\workflow.json",
-      "workflow_context_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\contract_review\\workflow_context.json",
-      "traces_directory": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Ingestion_Traces_final\\Ingestion_Traces\\contract_review",
+      "workflow_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\contract_review\\workflow.json",
+      "workflow_context_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\contract_review\\workflow_context.json",
+      "traces_directory": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Ingestion_Traces_final\\Ingestion_Traces\\contract_review",
       "trace_files": [
         "live_20261031_115354_trace01.json",
         "live_20261031_115834_trace02.json",
@@ -410,17 +410,17 @@
   },
   "static_implementation_context": {
     "source_files": [
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      ""
+      "clause_extraction_agent.py",
+      "clause_mapping_agent.py",
+      "consistency_agent.py",
+      "deviation_agent.py",
+      "evidence_validation_agent.py",
+      "final_report_agent.py",
+      "intake_agent.py",
+      "policy_interpretation_agent.py",
+      "review_agent.py",
+      "risk_ambiguity_agent.py",
+      "workflow.py"
     ],
     "agents": [
       {
@@ -430,7 +430,7 @@
         "backstory": "You are a legal operations clause specialist. You systematically inventory contractual provisions, assigning unique IDs and recording precise section citations without modifying the legal text.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_clause_extraction_agent_1",
             "description": "f'''\\nContract ID: {c_id}\\nContract Text Clauses:\\n{raw_clauses}\\n\\nExtract each discrete clause:\\n- Assign stable clause_id (e.g. CLS-xxxx-PAY, CLS-xxxx-TERM).\\n- Clause type ('payment_terms', 'data_protection', 'liability_cap', 'termination', 'renewal').\\n- Section title and section reference.\\n- Full verbatim clause_text excerpt.\\n- Identify absent standard clause types if any.\\n\\nReturn structured JSON matching:\\n{{\\n  \"contract_id\": \"{c_id}\",\\n  \"clauses\": [\\n    {{\\n      \"clause_id\": \"CLS-xxxx-PAY\",\\n      \"clause_type\": \"payment_terms\",\\n      \"clause_title\": \"Section 3: Invoicing and Payment Terms\",\\n      \"clause_text\": \"...\",\\n      \"section_reference\": \"Section 3.1\"\\n    }}\\n  ],\\n  \"absent_clause_types\": [],\\n  \"extraction_notes\": [\"Document extracted once for downstream policy comparison\"]\\n}}\\n'''",
             "expected_output": "Valid JSON matching ClauseExtractionOutput schema.",
             "tools": []
@@ -459,7 +459,7 @@
         "backstory": "You are a legal compliance auditor. You map contract provisions to policy mandates, determining whether each requirement is satisfied, partially satisfied, unaddressed, or in conflict.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_clause_mapping_agent_1",
             "description": "f'''\\nContract ID: {contract_id}\\nPolicy ID: {policy_id}\\n\\nPolicy Requirements to Map:\\n{all_reqs}\\n\\nExtracted Contract Clauses:\\n{clauses}\\n\\nMap each requirement to matching contract clause(s):\\n- Set mapping_status to one of: 'satisfied', 'partially_satisfied', 'conflicting', 'unaddressed'.\\n- Link clause_id (or null if unaddressed/missing).\\n- Provide supporting_clause_text excerpt.\\n- Note any specific threshold comparisons (e.g. Net 90 vs policy Net 45).\\n\\nReturn structured JSON matching:\\n{{\\n  \"contract_id\": \"{contract_id}\",\\n  \"policy_id\": \"{policy_id}\",\\n  \"mappings\": [\\n    {{\\n      \"mapping_id\": \"MAP-01\",\\n      \"clause_id\": \"CLS-xxxx-PAY\",\\n      \"requirement_id\": \"REQ-FIN-01\",\\n      \"mapping_status\": \"conflicting\",\\n      \"supporting_clause_text\": \"Invoices shall be payable within ninety (90) days...\",\\n      \"notes\": \"Contract specifies Net 90 which conflicts with Net 45 policy limit.\"\\n    }}\\n  ],\\n  \"coverage_percentage\": 100.0\\n}}\\n'''",
             "expected_output": "Valid JSON matching ClauseMappingOutput schema.",
             "tools": []
@@ -488,7 +488,7 @@
         "backstory": "You are a contract harmony specialist. You scrutinize the interplay between disparate sections—such as an unrestricted termination right in Section 12 vs an unconditional 2-year lock-in in Section 14—to uncover conflicting provisions.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_cross_clause_consistency_agent_1",
             "description": "f'\\nContract ID: {contract_id}\\nEffective Date: {eff_date}\\nExpiration Date: {exp_date}\\nExtracted Clauses:\\n{clauses}\\n\\nAudit for internal contradictions:\\n1. Check date consistency: Does expiration date precede effective date?\\n2. Check termination vs renewal: Does one clause grant 30-day convenience termination while another states contract CANNOT be terminated prior to term?\\n3. Check liability vs indemnification: Are liability caps nullified or contradicted by broad indemnity clauses?\\n\\nReturn structured JSON matching:\\n{{\\n  \"contract_id\": \"{contract_id}\",\\n  \"inconsistencies\": [\\n    {{\\n      \"issue_id\": \"INC-01\",\\n      \"clause_id_a\": \"CLS-xxxx-TERM\",\\n      \"clause_id_b\": \"CLS-xxxx-REN\",\\n      \"description\": \"Termination clause allows 30-day convenience exit but renewal clause states contract cannot be terminated prior to full term expiration.\",\\n      \"interaction_type\": \"termination_vs_renewal\",\\n      \"evidence_a\": \"Either party may terminate for convenience...\",\\n      \"evidence_b\": \"Agreement automatically renews and CANNOT be terminated...\"\\n    }}\\n  ]\\n}}\\n'",
             "expected_output": "Valid JSON matching CrossClauseConsistencyOutput schema.",
             "tools": []
@@ -517,7 +517,7 @@
         "backstory": "You are a regulatory and corporate compliance reviewer. You inspect clause alignments, pinpointing precise contractual shortfalls and assigning structured severity levels without legal speculation.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_compliance_deviation_agent_1",
             "description": "f'''\\nContract ID: {contract_id}\\nClause Mappings: {mappings}\\n\\nIdentify all compliance deviations:\\n- For any mapping with status 'conflicting' or 'unaddressed' (on a mandatory requirement):\\n  - Assign severity: 'critical' (for mandatory breach notification or unlimited liability), 'high' (for payment term violations > 30 days deviation), 'medium', or 'low'.\\n  - Provide deviation_summary.\\n  - Quote supporting_evidence.\\n  - Recommend clear remediation language.\\n\\nReturn structured JSON matching:\\n{{\\n  \"contract_id\": \"{contract_id}\",\\n  \"deviations\": [\\n    {{\\n      \"deviation_id\": \"DEV-01\",\\n      \"requirement_id\": \"REQ-FIN-01\",\\n      \"clause_id\": \"CLS-xxxx-PAY\",\\n      \"severity\": \"high\",\\n      \"deviation_summary\": \"Payment term of Net 90 exceeds policy ceiling of Net 45.\",\\n      \"supporting_evidence\": \"Invoices shall be payable within ninety (90) days...\",\\n      \"recommended_remediation\": \"Amend payment terms to Net 45 or shorter.\"\\n    }}\\n  ],\\n  \"has_critical_deviations\": false\\n}}\\n'''",
             "expected_output": "Valid JSON matching ComplianceDeviationOutput schema.",
             "tools": []
@@ -546,7 +546,7 @@
         "backstory": "You are a forensic legal proofreader. You verify that cited sections and IDs exist in the source contract and policy, catching any hallucinated clause numbers or unsupported conclusions.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_evidence_validation_agent_1",
             "description": "f'\\nContract ID: {contract_id}\\nValid Clause IDs in Document: {valid_clause_ids}\\nValid Policy Requirement IDs: {valid_req_ids}\\n\\nFindings to Validate:\\n- Deviations: {deviations}\\n- Risks: {risks}\\n- Inconsistencies: {inconsistencies}\\n\\nVerify evidence integrity:\\n1. Check that clause_id in each finding is among Valid Clause IDs (or null if missing clause).\\n2. Check that requirement_id is among Valid Policy Requirement IDs.\\n3. Confirm whether all citations are valid.\\n4. Return verified finding IDs and note any invalid or unsupported references.\\n\\nReturn structured JSON matching:\\n{{\\n  \"contract_id\": \"{contract_id}\",\\n  \"all_citations_valid\": true,\\n  \"verified_finding_ids\": [\"DEV-01\", \"RSK-01\", \"INC-01\"],\\n  \"invalid_or_unsupported_findings\": [],\\n  \"evidence_notes\": [\"All cited clauses verified against primary document inventory.\"]\\n}}\\n'",
             "expected_output": "Valid JSON matching EvidenceValidationOutput schema.",
             "tools": []
@@ -575,7 +575,7 @@
         "backstory": "You are an executive legal operations director. You synthesize multi-agent review findings into polished, structured governance reports that enable corporate risk and legal teams to make informed contracting decisions.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_final_compliance_report_agent_1",
             "description": "f'''\\nAssemble the definitive final contract review report:\\n- Run ID: {run_id}\\n- Contract ID: {c_id} (Version {c_ver}, Type: {c_type})\\n- Policy ID: {p_id} (Version {p_ver})\\n- Clause Count: {len(clauses)}\\n- Policy Coverage: {coverage}\\n- Compliance Deviations: {deviations}\\n- Operational Risks & Ambiguities: {risks}\\n- Cross-Clause Contradictions: {inconsistencies}\\n- Evidence Validation: {ev_val}\\n- Review Reviewer Notes: {independent_review_data.get('unresolved_matters')}\\n\\nRequirements:\\n1. Executive summary synthesizing contract compliance posture.\\n2. Distinct sections for explicit policy deviations vs ambiguous concerns.\\n3. Recommended follow-up actions for counsel/procurement.\\n4. Set human_review_required: true if deviations or risks exist.\\n5. Emphasize that zero detected issues does NOT constitute a warranty of legal validity.\\n\\nReturn structured JSON matching:\\n{{\\n  \"run_id\": \"{run_id}\",\\n  \"contract_id\": \"{c_id}\",\\n  \"contract_version\": \"{c_ver}\",\\n  \"policy_id\": \"{p_id}\",\\n  \"policy_version\": \"{p_ver}\",\\n  \"contract_type\": \"{c_type}\",\\n  \"executive_summary\": \"...\",\\n  \"policy_coverage\": {coverage},\\n  \"clause_inventory\": {clauses},\\n  \"compliance_findings\": {deviations},\\n  \"risk_findings\": {risks},\\n  \"cross_clause_inconsistencies\": {inconsistencies},\\n  \"evidence_validation\": {ev_val},\\n  \"unresolved_questions\": [\"Requires confirmation of whether payment terms can be adjusted to Net 45\"],\\n  \"recommended_actions\": [\"Request amendment to align payment terms with corporate policy\"],\\n  \"human_review_required\": {str(has_issues).lower()},\\n  \"validation_warnings\": [],\\n  \"legal_disclaimer\": \"This AI-assisted review is for preliminary compliance screening only and is NOT a substitute for qualified legal or compliance counsel. No detected issues does NOT imply complete legal validity.\"\\n}}\\n'''",
             "expected_output": "Valid JSON matching ContractFinalReportOutput schema.",
             "tools": []
@@ -604,7 +604,7 @@
         "backstory": "You are a contract operations analyst. You catalogue legal documents, verifying effective dates, executing parties, clause inventory count, and document completeness without ever assuming or injecting unstated terms.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_contract_intake_agent_1",
             "description": "f'''\\nContract Record:\\n- Contract ID: {c_id}\\n- Title: {c_title}\\n- Type: {c_type}\\n- Version: {c_ver}\\n- Parties: {contract_data.get('party_a')} and {contract_data.get('party_b')}\\n- Effective Date: {contract_data.get('effective_date')}\\n- Expiration Date: {contract_data.get('expiration_date')}\\n- Clause Count: {len(clauses)}\\n\\nTarget Policy Record:\\n- Policy ID: {p_id}\\n- Policy Version: {p_ver}\\n\\nValidate document structure and completeness.\\nReturn structured JSON matching:\\n{{\\n  \"document_id\": \"DOC-{c_id}\",\\n  \"contract_id\": \"{c_id}\",\\n  \"contract_title\": \"{c_title}\",\\n  \"contract_type\": \"{c_type}\",\\n  \"contract_version\": \"{c_ver}\",\\n  \"policy_id\": \"{p_id}\",\\n  \"policy_version\": \"{p_ver}\",\\n  \"document_complete\": {str(complete).lower()},\\n  \"section_count\": {len(clauses)},\\n  \"source_metadata\": {{\\n    \"party_a\": \"{contract_data.get('party_a')}\",\\n    \"party_b\": \"{contract_data.get('party_b')}\",\\n    \"effective_date\": \"{contract_data.get('effective_date')}\",\\n    \"expiration_date\": \"{contract_data.get('expiration_date')}\"\\n  }},\\n  \"intake_warnings\": []\\n}}\\n'''",
             "expected_output": "Valid JSON matching ContractIntakeOutput schema.",
             "tools": []
@@ -633,7 +633,7 @@
         "backstory": "You are a compliance standards officer. You translate corporate governance policies into machine-actionable benchmarks, separating mandatory constraints from guidance recommendations.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_policy_interpretation_agent_1",
             "description": "f'''\\nPolicy ID: {p_id}\\nPolicy Name: {p_name}\\nVersion: {p_ver}\\nPolicy Text Requirements:\\n{requirements}\\n\\nParse each policy rule:\\n- Assign stable requirement_id (e.g. REQ-SEC-01, REQ-FIN-01).\\n- Identify target clause_type ('data_protection', 'payment_terms', 'liability_cap', 'termination').\\n- Mark is_mandatory: true or false.\\n- Extract concrete requirement_text and measurable threshold_or_condition.\\n\\nReturn structured JSON matching:\\n{{\\n  \"policy_id\": \"{p_id}\",\\n  \"policy_version\": \"{p_ver}\",\\n  \"policy_name\": \"{p_name}\",\\n  \"mandatory_requirements\": [\\n    {{\\n      \"requirement_id\": \"REQ-SEC-01\",\\n      \"clause_type\": \"data_protection\",\\n      \"is_mandatory\": true,\\n      \"requirement_text\": \"...\",\\n      \"threshold_or_condition\": \"48 hours notification\",\\n      \"exception_rules\": []\\n    }}\\n  ],\\n  \"recommended_requirements\": [],\\n  \"ambiguities_in_policy\": []\\n}}\\n'''",
             "expected_output": "Valid JSON matching PolicyInterpretationOutput schema.",
             "tools": []
@@ -662,7 +662,7 @@
         "backstory": "You are a managing corporate legal auditor. You sanity check the work of junior reviewers, ensuring findings are succinct, severity levels are proportional, and genuine legal ambiguities are escalated to human attorneys.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_contract_independent_review_agent_1",
             "description": "f'''\\nContract ID: {contract_id}\\nDeviations Count: {len(deviations)} ({deviations})\\nRisks Count: {len(risks)} ({risks})\\nInconsistencies Count: {len(inconsistencies)} ({inconsistencies})\\nEvidence Verification Status: {ev_valid}\\n\\nConduct comprehensive QA review:\\n1. Merge any duplicate or overlapping findings.\\n2. Verify severity consistency (e.g., critical breaches vs minor payment delays).\\n3. Identify unresolved matters requiring human legal review.\\n4. Set review_status to 'approved_for_report' if findings are sound.\\n\\nReturn structured JSON matching:\\n{{\\n  \"contract_id\": \"{contract_id}\",\\n  \"review_status\": \"approved_for_report\",\\n  \"duplicate_findings_merged\": 0,\\n  \"severity_adjustments\": [],\\n  \"unresolved_matters\": [\"Formal legal review required for identified deviations and risk clauses\"]\\n}}\\n'''",
             "expected_output": "Valid JSON matching IndependentReviewOutput schema.",
             "tools": []
@@ -691,7 +691,7 @@
         "backstory": "You are an operational risk analyst. You flag loose phrasing such as 'best commercial efforts', 'reasonable timeframe', or vague indemnity scopes that expose the organization to unexpected liabilities.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_risk_ambiguity_agent_1",
             "description": "f'''\\nContract ID: {contract_id}\\nContract Clauses to Inspect for Ambiguity:\\n{clauses}\\n\\nIdentify ambiguous phrases, vague timelines, or open-ended liabilities:\\n- Look for non-committal language (e.g. 'endeavor to report in reasonable timeframe').\\n- Flag unquantified risk categories ('operational', 'legal_exposure', 'vague_terms', 'renewal_trap').\\n- Assign severity ('low', 'medium', 'high').\\n- Set human_interpretation_needed: true.\\n\\nReturn structured JSON matching:\\n{{\\n  \"contract_id\": \"{contract_id}\",\\n  \"risk_findings\": [\\n    {{\\n      \"finding_id\": \"RSK-01\",\\n      \"clause_id\": \"CLS-xxxx-DATA\",\\n      \"risk_category\": \"vague_terms\",\\n      \"ambiguity_description\": \"Phrase 'reasonable timeframe' lacks defined hours/days threshold for security incidents.\",\\n      \"severity\": \"medium\",\\n      \"human_interpretation_needed\": true\\n    }}\\n  ]\\n}}\\n'''",
             "expected_output": "Valid JSON matching RiskAmbiguityOutput schema.",
             "tools": []
@@ -714,9 +714,121 @@
         ]
       }
     ],
-    "invocation_relationships": [],
+    "invocation_relationships": [
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:contract_intake_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:clause_extraction_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:policy_interpretation_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:clause_mapping_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:compliance_deviation_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:risk_ambiguity_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:cross_clause_consistency_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:evidence_validation_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:contract_independent_review_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:final_compliance_report_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      }
+    ],
     "data_handoffs": [],
-    "conditional_branches": [],
+    "conditional_branches": [
+      {
+        "condition": "enable_tracing",
+        "start_line": 70,
+        "end_line": 71
+      },
+      {
+        "condition": "input_data is None",
+        "start_line": 101,
+        "end_line": 102
+      }
+    ],
     "tools_and_helpers": {
       "registered_tools": [],
       "explicit_code_invocations": [],
@@ -2019,70 +2131,70 @@
         "source": "multi_source"
       },
       {
-        "id": "task:clause_extraction_agent_task",
+        "id": "task:task_clause_extraction_agent_1",
         "type": "task",
-        "name": "clause_extraction_agent_task",
+        "name": "task_clause_extraction_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:clause_mapping_agent_task",
+        "id": "task:task_clause_mapping_agent_1",
         "type": "task",
-        "name": "clause_mapping_agent_task",
+        "name": "task_clause_mapping_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:cross_clause_consistency_agent_task",
+        "id": "task:task_cross_clause_consistency_agent_1",
         "type": "task",
-        "name": "cross_clause_consistency_agent_task",
+        "name": "task_cross_clause_consistency_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:compliance_deviation_agent_task",
+        "id": "task:task_compliance_deviation_agent_1",
         "type": "task",
-        "name": "compliance_deviation_agent_task",
+        "name": "task_compliance_deviation_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:evidence_validation_agent_task",
+        "id": "task:task_evidence_validation_agent_1",
         "type": "task",
-        "name": "evidence_validation_agent_task",
+        "name": "task_evidence_validation_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:final_compliance_report_agent_task",
+        "id": "task:task_final_compliance_report_agent_1",
         "type": "task",
-        "name": "final_compliance_report_agent_task",
+        "name": "task_final_compliance_report_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:contract_intake_agent_task",
+        "id": "task:task_contract_intake_agent_1",
         "type": "task",
-        "name": "contract_intake_agent_task",
+        "name": "task_contract_intake_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:policy_interpretation_agent_task",
+        "id": "task:task_policy_interpretation_agent_1",
         "type": "task",
-        "name": "policy_interpretation_agent_task",
+        "name": "task_policy_interpretation_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:contract_independent_review_agent_task",
+        "id": "task:task_contract_independent_review_agent_1",
         "type": "task",
-        "name": "contract_independent_review_agent_task",
+        "name": "task_contract_independent_review_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:risk_ambiguity_agent_task",
+        "id": "task:task_risk_ambiguity_agent_1",
         "type": "task",
-        "name": "risk_ambiguity_agent_task",
+        "name": "task_risk_ambiguity_agent_1",
         "source": "statically_observed"
       }
     ],
     "edges": [
       {
         "source": "agent:clause_extraction_agent",
-        "target": "task:clause_extraction_agent_task",
+        "target": "task:task_clause_extraction_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -2091,7 +2203,7 @@
       },
       {
         "source": "agent:clause_mapping_agent",
-        "target": "task:clause_mapping_agent_task",
+        "target": "task:task_clause_mapping_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -2100,7 +2212,7 @@
       },
       {
         "source": "agent:cross_clause_consistency_agent",
-        "target": "task:cross_clause_consistency_agent_task",
+        "target": "task:task_cross_clause_consistency_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -2109,7 +2221,7 @@
       },
       {
         "source": "agent:compliance_deviation_agent",
-        "target": "task:compliance_deviation_agent_task",
+        "target": "task:task_compliance_deviation_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -2118,7 +2230,7 @@
       },
       {
         "source": "agent:evidence_validation_agent",
-        "target": "task:evidence_validation_agent_task",
+        "target": "task:task_evidence_validation_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -2127,7 +2239,7 @@
       },
       {
         "source": "agent:final_compliance_report_agent",
-        "target": "task:final_compliance_report_agent_task",
+        "target": "task:task_final_compliance_report_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -2136,7 +2248,7 @@
       },
       {
         "source": "agent:contract_intake_agent",
-        "target": "task:contract_intake_agent_task",
+        "target": "task:task_contract_intake_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -2145,7 +2257,7 @@
       },
       {
         "source": "agent:policy_interpretation_agent",
-        "target": "task:policy_interpretation_agent_task",
+        "target": "task:task_policy_interpretation_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -2154,7 +2266,7 @@
       },
       {
         "source": "agent:contract_independent_review_agent",
-        "target": "task:contract_independent_review_agent_task",
+        "target": "task:task_contract_independent_review_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -2163,7 +2275,7 @@
       },
       {
         "source": "agent:risk_ambiguity_agent",
-        "target": "task:risk_ambiguity_agent_task",
+        "target": "task:task_risk_ambiguity_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -2172,7 +2284,7 @@
       },
       {
         "source": "workflow:contract_review",
-        "target": "agent:clause_extraction_agent",
+        "target": "agent:cross_clause_consistency_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -2186,21 +2298,7 @@
       },
       {
         "source": "workflow:contract_review",
-        "target": "agent:risk_ambiguity_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:contract_review",
-        "target": "agent:contract_intake_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:contract_review",
-        "target": "agent:policy_interpretation_agent",
+        "target": "agent:clause_extraction_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -2214,7 +2312,14 @@
       },
       {
         "source": "workflow:contract_review",
-        "target": "agent:cross_clause_consistency_agent",
+        "target": "agent:risk_ambiguity_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:contract_review",
+        "target": "agent:evidence_validation_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -2228,6 +2333,13 @@
       },
       {
         "source": "workflow:contract_review",
+        "target": "agent:policy_interpretation_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:contract_review",
         "target": "agent:contract_independent_review_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
@@ -2235,7 +2347,7 @@
       },
       {
         "source": "workflow:contract_review",
-        "target": "agent:evidence_validation_agent",
+        "target": "agent:contract_intake_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"

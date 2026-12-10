@@ -3,9 +3,13 @@ setlocal
 cd /d "%~dp0"
 
 set "PYTHON_CMD=python"
-where py >nul 2>&1
-if %errorlevel%==0 (
-    set "PYTHON_CMD=py -3.12"
+if exist "%~dp0.venv\Scripts\python.exe" (
+    set "PYTHON_CMD=""%~dp0.venv\Scripts\python.exe"""
+) else (
+    where py >nul 2>&1
+    if %errorlevel%==0 (
+        set "PYTHON_CMD=py -3.11"
+    )
 )
 
 echo ============================================================

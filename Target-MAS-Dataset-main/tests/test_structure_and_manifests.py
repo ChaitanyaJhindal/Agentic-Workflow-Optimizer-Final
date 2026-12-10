@@ -24,10 +24,14 @@ EXPECTED_WORKFLOW_AGENT_COUNTS = {
 
 
 def test_total_78_agents_registered():
-    """Verify exactly 78 agents registered across all 10 workflows."""
-    assert len(AGENT_WORKFLOW_MAP) == 78, f"Expected 78 agents, got {len(AGENT_WORKFLOW_MAP)}"
+    """Verify 78 core agents across the 10 workflows plus 7 synthetic benchmark agents (85 unique total)."""
+    core_agents = [aid for aid, w in AGENT_WORKFLOW_MAP.items() if w in EXPECTED_WORKFLOW_AGENT_COUNTS]
+    synth_agents = [aid for aid, w in AGENT_WORKFLOW_MAP.items() if w == "order_fulfillment_synthetic"]
+    assert len(core_agents) == 78, f"Expected 78 core agents, got {len(core_agents)}"
+    assert len(synth_agents) == 7, f"Expected 7 synthetic agents, got {len(synth_agents)}"
+    assert len(AGENT_WORKFLOW_MAP) == 85, f"Expected 85 total agents, got {len(AGENT_WORKFLOW_MAP)}"
     agent_ids = list(AGENT_WORKFLOW_MAP.keys())
-    assert len(set(agent_ids)) == 78, "Agent IDs must all be unique"
+    assert len(set(agent_ids)) == 85, "Agent IDs must all be unique"
 
 
 def test_agent_counts_per_workflow():

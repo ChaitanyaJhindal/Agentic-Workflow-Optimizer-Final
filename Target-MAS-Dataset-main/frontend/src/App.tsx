@@ -6,6 +6,7 @@ import { OfficePage } from './pages/OfficePage';
 import { PerformanceReviewPage } from './pages/PerformanceReviewPage';
 import { QualityLabPage } from './pages/QualityLabPage';
 import { ReportsPage } from './pages/ReportsPage';
+import { EnterprisePage } from './pages/EnterprisePage';
 import { useWorkplaceStore } from './store/workplaceStore';
 
 export const App: React.FC = () => {
@@ -77,6 +78,7 @@ export const App: React.FC = () => {
           {activeTab === 'quality_lab' && <QualityLabPage />}
           {activeTab === 'performance_review' && <PerformanceReviewPage />}
           {activeTab === 'reports' && <ReportsPage />}
+          {activeTab === 'enterprise' && <EnterprisePage />}
         </ErrorBoundary>
       </main>
     </div>

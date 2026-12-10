@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from awo.indexing.budget_packer import minified_json, pack_field_profiles, summarize_value
 from optimization_agent.consolidation.groq_client import GroqConsolidationClient
 
 MIN_SEMANTIC_CONFIDENCE = 0.75
@@ -133,49 +134,69 @@ def analyze_handoff_semantically_with_groq(
     handoff: Dict[str, Any],
     python_mapping: Dict[str, Any],
     profile_map: Dict[str, Dict[str, Any]],
-    groq_client: GroqConsolidationClient,
+    groq_client: Any,
 ) -> Dict[str, Any]:
-    """Build Stage 4 payload, make one Groq call, and validate deterministically."""
+    """Build compact statistical field-profile payload (zero nested raw dumps) and validate cleanly."""
     producer = handoff["producer_agent"]
     consumer = handoff["consumer_agent"]
     p_prof = profile_map.get(producer, {})
     c_prof = profile_map.get(consumer, {})
     pa = handoff.get("payload_analysis") or {}
 
-    payload_snippet: Any = None
-    if isinstance(handoff.get("actual_payload"), dict):
-        payload_snippet = {
-            k: (v[:300] + "..." if isinstance(v, str) and len(v) > 300 else v)
-            for k, v in handoff["actual_payload"].items()
-        }
+    pot_red = list(python_mapping.get("potentially_redundant_fields") or [])
+    dup_fields = list(python_mapping.get("duplicate_fields") or [])
+    unc_fields = list(python_mapping.get("uncertain_fields") or [])
+    suspect_set = list(dict.fromkeys(unc_fields + pot_red + dup_fields))
+
+    # Build statistical field profiles strictly over non-protected / suspect fields (never raw nested dicts)
+    field_samples: Dict[str, List[Any]] = {}
+    actual_p = handoff.get("actual_payload")
+    if isinstance(actual_p, dict):
+        for k, v in actual_p.items():
+            if not suspect_set or k in suspect_set:
+                field_samples.setdefault(str(k), []).append(v)
+    field_profiles = pack_field_profiles(field_samples, field_names=suspect_set or list(field_samples.keys()), max_cell_chars=60)
+
+    protected_fields = sorted(
+        set(python_mapping.get("required_fields") or [])
+        | set(python_mapping.get("used_fields") or [])
+        | set(python_mapping.get("conditional_fields_preserved") or [])
+    )
+    raw_cls = python_mapping.get("field_classifications") or {}
+    compact_cls = {
+        str(fname): {"classification": str(meta.get("classification", "unknown"))}
+        for fname, meta in raw_cls.items()
+        if isinstance(meta, dict)
+    }
 
     request_data = {
         "producer_agent": producer,
-        "producer_role": p_prof.get("role"),
-        "producer_goal": p_prof.get("goal"),
+        "producer_role": summarize_value(p_prof.get("role"), 100),
         "producer_output_schema": handoff.get("producer_declared_outputs", []),
         "consumer_agent": consumer,
-        "consumer_role": c_prof.get("role"),
-        "consumer_goal": c_prof.get("goal"),
+        "consumer_role": summarize_value(c_prof.get("role"), 100),
         "consumer_input_schema": handoff.get("consumer_declared_inputs", []),
-        "consumer_task_and_responsibilities": {
-            "declared_responsibilities": c_prof.get("declared_responsibilities"),
-            "tasks": [t.get("description") for t in (c_prof.get("tasks") or []) if isinstance(t, dict)],
-        },
+        "consumer_responsibilities": summarize_value(c_prof.get("declared_responsibilities"), 220),
+        "consumer_tasks": [
+            summarize_value(t.get("description"), 180)
+            for t in (c_prof.get("tasks") or [])[:3]
+            if isinstance(t, dict)
+        ],
         "original_handoff_fields": handoff.get("transmitted_fields", []),
-        "python_field_classification": python_mapping.get("field_classifications", {}),
-        "execution_evidence_snippet": payload_snippet,
+        "python_field_classification": compact_cls,
         "suspected_redundant_duplicate_or_uncertain_fields": {
-            "potentially_redundant": python_mapping.get("potentially_redundant_fields", []),
-            "duplicate": python_mapping.get("duplicate_fields", []),
-            "uncertain": python_mapping.get("uncertain_fields", []),
-            "repeated_across_handoffs": pa.get("repeated_across_handoffs", []),
+            "potentially_redundant": pot_red,
+            "duplicate": dup_fields,
+            "uncertain": unc_fields,
         },
+        "python_locked_required_fields": protected_fields,
+        "suspect_field_profiles": field_profiles,
+        "repeated_across_handoffs": pa.get("repeated_across_handoffs", []),
     }
 
     user_prompt = (
-        "Analyze the following inter-agent data handoff and return structured JSON.\n"
-        f"{json.dumps(request_data, indent=2)}"
+        "Analyze this inter-agent data handoff using statistical field profiles and return JSON:\n"
+        f"{minified_json(request_data)}"
     )
     raw_resp, err = groq_client.call_json(
         HANDOFF_SEMANTIC_SYSTEM_PROMPT,

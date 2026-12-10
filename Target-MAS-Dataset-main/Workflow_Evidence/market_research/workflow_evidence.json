@@ -3,14 +3,14 @@
     "workflow_id": "market_research",
     "workflow_name": "market_research",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-11-24T19:33:01.204238+00:00",
+    "generated_at": "2026-12-10T12:33:02.416218+00:00",
     "traces_discovered": 30,
     "traces_processed": 30,
     "traces_failed": 0,
     "input_files": {
-      "workflow_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\market_research\\workflow.json",
-      "workflow_context_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\market_research\\workflow_context.json",
-      "traces_directory": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Ingestion_Traces_final\\Ingestion_Traces\\market_research",
+      "workflow_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\market_research\\workflow.json",
+      "workflow_context_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\market_research\\workflow_context.json",
+      "traces_directory": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Ingestion_Traces_final\\Ingestion_Traces\\market_research",
       "trace_files": [
         "live_20261031_184233_trace01.json",
         "live_20261031_184400_trace02.json",
@@ -305,16 +305,16 @@
   },
   "static_implementation_context": {
     "source_files": [
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      ""
+      "comparison_agent.py",
+      "evidence_agent.py",
+      "fact_check_agent.py",
+      "feedback_agent.py",
+      "planning_agent.py",
+      "pricing_agent.py",
+      "product_agent.py",
+      "profile_agent.py",
+      "synthesis_agent.py",
+      "workflow.py"
     ],
     "agents": [
       {
@@ -324,7 +324,7 @@
         "backstory": "You are a Competitive Strategy Director who synthesizes fragmented technical data into clear, actionable side-by-side matrices for executive evaluation.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_7",
             "description": "f'Construct a side-by-side competitor matrix for CloudScale AI, DataPulse Systems, NexusOps Technologies, and Veloce Security across dimensions:\\nFocus, Architecture, Key Strengths, Known Weaknesses, Starting Price, and SLA.\\nCorrelated Evidence: {evid_text}\\nClearly distinguish factual specs from analytical opinions. Include doc_ids.'",
             "expected_output": "Structured competitor comparison matrix with citations.",
             "tools": []
@@ -353,7 +353,7 @@
         "backstory": "You are an Investigative Research Editor who verifies information triangulation, identifies inconsistencies between marketing claims and customer experiences, and ensures source attribution.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_6",
             "description": "f'Cross-examine the evidence collected across all 4 domains:\\nProfiles: {prof_text}\\nProduct: {prod_text}\\nPricing: {price_text}\\nFeedback: {feed_text}\\nIdentify deliberate conflicts (e.g., uptime SLA vs customer reported outages, flat fees vs hidden overages). Flag any unsupported claims and preserve all source doc_ids.'",
             "expected_output": "JSON containing triangulated evidence, verified contradictions, and citation gaps.",
             "tools": []
@@ -382,7 +382,7 @@
         "backstory": "You are a Head of Research Integrity and Fact-Checking. You ensure no unverified assertion, hallucination, or fabricated citation survives into the published report.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_9",
             "description": "f'Perform an audit on this final synthesis report:\\n{synth_text}\\nVerify that key claims reference valid doc_ids (DOC-CS-*, DOC-DP-*, DOC-NO-*, DOC-VS-*). Flag any unsupported statements. Confirm the report is marked as synthetic data.'",
             "expected_output": "Final checked report with fact-check audit summary and verified citations.",
             "tools": []
@@ -411,7 +411,7 @@
         "backstory": "You are a Voice of Customer (VoC) Market Researcher who analyzes verified user testimonials, G2 reviews, and community sentiment to assess customer satisfaction.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_5",
             "description": "f'Analyze customer reviews and reported field experiences:\\n{json.dumps(feedback_docs, indent=2)}\\nSummarize user feedback, reported outages, praise, and usability friction. Separate recorded quotes from subjective conclusions and cite doc_ids.'",
             "expected_output": "JSON customer feedback analysis citing specific review doc_ids.",
             "tools": []
@@ -442,7 +442,7 @@
         "backstory": "You are a Strategic Market Intelligence Lead who designs structured, rigorous competitive research methodologies and investigative plans.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_1",
             "description": "f'Develop a structured research plan for this market inquiry:\\nInquiry: {q_text}\\nIdentify key comparison dimensions (architecture, throughput, pricing, SLA, customer sentiment) for competitors: CloudScale AI, DataPulse Systems, NexusOps Technologies, and Veloce Security.'",
             "expected_output": "JSON containing target_competitors, evaluation_dimensions, and evidence_gathering_plan.",
             "tools": []
@@ -471,7 +471,7 @@
         "backstory": "You are a SaaS Pricing & Licensing Strategist who scrutinizes Master Services Agreements, rate cards, and hidden overage terms to establish true total cost of ownership (TCO).",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_4",
             "description": "f'Extract commercial pricing and licensing from these documents:\\n{json.dumps(pricing_docs, indent=2)}\\nDetail monthly subscription tiers, overage clauses, and contract minimums. Preserve exact currency units and mark unknown values. Cite source doc_ids.'",
             "expected_output": "JSON structured pricing breakdown with doc_id citations.",
             "tools": []
@@ -502,7 +502,7 @@
         "backstory": "You are a Principal Solutions Architect who dissects technical whitepapers, feature sheets, and system SLAs to understand real engineering capabilities.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_3",
             "description": "f'Analyze technical capabilities from these source documents:\\n{json.dumps(product_docs, indent=2)}\\nExtract features, latency/throughput metrics, SDKs, and architectural limitations for each competitor. Cite specific source doc_ids for each claim.'",
             "expected_output": "JSON structured product capabilities by competitor with doc_id citations.",
             "tools": []
@@ -533,7 +533,7 @@
         "backstory": "You are a Venture Capital Intelligence Analyst who creates crisp corporate dossiers, strictly referencing primary corporate source documents.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_2",
             "description": "f'Using this corporate profiles dataset:\\n{json.dumps(profiles_data, indent=2)}\\nExtract headquarters, founding year, headcount, funding, and positioning for each competitor. Cite all source document IDs (e.g., DOC-CS-01, DOC-DP-01).'",
             "expected_output": "JSON structured competitor profiles with cited doc_ids.",
             "tools": []
@@ -564,7 +564,7 @@
         "backstory": "You are a Senior Industry Analyst known for writing concise, incisive market research reports that deliver executive-level clarity backed by empirical data.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_8",
             "description": "f'Author an executive competitive research report synthesized from:\\nComparison Matrix: {comp_text}\\nEvidence & Contradictions: {evid_text}\\nStructure into: Executive Summary, Competitive Landscape, Strategic Trade-Offs, and Key Recommendations. Avoid repetitive prose.'",
             "expected_output": "Incisive executive research narrative with integrated source citations.",
             "tools": []
@@ -587,7 +587,98 @@
         ]
       }
     ],
-    "invocation_relationships": [],
+    "invocation_relationships": [
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:planning_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:profile_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:product_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:pricing_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:feedback_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:evidence_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:comparison_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:synthesis_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:fact_check_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      }
+    ],
     "data_handoffs": [],
     "conditional_branches": [],
     "tools_and_helpers": {
@@ -2264,57 +2355,57 @@
         "source": "multi_source"
       },
       {
-        "id": "task:comparison_agent_task",
+        "id": "task:task_7",
         "type": "task",
-        "name": "comparison_agent_task",
+        "name": "task_7",
         "source": "statically_observed"
       },
       {
-        "id": "task:evidence_agent_task",
+        "id": "task:task_6",
         "type": "task",
-        "name": "evidence_agent_task",
+        "name": "task_6",
         "source": "statically_observed"
       },
       {
-        "id": "task:fact_check_agent_task",
+        "id": "task:task_9",
         "type": "task",
-        "name": "fact_check_agent_task",
+        "name": "task_9",
         "source": "statically_observed"
       },
       {
-        "id": "task:feedback_agent_task",
+        "id": "task:task_5",
         "type": "task",
-        "name": "feedback_agent_task",
+        "name": "task_5",
         "source": "statically_observed"
       },
       {
-        "id": "task:planning_agent_task",
+        "id": "task:task_1",
         "type": "task",
-        "name": "planning_agent_task",
+        "name": "task_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:pricing_agent_task",
+        "id": "task:task_4",
         "type": "task",
-        "name": "pricing_agent_task",
+        "name": "task_4",
         "source": "statically_observed"
       },
       {
-        "id": "task:product_agent_task",
+        "id": "task:task_3",
         "type": "task",
-        "name": "product_agent_task",
+        "name": "task_3",
         "source": "statically_observed"
       },
       {
-        "id": "task:profile_agent_task",
+        "id": "task:task_2",
         "type": "task",
-        "name": "profile_agent_task",
+        "name": "task_2",
         "source": "statically_observed"
       },
       {
-        "id": "task:synthesis_agent_task",
+        "id": "task:task_8",
         "type": "task",
-        "name": "synthesis_agent_task",
+        "name": "task_8",
         "source": "statically_observed"
       },
       {
@@ -2345,7 +2436,7 @@
     "edges": [
       {
         "source": "agent:comparison_agent",
-        "target": "task:comparison_agent_task",
+        "target": "task:task_7",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -2354,7 +2445,7 @@
       },
       {
         "source": "agent:evidence_agent",
-        "target": "task:evidence_agent_task",
+        "target": "task:task_6",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -2363,7 +2454,7 @@
       },
       {
         "source": "agent:fact_check_agent",
-        "target": "task:fact_check_agent_task",
+        "target": "task:task_9",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -2372,7 +2463,7 @@
       },
       {
         "source": "agent:feedback_agent",
-        "target": "task:feedback_agent_task",
+        "target": "task:task_5",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -2381,7 +2472,7 @@
       },
       {
         "source": "agent:planning_agent",
-        "target": "task:planning_agent_task",
+        "target": "task:task_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -2390,7 +2481,7 @@
       },
       {
         "source": "agent:pricing_agent",
-        "target": "task:pricing_agent_task",
+        "target": "task:task_4",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -2399,7 +2490,7 @@
       },
       {
         "source": "agent:product_agent",
-        "target": "task:product_agent_task",
+        "target": "task:task_3",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -2408,7 +2499,7 @@
       },
       {
         "source": "agent:profile_agent",
-        "target": "task:profile_agent_task",
+        "target": "task:task_2",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -2417,7 +2508,7 @@
       },
       {
         "source": "agent:synthesis_agent",
-        "target": "task:synthesis_agent_task",
+        "target": "task:task_8",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -2462,7 +2553,14 @@
       },
       {
         "source": "workflow:market_research",
-        "target": "agent:comparison_agent",
+        "target": "agent:product_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:market_research",
+        "target": "agent:evidence_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -2476,28 +2574,7 @@
       },
       {
         "source": "workflow:market_research",
-        "target": "agent:profile_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:market_research",
         "target": "agent:synthesis_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:market_research",
-        "target": "agent:product_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:market_research",
-        "target": "agent:planning_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -2518,7 +2595,21 @@
       },
       {
         "source": "workflow:market_research",
-        "target": "agent:evidence_agent",
+        "target": "agent:profile_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:market_research",
+        "target": "agent:planning_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:market_research",
+        "target": "agent:comparison_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -2844,7 +2935,7 @@
     ],
     "model_reconciliation": {
       "declared_model": "openai/gpt-oss-120b",
-      "statically_extracted_model": "comparison_agent",
+      "statically_extracted_model": "product_agent",
       "runtime_observed_model": "openai/gpt-oss-120b",
       "status": "matching",
       "notes": "Declared model 'openai/gpt-oss-120b' matches runtime enforced model 'openai/gpt-oss-120b'."

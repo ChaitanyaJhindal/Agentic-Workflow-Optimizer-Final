@@ -70,13 +70,19 @@ class TradeoffEvaluator:
                 or (isinstance(supp_ev, dict) and supp_ev.get("evidence_status") == "insufficient_evidence")
                 or (isinstance(supp_ev, str) and "insufficient" in supp_ev.lower())
             )
+            is_low_risk_parallel = (
+                dim == "workflow_parallelization"
+                and not req_val
+                and ("low" in risk_level.lower() or "none" in risk_level.lower())
+                and "high" not in complexity.lower()
+            )
             if is_insufficient:
                 tier = TIER_4_LABEL
                 tier_key = "tier_4"
             elif "high" in risk_level.lower():
                 tier = TIER_3_LABEL
                 tier_key = "tier_3"
-            elif req_val or "moderate" in risk_level.lower() or complexity in ["Medium", "High"]:
+            elif req_val or "moderate" in risk_level.lower() or (complexity in ["Medium", "High"] and not is_low_risk_parallel):
                 tier = TIER_2_LABEL
                 tier_key = "tier_2"
             else:

@@ -505,6 +505,7 @@ def test_04_real_recruitment_screening_historical_traces_match_dataset_and_langg
         {
             "workflow_id": "recruitment_screening",
             "evidence_dir": None,
+            "reports_dir": str(tmp_path / "reports"),
             "target_model": "openai/gpt-oss-120b",
             "stage_status": {},
             "retrieval_errors": [],

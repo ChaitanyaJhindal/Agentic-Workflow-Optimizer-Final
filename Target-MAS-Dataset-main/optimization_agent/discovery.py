@@ -22,18 +22,48 @@ from optimization_agent.state import OptimizationAgentState
 logger = logging.getLogger("optimization_agent.discovery")
 
 
+_NON_DEPENDENCY_RELS = frozenset({
+    "observed_execution_order",
+    "agent_task_assignment",
+    "function_call",
+    "agent_invocation",
+})
+_HIGH_STAKES_TERMS = (
+    "final_review", "fact_check", "approval", "compliance", "audit",
+    "deviation", "legal", "risk", "decision", "judge", "synthesis", "strateg",
+)
+_ROUTINE_TERMS = (
+    "intake", "extract", "receipt", "normaliz", "format", "classif",
+    "tag", "parse", "triage", "filter", "summariz", "profile", "route",
+)
+
+
+def _norm_agent_id(node_id: Any) -> str:
+    s = str(node_id or "")
+    return s.split("agent:", 1)[1] if s.startswith("agent:") else s
+
+
 def _build_graph_reachability(graph_data: Dict[str, Any]) -> Dict[str, Set[str]]:
     """
-    Build transitive closure of reachability for workflow graph.
-    Returns mapping: agent_id -> set of agent_ids that depend on it (downstream reachable).
+    Build transitive closure of reachability for workflow dependency edges only
+    (excluding runtime ordering and structural metadata edges) with normalized IDs.
     """
-    edges = graph_data.get("edges", [])
+    edges = graph_data.get("edges", []) or []
     adj: Dict[str, Set[str]] = {}
+    all_nodes: Set[str] = set()
+    for node in graph_data.get("nodes", []) or []:
+        nid = node.get("id") or node.get("agent_id")
+        if nid:
+            all_nodes.add(_norm_agent_id(nid))
     for edge in edges:
-        src = edge.get("source")
-        tgt = edge.get("target")
+        if edge.get("relationship", "") in _NON_DEPENDENCY_RELS:
+            continue
+        src = _norm_agent_id(edge.get("source"))
+        tgt = _norm_agent_id(edge.get("target"))
         if src and tgt:
             adj.setdefault(src, set()).add(tgt)
+            all_nodes.add(src)
+            all_nodes.add(tgt)
 
     def get_all_reachable(start_node: str) -> Set[str]:
         visited: Set[str] = set()
@@ -46,12 +76,7 @@ def _build_graph_reachability(graph_data: Dict[str, Any]) -> Dict[str, Set[str]]
                     queue.append(neighbor)
         return visited
 
-    reachability: Dict[str, Set[str]] = {}
-    for node in graph_data.get("nodes", []):
-        nid = node.get("id") or node.get("agent_id")
-        if nid:
-            reachability[nid] = get_all_reachable(nid)
-    return reachability
+    return {nid: get_all_reachable(nid) for nid in all_nodes}
 
 
 def verify_dependency_independence(
@@ -64,19 +89,24 @@ def verify_dependency_independence(
     Verify whether agent_a and agent_b are mutually independent.
     Returns (is_independent, justification).
     """
-    # 1. Graph topological reachability check
-    a_reaches_b = agent_b in reachability.get(agent_a, set())
-    b_reaches_a = agent_a in reachability.get(agent_b, set())
+    na, nb = _norm_agent_id(agent_a), _norm_agent_id(agent_b)
+    # 1. Graph topological reachability check (normalized + raw key compatibility)
+    a_reaches_b = nb in reachability.get(na, set()) or agent_b in reachability.get(agent_a, set())
+    b_reaches_a = na in reachability.get(nb, set()) or agent_a in reachability.get(agent_b, set())
 
     if a_reaches_b:
-        return False, f"Direct or transitive graph dependency detected: {agent_a} -> ... -> {agent_b}"
+        return False, f"Direct or transitive graph dependency detected: {na} -> ... -> {nb}"
     if b_reaches_a:
-        return False, f"Direct or transitive graph dependency detected: {agent_b} -> ... -> {agent_a}"
+        return False, f"Direct or transitive graph dependency detected: {nb} -> ... -> {na}"
 
     # 2. Input/output overlap check
-    p_map = {p["agent_id"]: p for p in profiles.get("profiles", []) if isinstance(p, dict) and p.get("agent_id")}
-    p_a = p_map.get(agent_a, {})
-    p_b = p_map.get(agent_b, {})
+    p_map = {
+        _norm_agent_id(p["agent_id"]): p
+        for p in profiles.get("profiles", [])
+        if isinstance(p, dict) and p.get("agent_id")
+    }
+    p_a = p_map.get(na, {})
+    p_b = p_map.get(nb, {})
 
     a_outs = set(p_a.get("declared_outputs", []))
     b_ins = set(p_b.get("declared_inputs", []))
@@ -84,11 +114,11 @@ def verify_dependency_independence(
     a_ins = set(p_a.get("declared_inputs", []))
 
     if a_outs.intersection(b_ins):
-        return False, f"Data dependency: {agent_b} inputs intersect with {agent_a} outputs."
+        return False, f"Data dependency: {nb} inputs intersect with {na} outputs."
     if b_outs.intersection(a_ins):
-        return False, f"Data dependency: {agent_a} inputs intersect with {agent_b} outputs."
+        return False, f"Data dependency: {na} inputs intersect with {nb} outputs."
 
-    return True, f"Verified independent: No direct/transitive edge between {agent_a} and {agent_b}, and no shared I/O coupling."
+    return True, f"Verified independent: No direct/transitive edge between {na} and {nb}, and no shared I/O coupling."
 
 
 class OptimizationDiscoveryEngine:
@@ -178,74 +208,95 @@ class OptimizationDiscoveryEngine:
         reachability: Dict[str, Set[str]],
     ) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
         raw_key, env_var, masked = self.key_mgr.get_key_for_task("workflow_parallelization")
-        agents = state.get("discovered_agents", [])
+        agents = list(state.get("discovered_agents", []) or [])
         latency_map = state.get("latency_metrics", {}).get("agent_latency_metrics", {})
         profiles = state.get("agent_profiles", {})
 
+        obs_next: Dict[str, str] = {}
+        for edge in (state.get("workflow_graph") or {}).get("edges", []) or []:
+            if edge.get("relationship") == "observed_execution_order":
+                s_n = _norm_agent_id(edge.get("source"))
+                t_n = _norm_agent_id(edge.get("target"))
+                if s_n and t_n:
+                    obs_next[s_n] = t_n
+        starts = [a for a in agents if a not in set(obs_next.values())]
+        rank: Dict[str, int] = {}
+        pos_idx = 0
+        for st_a in starts:
+            cur: Optional[str] = st_a
+            while cur and cur not in rank:
+                rank[cur] = pos_idx
+                pos_idx += 1
+                cur = obs_next.get(cur)
+        ordered_agents = sorted(agents, key=lambda a: (rank.get(a, 10**6), a))
+
         candidates: List[Dict[str, Any]] = []
 
-        # Test candidate pairs for parallelization
-        potential_parallel_pairs = [
-            ("compliance_deviation_agent", "risk_ambiguity_agent"),
-            ("policy_interpretation_agent", "clause_mapping_agent"),
-            ("supplier_profile_agent", "delivery_analysis_agent"),
-            ("lead_fit_agent", "intent_analysis_agent"),
-            ("qualification_agent", "job_criteria_agent"),
-            ("stock_policy_agent", "demand_forecast_agent"),
-            ("inventory_check_agent", "fraud_screen_agent"),
-        ]
-
-        for a1, a2 in potential_parallel_pairs:
-            if a1 in agents and a2 in agents:
+        # Dynamically discover mutually independent pairs preserving runtime execution order
+        pairs_scored: List[Tuple[float, str, str, float, float, str]] = []
+        for i in range(len(ordered_agents)):
+            for j in range(i + 1, len(ordered_agents)):
+                a1, a2 = ordered_agents[i], ordered_agents[j]
                 is_indep, justification = verify_dependency_independence(a1, a2, reachability, profiles)
-                lat1 = latency_map.get(a1, {}).get("mean_seconds", 0.0)
-                lat2 = latency_map.get(a2, {}).get("mean_seconds", 0.0)
-                sequential_lat = lat1 + lat2
-                parallel_lat = max(lat1, lat2)
-                savings_sec = sequential_lat - parallel_lat
+                if not is_indep:
+                    continue
+                lat1 = float(latency_map.get(a1, {}).get("mean_seconds", 0.0) or 0.0)
+                lat2 = float(latency_map.get(a2, {}).get("mean_seconds", 0.0) or 0.0)
+                seq_lat = lat1 + lat2
+                par_lat = max(lat1, lat2)
+                sav_sec = seq_lat - par_lat
+                pairs_scored.append((sav_sec, a1, a2, lat1, lat2, justification))
 
-                if is_indep:
-                    candidates.append({
-                        "candidate_id": f"PARALLEL-{a1.upper()}-{a2.upper()}",
-                        "dimension": "workflow_parallelization",
-                        "title": f"Parallel Execution of {a1} and {a2}",
-                        "target_agents": [a1, a2],
-                        "observed_problem": (
-                            f"Agents '{a1}' ({lat1:.2f}s) and '{a2}' ({lat2:.2f}s) are currently executed sequentially "
-                            f"(total: {sequential_lat:.2f}s), despite having completely independent processing scopes and no "
-                            f"mutual data dependencies."
-                        ),
-                        "supporting_evidence": {
-                            "mcp_stage_source": ["stage_3_graph", "stage_6_latency", "stage_10_evidence"],
-                            "dependency_verification": justification,
-                            "is_dependency_independent": True,
-                            "current_sequential_latency_seconds": round(sequential_lat, 2),
-                            "projected_parallel_latency_seconds": round(parallel_lat, 2),
-                            "critical_path_latency_reduction_seconds": round(savings_sec, 2),
-                        },
-                        "proposed_solution": (
-                            f"Execute '{a1}' and '{a2}' concurrently using an asynchronous scatter-gather branch. "
-                            f"Join their outputs prior to downstream synthesis."
-                        ),
-                        "expected_benefit": {
-                            "latency_savings_pct": round((savings_sec / max(sequential_lat, 0.01)) * 100, 1),
-                            "latency_savings_seconds": round(savings_sec, 2),
-                            "critical_path_impact": f"Cuts {savings_sec:.2f}s directly from sequential critical path.",
-                            "quality_impact": "Zero impact on output quality since dependencies are strictly verified.",
-                        },
-                        "tradeoffs_and_risks": {
-                            "latency_tradeoff": "Immediate latency win with concurrency.",
-                            "token_cost_tradeoff": "No additional token cost (concurrent execution uses separate Groq keys).",
-                            "output_quality_risk": "None (data dependencies rigorously verified).",
-                            "implementation_complexity": "Medium (requires async orchestrator branch).",
-                        },
-                        "tier": "Tier 1",
-                        "requires_validation": False,
-                        "dependency_verified": True,
-                        "allocated_key": masked,
-                    })
-                else:
-                    logger.info(f"Skipping parallelization for {a1} and {a2}: {justification}")
+        pairs_scored.sort(key=lambda t: (-t[0], t[1], t[2]))
+        paired_agents: Set[str] = set()
+        for sav_sec, a1, a2, lat1, lat2, justification in pairs_scored:
+            if a1 in paired_agents or a2 in paired_agents:
+                continue
+            paired_agents.add(a1)
+            paired_agents.add(a2)
+            sequential_lat = lat1 + lat2
+            parallel_lat = max(lat1, lat2)
+            candidates.append({
+                "candidate_id": f"PARALLEL-{a1.upper()}-{a2.upper()}",
+                "dimension": "workflow_parallelization",
+                "title": f"Parallel Execution of {a1} and {a2}",
+                "target_agents": [a1, a2],
+                "observed_problem": (
+                    f"Agents '{a1}' ({lat1:.2f}s) and '{a2}' ({lat2:.2f}s) are currently executed sequentially "
+                    f"(total: {sequential_lat:.2f}s), despite having completely independent processing scopes and no "
+                    f"mutual data dependencies."
+                ),
+                "supporting_evidence": {
+                    "mcp_stage_source": ["stage_3_graph", "stage_6_latency", "stage_10_evidence"],
+                    "dependency_verification": justification,
+                    "is_dependency_independent": True,
+                    "current_sequential_latency_seconds": round(sequential_lat, 2),
+                    "projected_parallel_latency_seconds": round(parallel_lat, 2),
+                    "critical_path_latency_reduction_seconds": round(sav_sec, 2),
+                },
+                "proposed_solution": (
+                    f"Execute '{a1}' and '{a2}' concurrently using an asynchronous scatter-gather branch. "
+                    f"Join their outputs prior to downstream synthesis."
+                ),
+                "expected_benefit": {
+                    "latency_savings_pct": round((sav_sec / max(sequential_lat, 0.01)) * 100, 1),
+                    "latency_savings_seconds": round(sav_sec, 2),
+                    "critical_path_impact": f"Cuts {sav_sec:.2f}s directly from sequential critical path.",
+                    "quality_impact": "Zero impact on output quality since dependencies are strictly verified.",
+                },
+                "tradeoffs_and_risks": {
+                    "latency_tradeoff": "Immediate latency win with concurrency.",
+                    "token_cost_tradeoff": "No additional token cost (parallel async execution).",
+                    "output_quality_risk": "None (data dependencies rigorously verified).",
+                    "implementation_complexity": "Medium (requires async orchestrator branch).",
+                },
+                "tier": "Tier 1",
+                "requires_validation": False,
+                "dependency_verified": True,
+                "allocated_key": masked,
+            })
+            if len(candidates) >= 5:
+                break
 
         return candidates, {
             "dimension": "workflow_parallelization",
@@ -284,12 +335,31 @@ class OptimizationDiscoveryEngine:
         agent_errors: Dict[str, str] = {}
         evaluated_count = 0
 
-        for agent_id in agents:
-            is_extraction_or_intake = any(
-                term in agent_id for term in ["intake", "extraction", "receipt", "normalize", "format"]
-            )
-            if not is_extraction_or_intake:
+        prof_map = {
+            p["agent_id"]: p
+            for p in ((state.get("agent_profiles") or {}).get("profiles") or [])
+            if isinstance(p, dict) and p.get("agent_id")
+        }
+        # Exclude high-stakes validation/compliance/synthesis agents; prefer routine agents cleanly
+        def _model_eval_priority(aid: str) -> float:
+            tok_entry = token_map.get(aid, {}) if isinstance(token_map, dict) else {}
+            return float(tok_entry.get("mean_tokens", 0.0) or 0.0)
+
+        non_high_stakes: List[str] = []
+        routine_agents: List[str] = []
+        for agent_id in sorted(agents, key=_model_eval_priority):
+            prof = prof_map.get(agent_id, {})
+            meta_txt = f"{agent_id} {prof.get('role', '')} {prof.get('declared_responsibilities', '')}".lower()
+            if any(term in meta_txt for term in _HIGH_STAKES_TERMS):
                 continue
+            non_high_stakes.append(agent_id)
+            if any(term in meta_txt for term in _ROUTINE_TERMS):
+                routine_agents.append(agent_id)
+
+        eval_queue = routine_agents if routine_agents else [
+            aid for aid in non_high_stakes if 0 < _model_eval_priority(aid) <= 1500
+        ]
+        for agent_id in eval_queue[:5]:
 
             try:
                 jev_res = resolve_jev_agent2_recommendation(

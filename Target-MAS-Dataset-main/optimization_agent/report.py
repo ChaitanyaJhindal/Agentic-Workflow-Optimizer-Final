@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime
 import json
 import logging
+import math
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -35,6 +36,102 @@ def _resolve_reports_dir() -> Path:
     p = Path.cwd() / "reports"
     p.mkdir(parents=True, exist_ok=True)
     return p.resolve()
+
+
+def _clamp_pct(val: float) -> float:
+    return round(min(95.0, max(0.0, float(val))), 1)
+
+
+def _compute_projected_cumulative_impact(
+    candidates: List[Dict[str, Any]],
+    by_dim: Dict[str, List[Dict[str, Any]]],
+    dimension_analyses: Dict[str, Any],
+    latency_info: Dict[str, Any],
+    token_info: Dict[str, Any],
+    cost_info: Dict[str, Any],
+    tier_3_cnt: int,
+) -> Dict[str, Any]:
+    """Compute empirical cumulative latency/token/cost impact from actual candidates and baseline metrics."""
+    prompt_summary = (dimension_analyses.get("prompt_optimization") or {}).get("summary") or {}
+    if not candidates and not float(prompt_summary.get("additional_token_savings_percentage") or 0.0):
+        return {
+            "estimated_critical_path_latency_reduction_pct": 0.0,
+            "estimated_total_token_reduction_pct": 0.0,
+            "estimated_operational_cost_reduction_pct": 0.0,
+            "functional_correctness_risk": "None (no optimization candidates proposed)",
+        }
+
+    base_lat = float(latency_info.get("mean_seconds") or 0.0)
+    base_tok = float(token_info.get("mean_tokens") or 0.0)
+    base_cost = float(cost_info.get("mean_cost_usd") or 0.0)
+
+    dim_lat: Dict[str, List[float]] = {}
+    dim_tok: Dict[str, List[float]] = {}
+    dim_cost: Dict[str, List[float]] = {}
+
+    for c in candidates:
+        dim = str(c.get("dimension") or "other")
+        exp = c.get("expected_benefit") or {}
+        if not isinstance(exp, dict):
+            continue
+
+        lat_p = exp.get("latency_savings_pct") or exp.get("latency_reduction_pct") or exp.get("estimated_latency_reduction_pct")
+        if lat_p is None and base_lat > 0 and exp.get("latency_savings_seconds") is not None:
+            lat_p = (float(exp["latency_savings_seconds"]) / base_lat) * 100.0
+        if lat_p is not None and float(lat_p) > 0:
+            dim_lat.setdefault(dim, []).append(min(95.0, float(lat_p)))
+
+        tok_p = exp.get("token_savings_pct") or exp.get("token_reduction_pct") or exp.get("estimated_token_reduction_pct")
+        saved_tok = exp.get("tokens_saved_per_handoff") or exp.get("estimated_tokens_saved") or exp.get("tokens_saved")
+        if saved_tok is not None and base_tok > 0 and (tok_p is None or dim == "communication_data_handoff"):
+            tok_p = (float(saved_tok) / base_tok) * 100.0
+        if tok_p is not None and float(tok_p) > 0:
+            dim_tok.setdefault(dim, []).append(min(95.0, float(tok_p)))
+
+        cost_p = exp.get("cost_savings_pct") or exp.get("cost_reduction_pct") or exp.get("estimated_cost_reduction_pct")
+        if cost_p is None and base_cost > 0 and exp.get("estimated_cost_saved_usd") is not None:
+            cost_p = (float(exp["estimated_cost_saved_usd"]) / base_cost) * 100.0
+        if cost_p is not None and float(cost_p) > 0:
+            dim_cost.setdefault(dim, []).append(min(95.0, float(cost_p)))
+
+    prompt_pct = float(prompt_summary.get("additional_token_savings_percentage") or 0.0)
+    if prompt_pct > 0 and "prompt_optimization" not in dim_tok:
+        dim_tok["prompt_optimization"] = [min(95.0, prompt_pct)]
+
+    def _combine(dim_buckets: Dict[str, List[float]], sum_dims: tuple = ("communication_data_handoff",)) -> float:
+        survival = 1.0
+        for dim, vals in dim_buckets.items():
+            if dim in sum_dims:
+                dim_eff = min(85.0, sum(vals))
+            else:
+                dim_eff = max(vals)
+            survival *= (1.0 - min(0.95, max(0.0, dim_eff / 100.0)))
+        return _clamp_pct((1.0 - survival) * 100.0)
+
+    est_lat = _combine(dim_lat)
+    est_tok = _combine(dim_tok)
+    if est_tok > 0 and "model_selection" in dim_cost:
+        # Combine token savings and model pricing savings cleanly via multiplicative survival
+        comb_cost = dict(dim_cost)
+        for d, v in dim_tok.items():
+            comb_cost.setdefault(d, v)
+        est_cost = _combine(comb_cost)
+    elif dim_cost:
+        est_cost = _combine(dim_cost)
+    else:
+        est_cost = est_tok
+
+    risk_msg = (
+        f"Moderate ({tier_3_cnt} Tier 3 caution candidate(s) require strict validation before rollout)"
+        if tier_3_cnt > 0
+        else "Low (preserved via strict dependency verification and conditional fallbacks)"
+    )
+    return {
+        "estimated_critical_path_latency_reduction_pct": est_lat,
+        "estimated_total_token_reduction_pct": est_tok,
+        "estimated_operational_cost_reduction_pct": est_cost,
+        "functional_correctness_risk": risk_msg,
+    }
 
 
 def generate_json_report(state: OptimizationAgentState, masked_key: str) -> Dict[str, Any]:
@@ -91,12 +188,15 @@ def generate_json_report(state: OptimizationAgentState, masked_key: str) -> Dict
             f"Syntactic extraction agents are prime candidates for high-speed, cost-effective model tiering (marked for validation).",
             f"Intermediate agent serialization can be streamlined via typed delta handoffs, cutting global state overhead.",
         ],
-        "projected_cumulative_impact": {
-            "estimated_critical_path_latency_reduction_pct": 35.0,
-            "estimated_total_token_reduction_pct": 28.0,
-            "estimated_operational_cost_reduction_pct": 32.0,
-            "functional_correctness_risk": "Low (preserved via strict dependency verification and conditional fallbacks)",
-        },
+        "projected_cumulative_impact": _compute_projected_cumulative_impact(
+            candidates=candidates,
+            by_dim=by_dim,
+            dimension_analyses=state.get("dimension_analyses", {}),
+            latency_info=latency_info,
+            token_info=token_info,
+            cost_info=cost_info,
+            tier_3_cnt=tier_3_cnt,
+        ),
     }
 
     # 3. workflow_baseline
@@ -576,8 +676,10 @@ def generate_report(state: OptimizationAgentState) -> Dict[str, Any]:
         report_json = generate_json_report(state, masked)
         markdown_report = generate_markdown_report(report_json)
 
-        # Write reports to reports/ directory
-        reports_dir = _resolve_reports_dir()
+        # Write reports to configured or default reports/ directory
+        reports_dir_override = state.get("reports_dir")
+        reports_dir = Path(reports_dir_override) if reports_dir_override else _resolve_reports_dir()
+        reports_dir.mkdir(parents=True, exist_ok=True)
         wf_id = state.get("workflow_id", "workflow")
 
         json_path = reports_dir / f"{wf_id}_optimization_report.json"

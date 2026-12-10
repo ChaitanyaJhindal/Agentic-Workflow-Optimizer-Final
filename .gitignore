@@ -71,3 +71,7 @@ tmp/
 temp/
 scratch/
 *.zip
+
+# AWO Enterprise runtime & frontend build artifacts
+.awo_data/
+Target-MAS-Dataset-main/frontend/dist/

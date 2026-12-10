@@ -3,14 +3,14 @@
     "workflow_id": "expense_reimbursement",
     "workflow_name": "expense_reimbursement",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-11-24T19:33:01.074329+00:00",
+    "generated_at": "2026-12-10T12:33:02.366159+00:00",
     "traces_discovered": 30,
     "traces_processed": 30,
     "traces_failed": 0,
     "input_files": {
-      "workflow_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\expense_reimbursement\\workflow.json",
-      "workflow_context_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\expense_reimbursement\\workflow_context.json",
-      "traces_directory": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Ingestion_Traces_final\\Ingestion_Traces\\expense_reimbursement",
+      "workflow_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\expense_reimbursement\\workflow.json",
+      "workflow_context_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\expense_reimbursement\\workflow_context.json",
+      "traces_directory": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Ingestion_Traces_final\\Ingestion_Traces\\expense_reimbursement",
       "trace_files": [
         "live_20261031_181836_trace01.json",
         "live_20261031_181904_trace02.json",
@@ -287,15 +287,15 @@
   },
   "static_implementation_context": {
     "source_files": [
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      ""
+      "amount_agent.py",
+      "category_agent.py",
+      "duplicate_agent.py",
+      "exception_agent.py",
+      "normalize_agent.py",
+      "policy_agent.py",
+      "receipt_agent.py",
+      "review_agent.py",
+      "workflow.py"
     ],
     "agents": [
       {
@@ -305,13 +305,13 @@
         "backstory": "You are a Forensic Financial Auditor who checks numerical calculations to the exact cent, ensuring books reconcile with mathematical precision.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_4",
             "description": "f'Deterministic Arithmetic Verification:\\n{json.dumps(arithmetic_check, indent=2)}\\nVerify if subtotal (${sub:.2f}) + tax (${tx:.2f}) equals total (${tot:.2f}). Confirm whether any negative amounts or rounding anomalies exist.'",
             "expected_output": "JSON with is_arithmetic_valid, discrepancy_usd, and verification_notes.",
             "tools": []
           },
           {
-            "task_name": null,
+            "task_name": "task_8",
             "description": "f'Synthesize all preceding 7 stages into a final reimbursement decision:\\n1. Receipt: {receipt_text}\\n2. Normalization: {normalize_text}\\n3. Category: {category_text}\\n4. Amount: {amount_text}\\n5. Policy: {policy_text}\\n6. Duplicate: {duplicate_text}\\n7. Exceptions: {exception_text}\\nOutput final decision: ELIGIBLE, INELIGIBLE, or NEEDS_REVIEW. Include clear rationale.'",
             "expected_output": "Final Expense Adjudication JSON report.",
             "tools": []
@@ -343,7 +343,7 @@
         "backstory": "You are a Corporate Controller who maps receipts to General Ledger accounting categories based on merchant type, business purpose, and line item context.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_3",
             "description": "f'Classify this expense into an official category:\\nAllowed: Travel, Meals & Entertainment, Accommodation, Transport, Office Supplies, Software & Cloud.\\nNormalized Context: {normalize_text}\\nState the assigned category and provide evidence for this classification.'",
             "expected_output": "JSON containing category, classification_confidence, and reasoning.",
             "tools": []
@@ -372,7 +372,7 @@
         "backstory": "You are a Fraud Prevention Analyst who scans transaction histories to prevent double-reimbursements and duplicate receipt submissions across accounting periods.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_6",
             "description": "f\"Check for duplicate submissions against historical database:\\nCandidate Submissions:\\n{json.dumps(duplicate_candidates, indent=2)}\\nCurrent Claim: Employee={emp_id}, Merchant={merchant_name}, Total=${tot:.2f}, Date={claim_input.get('submission_date')}\\nDetermine if this is a Confirmed Duplicate, Possible Coincidence, or No Duplicate Found.\"",
             "expected_output": "JSON with duplicate_status, matching_claim_ids, and duplicate_risk_score.",
             "tools": []
@@ -403,7 +403,7 @@
         "backstory": "You are an Internal Affairs Financial Auditor. You operate with healthy skepticism, spotting irregular spending patterns, missing documentation, and policy circumvention.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_7",
             "description": "f'Conduct an independent exception audit across all findings:\\nReceipt Info: {receipt_text}\\nArithmetic: {amount_text}\\nPolicy Check: {policy_text}\\nDuplicate Check: {duplicate_text}\\nIdentify all anomalies, unitemized receipts, policy breaches, or red flags.'",
             "expected_output": "JSON with list of exceptions_found, severity_levels, and audit_warnings.",
             "tools": []
@@ -432,7 +432,7 @@
         "backstory": "You are a Financial Data Integrity Engineer who ensures all accounting records conform to strict ISO standards, uniform data schemas, and validated identifiers.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_2",
             "description": "f'Standardize and validate fields between claim and receipt:\\nClaim Payload: {json.dumps(claim_input, indent=2)}\\nReceipt Output: {receipt_text}\\nFormat dates to YYYY-MM-DD, currency to ISO code (e.g., USD), and numeric amounts to 2 decimals.'",
             "expected_output": "JSON containing normalized employee_id, merchant, date, currency, subtotal, tax, and total.",
             "tools": []
@@ -461,7 +461,7 @@
         "backstory": "You are a Corporate Compliance Officer with encyclopedic knowledge of company travel and expense policies, spending limits, and audit standards.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_5",
             "description": "f'Evaluate this claim against corporate policy limits:\\nApplicable Policies:\\n{json.dumps(policies, indent=2)}\\nClaim Details: Total=${tot:.2f}, Category={assigned_category}, HasReceipt={bool(raw_receipt)}\\nReturn which policy IDs apply, whether any limit is breached, and compliance status.'",
             "expected_output": "JSON with policy_compliance_status, cited_policy_ids, and violation_reasons.",
             "tools": []
@@ -492,7 +492,7 @@
         "backstory": "You are a Forensic Accounts Payable Auditor specializing in reading receipt structures, itemized charges, and payment metadata accurately without guessing.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_1",
             "description": "f\"Read and parse this synthetic receipt text:\\n{(raw_receipt if raw_receipt else '[NO RECEIPT TEXT PROVIDED IN CLAIM]')}\\nExtract merchant, transaction_date, currency, subtotal, tax, total, and line items. Explicitly note if receipt is missing or illegible.\"",
             "expected_output": "JSON containing extracted merchant, date, currency, subtotal, tax, total, and line items.",
             "tools": []
@@ -536,9 +536,96 @@
         ]
       }
     ],
-    "invocation_relationships": [],
+    "invocation_relationships": [
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:receipt_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:normalize_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:category_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:amount_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:policy_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:duplicate_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:exception_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:expense_review_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      }
+    ],
     "data_handoffs": [],
-    "conditional_branches": [],
+    "conditional_branches": [
+      {
+        "condition": "cat.lower() in category_text.lower()",
+        "start_line": 116,
+        "end_line": 118
+      }
+    ],
     "tools_and_helpers": {
       "registered_tools": [],
       "explicit_code_invocations": [],
@@ -1445,45 +1532,51 @@
         "source": "multi_source"
       },
       {
-        "id": "task:amount_agent_task",
+        "id": "task:task_4",
         "type": "task",
-        "name": "amount_agent_task",
+        "name": "task_4",
         "source": "statically_observed"
       },
       {
-        "id": "task:category_agent_task",
+        "id": "task:task_8",
         "type": "task",
-        "name": "category_agent_task",
+        "name": "task_8",
         "source": "statically_observed"
       },
       {
-        "id": "task:duplicate_agent_task",
+        "id": "task:task_3",
         "type": "task",
-        "name": "duplicate_agent_task",
+        "name": "task_3",
         "source": "statically_observed"
       },
       {
-        "id": "task:exception_agent_task",
+        "id": "task:task_6",
         "type": "task",
-        "name": "exception_agent_task",
+        "name": "task_6",
         "source": "statically_observed"
       },
       {
-        "id": "task:normalize_agent_task",
+        "id": "task:task_7",
         "type": "task",
-        "name": "normalize_agent_task",
+        "name": "task_7",
         "source": "statically_observed"
       },
       {
-        "id": "task:policy_agent_task",
+        "id": "task:task_2",
         "type": "task",
-        "name": "policy_agent_task",
+        "name": "task_2",
         "source": "statically_observed"
       },
       {
-        "id": "task:receipt_agent_task",
+        "id": "task:task_5",
         "type": "task",
-        "name": "receipt_agent_task",
+        "name": "task_5",
+        "source": "statically_observed"
+      },
+      {
+        "id": "task:task_1",
+        "type": "task",
+        "name": "task_1",
         "source": "statically_observed"
       },
       {
@@ -1508,7 +1601,7 @@
     "edges": [
       {
         "source": "agent:amount_agent",
-        "target": "task:amount_agent_task",
+        "target": "task:task_4",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1517,7 +1610,7 @@
       },
       {
         "source": "agent:amount_agent",
-        "target": "task:amount_agent_task",
+        "target": "task:task_8",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1526,7 +1619,7 @@
       },
       {
         "source": "agent:category_agent",
-        "target": "task:category_agent_task",
+        "target": "task:task_3",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1535,7 +1628,7 @@
       },
       {
         "source": "agent:duplicate_agent",
-        "target": "task:duplicate_agent_task",
+        "target": "task:task_6",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1544,7 +1637,7 @@
       },
       {
         "source": "agent:exception_agent",
-        "target": "task:exception_agent_task",
+        "target": "task:task_7",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1553,7 +1646,7 @@
       },
       {
         "source": "agent:normalize_agent",
-        "target": "task:normalize_agent_task",
+        "target": "task:task_2",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1562,7 +1655,7 @@
       },
       {
         "source": "agent:policy_agent",
-        "target": "task:policy_agent_task",
+        "target": "task:task_5",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1571,7 +1664,7 @@
       },
       {
         "source": "agent:receipt_agent",
-        "target": "task:receipt_agent_task",
+        "target": "task:task_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1607,7 +1700,28 @@
       },
       {
         "source": "workflow:expense_reimbursement",
-        "target": "agent:normalize_agent",
+        "target": "agent:expense_review_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:expense_reimbursement",
+        "target": "agent:policy_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:expense_reimbursement",
+        "target": "agent:duplicate_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:expense_reimbursement",
+        "target": "agent:receipt_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -1628,14 +1742,7 @@
       },
       {
         "source": "workflow:expense_reimbursement",
-        "target": "agent:policy_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:expense_reimbursement",
-        "target": "agent:receipt_agent",
+        "target": "agent:normalize_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -1643,20 +1750,6 @@
       {
         "source": "workflow:expense_reimbursement",
         "target": "agent:category_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:expense_reimbursement",
-        "target": "agent:expense_review_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:expense_reimbursement",
-        "target": "agent:duplicate_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -1935,7 +2028,7 @@
     ],
     "model_reconciliation": {
       "declared_model": "openai/gpt-oss-120b",
-      "statically_extracted_model": "normalize_agent",
+      "statically_extracted_model": "expense_review_agent",
       "runtime_observed_model": "openai/gpt-oss-120b",
       "status": "matching",
       "notes": "Declared model 'openai/gpt-oss-120b' matches runtime enforced model 'openai/gpt-oss-120b'."

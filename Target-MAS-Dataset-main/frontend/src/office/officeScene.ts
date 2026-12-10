@@ -81,7 +81,9 @@ export class OfficeSceneController {
     this.isBaseline = isBaseline;
     this.sprites = [];
     this.envelopes = [];
-    this.rootStage.removeChildren();
+    for (const child of this.rootStage.removeChildren()) {
+      child.destroy({ children: true });
+    }
 
     // 1. Floor, walls, decorative plants & shared office stations
     this.rootStage.addChild(buildOfficeFloorLayer(layout, isBaseline));

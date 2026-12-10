@@ -334,6 +334,7 @@ def test_11_langgraph_approval_and_handoff(tmp_path: Path):
     initial_state = {
         "workflow_id": "recruitment_screening",
         "evidence_dir": None,
+        "reports_dir": str(tmp_path / "reports"),
         "target_model": "openai/gpt-oss-120b",
         "stage_status": {},
         "retrieval_errors": [],
@@ -452,7 +453,7 @@ def test_14_regression_s11_s12_s13_and_streamlit_ui(recruitment_report: Dict[str
     assert graph is not None
 
     agent = OptimizationDiscoveryAgent()
-    state = agent.run("contract_review")
+    state = agent.run("contract_review", reports_dir=str(tmp_path / "reports"))
     for stage in (
         "discovery_analysis",
         "tradeoff_assessment",

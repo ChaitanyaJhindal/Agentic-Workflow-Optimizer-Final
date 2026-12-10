@@ -3,14 +3,14 @@
     "workflow_id": "incident_triage",
     "workflow_name": "incident_triage",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-11-24T19:33:01.112292+00:00",
+    "generated_at": "2026-12-10T12:33:02.380728+00:00",
     "traces_discovered": 30,
     "traces_processed": 30,
     "traces_failed": 0,
     "input_files": {
-      "workflow_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\incident_triage\\workflow.json",
-      "workflow_context_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\incident_triage\\workflow_context.json",
-      "traces_directory": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Ingestion_Traces_final\\Ingestion_Traces\\incident_triage",
+      "workflow_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\incident_triage\\workflow.json",
+      "workflow_context_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\incident_triage\\workflow_context.json",
+      "traces_directory": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Ingestion_Traces_final\\Ingestion_Traces\\incident_triage",
       "trace_files": [
         "live_20261031_174840_trace01.json",
         "live_20261031_175102_trace02.json",
@@ -259,14 +259,14 @@
   },
   "static_implementation_context": {
     "source_files": [
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      ""
+      "classification_agent.py",
+      "intake_agent.py",
+      "remediation_agent.py",
+      "review_agent.py",
+      "runbook_agent.py",
+      "severity_agent.py",
+      "symptom_agent.py",
+      "workflow.py"
     ],
     "agents": [
       {
@@ -276,7 +276,7 @@
         "backstory": "You are a Senior Systems Architect who excels at recognizing system failure topologies, root failure domains, and whether an incident is standard or multi-service complex.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_2",
             "description": "f'Based on the intake findings below, classify the primary failure category (network_failure, application_error, authentication_issue, database_problem, storage_exhaustion) and apparent complexity (Simple, Moderate, Complex):\\nIntake Findings: {intake_text}'",
             "expected_output": "JSON containing category, apparent_complexity, and classification_reasoning.",
             "tools": []
@@ -305,7 +305,7 @@
         "backstory": "You are a Tier-1 SRE Intake Specialist. You parse messy, emergency incident tickets into crisp, unambiguous facts and telemetry without speculating or adding unsupported assumptions.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_1",
             "description": "f'Normalize this raw incident ticket and extract structured fields:\\nRaw Ticket: {json.dumps(incident_input, indent=2)}\\nReturn JSON with: normalized_title, affected_service, symptoms, timestamps, reported_impact_users, outage_minutes, and missing_fields.'",
             "expected_output": "Valid JSON string containing normalized incident telemetry and missing fields.",
             "tools": []
@@ -334,7 +334,7 @@
         "backstory": "You are a Senior Infrastructure Automation Engineer focused on safe system recovery. You specify explicit rollback procedures and safety prerequisites for every action.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_6",
             "description": "f'Based on the selected runbook and diagnosis:\\nRunbook: {runbook_text}\\nDiagnosis & Symptoms: {symptom_text}\\nRecommend step-by-step troubleshooting and remediation actions. Must be safe, documented, and fully reversible. Do not execute real infrastructure changes.'",
             "expected_output": "JSON with ordered remediation_steps, rollback_plan, and safety_verification.",
             "tools": []
@@ -363,7 +363,7 @@
         "backstory": "You are the Principal SRE Review Lead. You ensure incident reports maintain the highest standards of factual consistency, SLA compliance, and remediation safety.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_7",
             "description": "f'Audit all 6 preceding stages for agreement and missing info:\\nIntake: {intake_text}\\nClassification: {classification_text}\\nRunbook: {runbook_text}\\nSymptoms: {symptom_text}\\nSeverity: {severity_text}\\nRemediation: {remediation_text}\\nProduce the final structured incident triage report in clean JSON.'",
             "expected_output": "Complete final incident triage JSON report.",
             "tools": []
@@ -392,7 +392,7 @@
         "backstory": "You are an Operations Reliability Engineer who knows every standard operating procedure and selects the most relevant, proven runbook for active incidents.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_3",
             "description": "f\"Evaluate these candidate operational runbooks for category '{detected_category}':\\n{json.dumps(candidate_runbooks, indent=2)}\\nIncident Telemetry: {intake_text}\\nSelect the best matching runbook_id, outline why it applies, and state its safety notes.\"",
             "expected_output": "JSON with selected_runbook_id, match_confidence, prerequisites, and safety_notes.",
             "tools": []
@@ -423,7 +423,7 @@
         "backstory": "You are an Incident Commander responsible for assigning definitive incident severity levels, strictly adhering to SLA policies and business continuity guidelines.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_5",
             "description": "f'Deterministic Severity Rule Result:\\n{json.dumps(deterministic_sev, indent=2)}\\nTelemetry: Users={users_impacted}, ServiceTier={srv_tier}, OutageDuration={outage_dur}m.\\nCorrelated Context: {symptom_text}\\nConfirm or refine the final severity level (SEV-1..SEV-4) with clear SLA justification.'",
             "expected_output": "JSON with severity_level, governing_sla_rule, and justification.",
             "tools": []
@@ -454,7 +454,7 @@
         "backstory": "You are a Root Cause Diagnostics Specialist who performs deep telemetry correlation across past outages to spot systemic regressions and recurring anomalies.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_4",
             "description": "f'Correlate current symptoms with historical incidents and log records:\\nHistorical Evidence: {json.dumps(evidence_data, indent=2)}\\nCurrent Symptoms: {intake_text}\\nReturn matching past incident IDs, recurring error signatures, and diagnosis confidence.'",
             "expected_output": "JSON with correlated_incident_ids, recurring_patterns, and diagnostic_stage_assessment.",
             "tools": []
@@ -479,9 +479,86 @@
         ]
       }
     ],
-    "invocation_relationships": [],
+    "invocation_relationships": [
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:intake_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:classification_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:runbook_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:symptom_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:severity_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:remediation_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:review_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      }
+    ],
     "data_handoffs": [],
-    "conditional_branches": [],
+    "conditional_branches": [
+      {
+        "condition": "cat in classification_text.lower()",
+        "start_line": 96,
+        "end_line": 98
+      }
+    ],
     "tools_and_helpers": {
       "registered_tools": [],
       "explicit_code_invocations": [],
@@ -1577,45 +1654,45 @@
         "source": "multi_source"
       },
       {
-        "id": "task:classification_agent_task",
+        "id": "task:task_2",
         "type": "task",
-        "name": "classification_agent_task",
+        "name": "task_2",
         "source": "statically_observed"
       },
       {
-        "id": "task:intake_agent_task",
+        "id": "task:task_1",
         "type": "task",
-        "name": "intake_agent_task",
+        "name": "task_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:remediation_agent_task",
+        "id": "task:task_6",
         "type": "task",
-        "name": "remediation_agent_task",
+        "name": "task_6",
         "source": "statically_observed"
       },
       {
-        "id": "task:review_agent_task",
+        "id": "task:task_7",
         "type": "task",
-        "name": "review_agent_task",
+        "name": "task_7",
         "source": "statically_observed"
       },
       {
-        "id": "task:runbook_agent_task",
+        "id": "task:task_3",
         "type": "task",
-        "name": "runbook_agent_task",
+        "name": "task_3",
         "source": "statically_observed"
       },
       {
-        "id": "task:severity_agent_task",
+        "id": "task:task_5",
         "type": "task",
-        "name": "severity_agent_task",
+        "name": "task_5",
         "source": "statically_observed"
       },
       {
-        "id": "task:symptom_agent_task",
+        "id": "task:task_4",
         "type": "task",
-        "name": "symptom_agent_task",
+        "name": "task_4",
         "source": "statically_observed"
       },
       {
@@ -1640,7 +1717,7 @@
     "edges": [
       {
         "source": "agent:classification_agent",
-        "target": "task:classification_agent_task",
+        "target": "task:task_2",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1649,7 +1726,7 @@
       },
       {
         "source": "agent:intake_agent",
-        "target": "task:intake_agent_task",
+        "target": "task:task_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1658,7 +1735,7 @@
       },
       {
         "source": "agent:remediation_agent",
-        "target": "task:remediation_agent_task",
+        "target": "task:task_6",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1667,7 +1744,7 @@
       },
       {
         "source": "agent:review_agent",
-        "target": "task:review_agent_task",
+        "target": "task:task_7",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1676,7 +1753,7 @@
       },
       {
         "source": "agent:runbook_agent",
-        "target": "task:runbook_agent_task",
+        "target": "task:task_3",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1685,7 +1762,7 @@
       },
       {
         "source": "agent:severity_agent",
-        "target": "task:severity_agent_task",
+        "target": "task:task_5",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1694,7 +1771,7 @@
       },
       {
         "source": "agent:symptom_agent",
-        "target": "task:symptom_agent_task",
+        "target": "task:task_4",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1730,13 +1807,6 @@
       },
       {
         "source": "workflow:incident_triage",
-        "target": "agent:review_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:incident_triage",
         "target": "agent:runbook_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
@@ -1744,14 +1814,7 @@
       },
       {
         "source": "workflow:incident_triage",
-        "target": "agent:classification_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:incident_triage",
-        "target": "agent:symptom_agent",
+        "target": "agent:severity_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -1772,7 +1835,21 @@
       },
       {
         "source": "workflow:incident_triage",
-        "target": "agent:severity_agent",
+        "target": "agent:symptom_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:incident_triage",
+        "target": "agent:classification_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:incident_triage",
+        "target": "agent:review_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -2028,7 +2105,7 @@
     ],
     "model_reconciliation": {
       "declared_model": "openai/gpt-oss-120b",
-      "statically_extracted_model": "runbook_agent",
+      "statically_extracted_model": "incident_review_agent",
       "runtime_observed_model": "openai/gpt-oss-120b",
       "status": "matching",
       "notes": "Declared model 'openai/gpt-oss-120b' matches runtime enforced model 'openai/gpt-oss-120b'."

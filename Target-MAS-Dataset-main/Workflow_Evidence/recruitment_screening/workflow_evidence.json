@@ -3,14 +3,14 @@
     "workflow_id": "recruitment_screening",
     "workflow_name": "recruitment_screening",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-11-24T19:33:01.262406+00:00",
+    "generated_at": "2026-12-10T12:33:02.435476+00:00",
     "traces_discovered": 30,
     "traces_processed": 30,
     "traces_failed": 0,
     "input_files": {
-      "workflow_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\recruitment_screening\\workflow.json",
-      "workflow_context_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\recruitment_screening\\workflow_context.json",
-      "traces_directory": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Ingestion_Traces_final\\Ingestion_Traces\\recruitment_screening",
+      "workflow_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\recruitment_screening\\workflow.json",
+      "workflow_context_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\recruitment_screening\\workflow_context.json",
+      "traces_directory": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Ingestion_Traces_final\\Ingestion_Traces\\recruitment_screening",
       "trace_files": [
         "live_20261031_162602_trace01.json",
         "live_20261031_162635_trace02.json",
@@ -353,15 +353,15 @@
   },
   "static_implementation_context": {
     "source_files": [
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      ""
+      "evidence_mapping_agent.py",
+      "experience_assessment_agent.py",
+      "intake_agent.py",
+      "job_criteria_agent.py",
+      "missing_evidence_agent.py",
+      "qualification_agent.py",
+      "recruiter_summary_agent.py",
+      "review_agent.py",
+      "workflow.py"
     ],
     "agents": [
       {
@@ -371,7 +371,7 @@
         "backstory": "You are an objective evidence auditor. You never guess or assume. For each criterion, you look for direct evidence in the candidate's record. If evidence is lacking, you verify whether the candidate lacks the skill or simply omitted proof in the text.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_evidence_mapping_agent_1",
             "description": "f'''\\nCandidate ID: {cand_id}\\nJob ID: {job_id}\\n\\nJob Criteria to Evaluate:\\n{all_criteria}\\n\\nCandidate Extracted Qualifications:\\n- Technical Skills: {skills}\\n- Education: {edu}\\n- Experience: {exp}\\n\\nFor each criterion:\\n1. Status must be one of: 'supported', 'partially_supported', 'unsupported', 'unclear'.\\n2. Provide candidate_evidence excerpt or explanation.\\n3. List matching evidence_ids (e.g. EVD-xxx-SKL, EVD-xxx-EDU, EVD-xxx-EXP1).\\n4. Set 'is_missing_qualification': true if the candidate explicitly lacks the skill or domain.\\n5. Set 'is_missing_evidence_only': true if the candidate mentions the domain but provides insufficient verifiable detail.\\n\\nReturn structured JSON matching:\\n{{\\n  \"candidate_id\": \"{cand_id}\",\\n  \"job_id\": \"{job_id}\",\\n  \"mappings\": [\\n    {{\\n      \"criterion_id\": \"...\",\\n      \"requirement_type\": \"mandatory\",\\n      \"status\": \"supported\",\\n      \"candidate_evidence\": \"...\",\\n      \"evidence_ids\": [\"EVD-xxx-...\"],\\n      \"is_missing_qualification\": false,\\n      \"is_missing_evidence_only\": false,\\n      \"notes\": \"...\"\\n    }}\\n  ],\\n  \"supported_count\": 0,\\n  \"unsupported_count\": 0,\\n  \"partially_supported_count\": 0,\\n  \"unclear_count\": 0\\n}}\\n'''",
             "expected_output": "Valid JSON matching EvidenceMappingOutput schema.",
             "tools": []
@@ -400,7 +400,7 @@
         "backstory": "You are a seasoned technical hiring evaluator. You examine work history for depth, relevance, and practical complexity. You identify transferable competencies grounded in evidence, avoiding speculative judgments regarding candidate character or unstated capabilities.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_experience_assessment_agent_1",
             "description": "f'\\nCandidate ID: {cand_id}\\nWork Experience Records: {exp_records}\\nCriteria Fulfillment Mappings: {mappings}\\n\\nEvaluate candidate experience relevance:\\n1. Provide a succinct relevance_summary of candidate career history vs target requirements.\\n2. Identify 2-4 key candidate strengths supported by work evidence.\\n3. Identify notable experience gaps (e.g., lacking cloud scale, insufficient years in role, or irrelevant industry).\\n4. Identify transferable skills supported by evidence.\\n5. List evidence reference IDs cited.\\n\\nReturn structured JSON matching:\\n{{\\n  \"candidate_id\": \"{cand_id}\",\\n  \"relevance_summary\": \"...\",\\n  \"strengths\": [\"Strong backend Python architecture experience\", ...],\\n  \"experience_gaps\": [\"No demonstrated experience with AWS Kubernetes\", ...],\\n  \"transferable_skills\": [\"SQL query optimization transferable to PostgreSQL\", ...],\\n  \"evidence_references\": [\"EVD-xxx-EXP1\", \"EVD-xxx-SKL\"]\\n}}\\n'",
             "expected_output": "Valid JSON matching ExperienceAssessmentOutput schema.",
             "tools": []
@@ -429,7 +429,7 @@
         "backstory": "You are a meticulous recruitment intake specialist. Your role is strictly to catalog the sections and metadata provided in the candidate's resume, noting any formatting gaps or omitted standard sections with high factual fidelity.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_resume_intake_agent_1",
             "description": "f'\\nAnalyze the candidate application and resume input below:\\n- Application ID: {app_id}\\n- Candidate ID: {cand_id}\\n- Candidate Name: {cand_name}\\n- Available Resume Sections: {list(sections.keys())}\\n- Raw Section Content: {sections}\\n- Source Evidence IDs: {source_ids}\\n\\nExtract and normalize the intake metadata.\\nReturn a structured JSON object with the following fields:\\n{{\\n  \"application_id\": \"{app_id}\",\\n  \"candidate_id\": \"{cand_id}\",\\n  \"candidate_name\": \"{cand_name}\",\\n  \"contact_info_present\": true or false,\\n  \"sections_identified\": [\"education\", \"experience\", \"skills\", ...],\\n  \"missing_sections\": [\"contact_information\", ...],\\n  \"raw_sections\": {{ \"education\": \"...\", \"experience\": \"...\" }},\\n  \"source_evidence_ids\": {source_ids},\\n  \"intake_notes\": [\"Note on any malformed or incomplete sections\"]\\n}}\\n'",
             "expected_output": "Valid JSON matching ResumeIntakeOutput schema.",
             "tools": []
@@ -458,7 +458,7 @@
         "backstory": "You are a job specification analyst. You decompose job descriptions into explicit, verifiable criteria, categorizing them cleanly into mandatory requirements and preferred qualifications while never inventing unstated prerequisites.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_job_criteria_agent_1",
             "description": "f'''\\nJob ID: {job_id}\\nJob Title: {job_title}\\nMandatory Requirements: {mand_list}\\nPreferred Requirements: {pref_list}\\n\\nParse and structure each requirement into distinct evaluation criteria:\\n- Assign stable criterion_id (e.g. {job_id}-CRIT-M1, {job_id}-CRIT-P1).\\n- Identify category ('technical_skill', 'education', 'certification', 'experience').\\n- Mark requirement_type ('mandatory' or 'preferred').\\n- Flag is_ambiguous (true/false) if requirements contain vague terms like 'rockstar' or unspecified scope.\\n\\nReturn structured JSON matching:\\n{{\\n  \"job_id\": \"{job_id}\",\\n  \"job_title\": \"{job_title}\",\\n  \"mandatory_criteria\": [\\n    {{\\n      \"criterion_id\": \"{job_id}-CRIT-M1\",\\n      \"category\": \"technical_skill\",\\n      \"requirement_type\": \"mandatory\",\\n      \"description\": \"...\",\\n      \"is_ambiguous\": false,\\n      \"ambiguity_notes\": null\\n    }}\\n  ],\\n  \"preferred_criteria\": [\\n    {{\\n      \"criterion_id\": \"{job_id}-CRIT-P1\",\\n      \"category\": \"technical_skill\",\\n      \"requirement_type\": \"preferred\",\\n      \"description\": \"...\",\\n      \"is_ambiguous\": false,\\n      \"ambiguity_notes\": null\\n    }}\\n  ],\\n  \"total_criteria_count\": {len(mand_list) + len(pref_list)},\\n  \"parsing_notes\": []\\n}}\\n'''",
             "expected_output": "Valid JSON matching JobCriteriaOutput schema.",
             "tools": []
@@ -487,7 +487,7 @@
         "backstory": "You are a forensic resume auditor. You cross-check timeline continuity (such as graduation dates vs employment dates), unbacked keyword stuffing, and unverified leadership claims, clearly categorizing confirmed discrepancies vs questions that need recruiter follow-up.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_missing_evidence_agent_1",
             "description": "f'''\\nCandidate ID: {cand_id}\\nRaw Resume Sections: {raw_sections}\\nCriteria Mappings: {mappings}\\n\\nAudit candidate records for evidence gaps and inconsistencies:\\n1. Identify missing evidence items (e.g., degree institution omitted, or missing dates).\\n2. Identify unreliable requirements (criteria that cannot be evaluated reliably from the resume).\\n3. Detect inconsistencies:\\n   - Check date continuity: Are employment start dates later than end dates?\\n   - Check keyword stuffing: Are skills listed without any supporting project or role?\\n   - Set 'is_confirmed_inconsistency': true for definite chronological or factual errors.\\n   - Set 'requires_recruiter_clarification': true for ambiguous wording.\\n\\nReturn structured JSON matching:\\n{{\\n  \"candidate_id\": \"{cand_id}\",\\n  \"missing_evidence_items\": [\"Missing employment end date\", ...],\\n  \"unreliable_requirements\": [\"Cannot verify high-throughput scale claim\", ...],\\n  \"inconsistencies\": [\\n    {{\\n      \"issue_type\": \"inconsistent_dates\",\\n      \"description\": \"Start date 2025 is after end date 2021 in work history\",\\n      \"is_confirmed_inconsistency\": true,\\n      \"requires_recruiter_clarification\": false,\\n      \"evidence_ids\": [\"EVD-xxx-EXP1\"]\\n    }}\\n  ]\\n}}\\n'''",
             "expected_output": "Valid JSON matching MissingEvidenceOutput schema.",
             "tools": []
@@ -516,7 +516,7 @@
         "backstory": "You are an expert technical resume parser. You extract qualifications with high precision, faithfully recording evidence IDs and verbatim excerpts. You never infer unstated proficiency.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_qualification_agent_1",
             "description": "f'''\\nCandidate ID: {cand_id}\\nNormalized Resume Sections:\\n{raw_sections}\\nAvailable Evidence IDs: {evidence_ids}\\n\\nExtract all concrete qualifications. For each item:\\n- Identify category: 'technical_skill', 'education', 'certification', 'experience', 'project'.\\n- Name of skill/degree/experience.\\n- Supporting excerpt from the resume text.\\n- Associated evidence ID (e.g., EVD-xxx-EDU, EVD-xxx-EXP1, EVD-xxx-SKL).\\n\\nReturn a structured JSON object matching:\\n{{\\n  \"candidate_id\": \"{cand_id}\",\\n  \"technical_skills\": [\\n    {{\\n      \"category\": \"technical_skill\",\\n      \"item_name\": \"Python\",\\n      \"proficiency_or_duration\": \"5 years\" or null,\\n      \"supporting_excerpt\": \"Designed scalable services in Python...\",\\n      \"evidence_id\": \"EVD-xxx-SKL\"\\n    }}\\n  ],\\n  \"education\": [\\n    {{\\n      \"category\": \"education\",\\n      \"item_name\": \"B.S. in Computer Science\",\\n      \"proficiency_or_duration\": \"Graduated 2020\",\\n      \"supporting_excerpt\": \"B.S. in Computer Science from State University\",\\n      \"evidence_id\": \"EVD-xxx-EDU\"\\n    }}\\n  ],\\n  \"certifications\": [],\\n  \"experience_records\": [\\n    {{\\n      \"category\": \"experience\",\\n      \"item_name\": \"Software Engineer at Apex Dynamics Corp\",\\n      \"proficiency_or_duration\": \"2018 - 2024\",\\n      \"supporting_excerpt\": \"Designed and deployed scalable services...\",\\n      \"evidence_id\": \"EVD-xxx-EXP1\"\\n    }}\\n  ],\\n  \"projects\": [],\\n  \"extraction_warnings\": []\\n}}\\n'''",
             "expected_output": "Valid JSON matching QualificationExtractionOutput schema.",
             "tools": []
@@ -545,7 +545,7 @@
         "backstory": "You are an executive talent partner. You synthesize complex candidate evaluations into clear, balanced screening summaries. You highlight both verified strengths and critical gaps, providing tailored interview questions and transparent scoring without ever making autonomous hire/reject rulings.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_recruiter_summary_agent_1",
             "description": "f'''\\nApplication ID: {app_id}\\nCandidate ID: {cand_id}\\nCandidate Name: {cand_name}\\nJob ID: {job_id}\\nJob Title: {job_title}\\n\\nScreening Findings:\\n- Criteria Mappings: {mappings}\\n- Strengths: {strengths}\\n- Experience Gaps: {gaps}\\n- Inconsistencies: {inconsistencies}\\n- Review Issues: {issues_for_review}\\n- Deterministic Match Score: {match_score}\\n\\nGenerate the final structured Recruiter Summary:\\n1. Executive overview of the candidate's background and suitability.\\n2. Provide 3-5 concrete recommended follow-up questions for the recruiter's phone screen.\\n3. Include the deterministic score ({match_score}) and its documented limitations.\\n4. Set human_review_required: true.\\n5. Emphasize that this summary is a screening assistance aid and does NOT make autonomous hiring decisions.\\n\\nReturn structured JSON matching:\\n{{\\n  \"run_id\": \"{run_id}\",\\n  \"application_id\": \"{app_id}\",\\n  \"candidate_id\": \"{cand_id}\",\\n  \"candidate_name\": \"{cand_name}\",\\n  \"job_id\": \"{job_id}\",\\n  \"job_title\": \"{job_title}\",\\n  \"executive_candidate_overview\": \"...\",\\n  \"criteria_matrix\": {mappings},\\n  \"key_strengths\": {strengths},\\n  \"evidence_gaps\": {gaps},\\n  \"identified_inconsistencies\": {inconsistencies},\\n  \"recommended_follow_up_questions\": [\\n    \"Could you elaborate on your experience deploying services with Docker and Kubernetes?\",\\n    ...\\n  ],\\n  \"deterministic_match_score\": {match_score},\\n  \"score_calculation_method\": \"{score_method}\",\\n  \"score_limitations\": \"{score_limitations}\",\\n  \"human_review_required\": true,\\n  \"non_autonomous_decision_statement\": \"This is an automated screening assistant summary. It does NOT make autonomous hiring decisions.\",\\n  \"validation_warnings\": []\\n}}\\n'''",
             "expected_output": "Valid JSON matching RecruiterSummaryOutput schema.",
             "tools": []
@@ -577,7 +577,7 @@
         "backstory": "You are a recruitment quality assurance lead. You verify that every assessment made by upstream screeners is supported by traceable resume evidence, that mandatory criteria have not been conflated with optional preferences, and that no contradictory conclusions exist.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_screening_review_agent_1",
             "description": "f'\\nCandidate ID: {candidate_id}\\nCriteria Mappings: {mappings}\\nIdentified Strengths: {strengths}\\nIdentified Gaps: {gaps}\\nFlagged Inconsistencies: {inconsistencies}\\n\\nConduct independent quality check:\\n1. Verify if any finding contradicts another (e.g., claimed as strength but mapped as unsupported).\\n2. Check evidence traceability: Are all mapped criteria linked to valid evidence IDs?\\n3. Verify whether all mandatory criteria are met (mandatory_criteria_met: {str(mandatory_met_deterministic).lower()}).\\n4. List specific issues requiring human recruiter review.\\n5. Set review_passed to true if findings are consistent and traceable.\\n\\nReturn structured JSON matching:\\n{{\\n  \"candidate_id\": \"{candidate_id}\",\\n  \"review_passed\": true,\\n  \"contradictions_detected\": [],\\n  \"traceability_verified\": true,\\n  \"mandatory_criteria_met\": {str(mandatory_met_deterministic).lower()},\\n  \"issues_requiring_human_review\": [\"Recruiter review needed for date inconsistency in EXP1\", ...]\\n}}\\n'",
             "expected_output": "Valid JSON matching ScreeningReviewOutput schema.",
             "tools": []
@@ -600,9 +600,101 @@
         ]
       }
     ],
-    "invocation_relationships": [],
+    "invocation_relationships": [
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:resume_intake_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:qualification_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:job_criteria_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:evidence_mapping_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:experience_assessment_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:missing_evidence_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:screening_review_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:recruiter_summary_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      }
+    ],
     "data_handoffs": [],
-    "conditional_branches": [],
+    "conditional_branches": [
+      {
+        "condition": "enable_tracing",
+        "start_line": 66,
+        "end_line": 67
+      },
+      {
+        "condition": "input_data is None",
+        "start_line": 95,
+        "end_line": 96
+      }
+    ],
     "tools_and_helpers": {
       "registered_tools": [],
       "explicit_code_invocations": [],
@@ -1737,51 +1829,51 @@
         "source": "multi_source"
       },
       {
-        "id": "task:evidence_mapping_agent_task",
+        "id": "task:task_evidence_mapping_agent_1",
         "type": "task",
-        "name": "evidence_mapping_agent_task",
+        "name": "task_evidence_mapping_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:experience_assessment_agent_task",
+        "id": "task:task_experience_assessment_agent_1",
         "type": "task",
-        "name": "experience_assessment_agent_task",
+        "name": "task_experience_assessment_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:resume_intake_agent_task",
+        "id": "task:task_resume_intake_agent_1",
         "type": "task",
-        "name": "resume_intake_agent_task",
+        "name": "task_resume_intake_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:job_criteria_agent_task",
+        "id": "task:task_job_criteria_agent_1",
         "type": "task",
-        "name": "job_criteria_agent_task",
+        "name": "task_job_criteria_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:missing_evidence_agent_task",
+        "id": "task:task_missing_evidence_agent_1",
         "type": "task",
-        "name": "missing_evidence_agent_task",
+        "name": "task_missing_evidence_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:qualification_agent_task",
+        "id": "task:task_qualification_agent_1",
         "type": "task",
-        "name": "qualification_agent_task",
+        "name": "task_qualification_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:recruiter_summary_agent_task",
+        "id": "task:task_recruiter_summary_agent_1",
         "type": "task",
-        "name": "recruiter_summary_agent_task",
+        "name": "task_recruiter_summary_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:screening_review_agent_task",
+        "id": "task:task_screening_review_agent_1",
         "type": "task",
-        "name": "screening_review_agent_task",
+        "name": "task_screening_review_agent_1",
         "source": "statically_observed"
       },
       {
@@ -1800,7 +1892,7 @@
     "edges": [
       {
         "source": "agent:evidence_mapping_agent",
-        "target": "task:evidence_mapping_agent_task",
+        "target": "task:task_evidence_mapping_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1809,7 +1901,7 @@
       },
       {
         "source": "agent:experience_assessment_agent",
-        "target": "task:experience_assessment_agent_task",
+        "target": "task:task_experience_assessment_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1818,7 +1910,7 @@
       },
       {
         "source": "agent:resume_intake_agent",
-        "target": "task:resume_intake_agent_task",
+        "target": "task:task_resume_intake_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1827,7 +1919,7 @@
       },
       {
         "source": "agent:job_criteria_agent",
-        "target": "task:job_criteria_agent_task",
+        "target": "task:task_job_criteria_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1836,7 +1928,7 @@
       },
       {
         "source": "agent:missing_evidence_agent",
-        "target": "task:missing_evidence_agent_task",
+        "target": "task:task_missing_evidence_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1845,7 +1937,7 @@
       },
       {
         "source": "agent:qualification_agent",
-        "target": "task:qualification_agent_task",
+        "target": "task:task_qualification_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1854,7 +1946,7 @@
       },
       {
         "source": "agent:recruiter_summary_agent",
-        "target": "task:recruiter_summary_agent_task",
+        "target": "task:task_recruiter_summary_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1863,7 +1955,7 @@
       },
       {
         "source": "agent:screening_review_agent",
-        "target": "task:screening_review_agent_task",
+        "target": "task:task_screening_review_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1890,42 +1982,7 @@
       },
       {
         "source": "workflow:recruitment_screening",
-        "target": "agent:resume_intake_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:recruitment_screening",
-        "target": "agent:evidence_mapping_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:recruitment_screening",
-        "target": "agent:missing_evidence_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:recruitment_screening",
         "target": "agent:screening_review_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:recruitment_screening",
-        "target": "agent:recruiter_summary_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:recruitment_screening",
-        "target": "agent:job_criteria_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -1939,7 +1996,42 @@
       },
       {
         "source": "workflow:recruitment_screening",
+        "target": "agent:resume_intake_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:recruitment_screening",
+        "target": "agent:job_criteria_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:recruitment_screening",
+        "target": "agent:recruiter_summary_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:recruitment_screening",
+        "target": "agent:missing_evidence_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:recruitment_screening",
         "target": "agent:qualification_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:recruitment_screening",
+        "target": "agent:evidence_mapping_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"

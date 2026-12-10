@@ -1,0 +1,515 @@
+"""
+Enterprise AWO v2.1 Control Plane Routes (`/api/v2/*`):
+Exposes universal Drop-Anything upload/analysis, Trace Data-Analyst queries, external
+Agent SKILL.md + MCP configs, 4-Tier Verification Gate, GitHub PR Linter, live
+OpenAI-compatible Optimization Proxy, and SQLite WAL Activity Stream.
+"""
+
+from __future__ import annotations
+
+import tempfile
+import uuid
+from pathlib import Path
+from typing import Any, Dict, List, Literal, Optional
+
+from fastapi import APIRouter, File, Form, Header, HTTPException, Request, Response, UploadFile
+from pydantic import BaseModel, Field
+
+from api.services.enterprise_service import (
+    build_skill_and_mcp_bundle,
+    extract_uploaded_files,
+    handle_embedded_proxy_completion,
+)
+from awo.analyst.trace_analyst import TraceAnalyst
+from awo.billing.savings_ledger import SavingsLedger
+from awo.codemods.python_codemod import apply_codemods_to_repo
+from awo.config import AWOSettings, mask_secret
+from awo.drop_in import AWOOptimizer, _looks_like_trace_json
+from awo.engine.activity_log import ActivityLog, emit_activity
+from awo.evaluation.gate import VerificationGate
+from awo.gateway.proxy import ChatCompletionRequest
+from awo.indexing.trace_index import TraceIndex
+from awo.ingestion.code_analyzer import PolyglotCodeAnalyzer
+from awo.ingestion.correlator import correlate_static_and_runtime
+from awo.ingestion.generic_traces import synthesize_graph_from_traces
+from awo.ingestion.runtime_collector import ingest_traces
+from awo.integrations.github_app.pr_linter import PRLinter
+from awo.optimizers.orchestrator import OptimizationOrchestrator
+from awo.providers.base import MODEL_PRICING_CATALOG
+from awo.providers.cache import TwoTierSemanticCache
+from awo.sandbox.shadow_runner import ShadowSamplePair
+
+router = APIRouter(prefix="/api/v2", tags=["enterprise-awo-v2"])
+_REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
+
+
+class SourceFileInput(BaseModel):
+    file_path: str
+    content: str
+
+
+class EnterpriseScanRequest(BaseModel):
+    workflow_id: Optional[str] = None
+    repo_path: Optional[str] = None
+    source_files: Optional[List[SourceFileInput]] = None
+
+
+class EnterpriseOptimizeRequest(BaseModel):
+    workflow_id: Optional[str] = None
+    repo_path: Optional[str] = None
+    source_files: Optional[List[SourceFileInput]] = None
+    traces_path: Optional[str] = None
+    provider: Optional[Literal["groq", "openrouter"]] = None
+    monthly_run_volume: int = Field(default=100_000, ge=1, le=100_000_000)
+
+
+class EnterpriseDropRequest(BaseModel):
+    workflow_id: Optional[str] = None
+    repo_path: Optional[str] = None
+    traces_path: Optional[str] = None
+    source_files: Optional[List[SourceFileInput]] = None
+    provider: Optional[Literal["groq", "openrouter"]] = None
+    monthly_run_volume: int = Field(default=100_000, ge=1, le=100_000_000)
+    question: Optional[str] = None
+
+
+class EnterpriseQueryRequest(BaseModel):
+    workflow_id: Optional[str] = None
+    repo_path: Optional[str] = None
+    traces_path: Optional[str] = None
+    source_files: Optional[List[SourceFileInput]] = None
+    recipe: str = "cost_pareto"
+    question: Optional[str] = None
+
+
+class EnterpriseVerifyRequest(BaseModel):
+    workflow_id: str = "dropped_workflow"
+    candidate_ids: List[str] = Field(default_factory=list)
+    samples: List[Dict[str, Any]] = Field(default_factory=list)
+
+
+class EnterprisePrLintRequest(BaseModel):
+    workflow_id: Optional[str] = None
+    repo_path: Optional[str] = None
+    source_files: Optional[List[SourceFileInput]] = None
+    provider: Optional[Literal["groq", "openrouter"]] = None
+    monthly_run_volume: int = Field(default=100_000, ge=1, le=100_000_000)
+
+
+def _resolve_safe_workspace_path(raw_path: str, request: Request) -> Path:
+    """Resolve user path strictly within allowed workspace roots (blocks path traversal)."""
+    if not raw_path or ".." in Path(raw_path).parts:
+        raise HTTPException(status_code=400, detail="Invalid path: parent directory traversal not permitted.")
+
+    art_svc = getattr(request.app.state, "artifact_service", None)
+    roots = [r.resolve() for r in [_REPO_ROOT, getattr(art_svc, "project_root", None)] if r is not None]
+
+    candidate = Path(raw_path)
+    resolved = candidate.resolve() if candidate.is_absolute() else (roots[0] / candidate).resolve()
+    for base in roots:
+        try:
+            resolved.relative_to(base)
+            if resolved.exists():
+                return resolved
+        except ValueError:
+            continue
+    if len(roots) > 1 and not candidate.is_absolute():
+        alt = (roots[1] / candidate).resolve()
+        try:
+            alt.relative_to(roots[1])
+            if alt.exists():
+                return alt
+        except ValueError:
+            pass
+    raise HTTPException(status_code=400, detail="Path is outside allowed workspace roots or does not exist.")
+
+
+def _get_settings(request: Request) -> AWOSettings:
+    art_svc = getattr(request.app.state, "artifact_service", None)
+    if getattr(request.app.state, "explicit_project_root", False) and art_svc is not None:
+        return AWOSettings.from_env(storage_dir=Path(art_svc.project_root) / ".awo_data")
+    return AWOSettings.from_env()
+
+
+def _materialize_temp_sources(temp_dir: str, files: List[SourceFileInput]) -> Path:
+    root = Path(temp_dir)
+    for sf in files:
+        rel = Path(sf.file_path)
+        if rel.is_absolute() or ".." in rel.parts:
+            raise HTTPException(status_code=400, detail=f"Unsafe file_path '{sf.file_path}'.")
+        dest = (root / rel).resolve()
+        dest.relative_to(root.resolve())
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(sf.content, encoding="utf-8")
+    return root
+
+
+def _get_proxy_components(request: Request, cfg: AWOSettings) -> tuple[TwoTierSemanticCache, SavingsLedger, Path]:
+    db_path = cfg.resolved_db_path()
+    cache = getattr(request.app.state, "v2_proxy_cache", None)
+    ledger = getattr(request.app.state, "v2_proxy_ledger", None)
+    cur_db = getattr(request.app.state, "v2_proxy_db", None)
+    if cache is None or ledger is None or cur_db != db_path:
+        cache = TwoTierSemanticCache(db_path=db_path, ttl_seconds=cfg.cache_ttl_seconds, semantic_threshold=cfg.semantic_cache_threshold)
+        ledger = SavingsLedger(db_path=db_path)
+        request.app.state.v2_proxy_cache = cache
+        request.app.state.v2_proxy_ledger = ledger
+        request.app.state.v2_proxy_db = db_path
+    return cache, ledger, db_path
+
+
+@router.get("/health")
+def enterprise_health(request: Request) -> Dict[str, Any]:
+    cfg = _get_settings(request)
+    summary = cfg.masked_summary()
+    return {
+        "status": "ok",
+        "service": "awo-enterprise-v2",
+        "active_provider": summary["llm_provider"],
+        "groq_key_count": summary["groq_key_count"],
+        "openrouter_configured": summary["openrouter_configured"],
+    }
+
+
+@router.get("/pool")
+def enterprise_pool_health(request: Request) -> Dict[str, Any]:
+    cfg = _get_settings(request)
+    summary = cfg.masked_summary()
+    slots = [
+        {"slot_id": f"groq_slot_{idx + 1:02d}", "env_name": env_name, "masked_key": mask_secret(secret), "state": "healthy"}
+        for idx, (env_name, secret) in enumerate(cfg.groq_key_entries())
+    ]
+    return {
+        "active_provider": summary["llm_provider"],
+        "groq_pool": {
+            "provider": "groq",
+            "total_slots": len(slots),
+            "healthy_slots": len(slots),
+            "cooling_slots": 0,
+            "tpd_exhausted_slots": 0,
+            "auth_failed_slots": 0,
+            "slots": slots,
+        },
+        "openrouter": {
+            "configured": summary["openrouter_configured"],
+            "masked_key": summary["openrouter_key_masked"],
+            "base_url": cfg.openrouter_base_url,
+            "default_model": cfg.default_openrouter_model,
+        },
+    }
+
+
+@router.get("/activity")
+def enterprise_activity(
+    request: Request,
+    limit: int = 50,
+    since_id: int = 0,
+    session_id: Optional[str] = None,
+    source: Optional[str] = None,
+) -> Dict[str, Any]:
+    cfg = _get_settings(request)
+    log = ActivityLog(cfg.resolved_db_path())
+    try:
+        return {"events": log.recent(limit=limit, since_id=since_id, session_id=session_id, source=source)}
+    finally:
+        log.close()
+
+
+@router.get("/skill")
+def enterprise_skill_bundle() -> Dict[str, Any]:
+    return build_skill_and_mcp_bundle(_REPO_ROOT)
+
+
+@router.post("/scan")
+def enterprise_scan(payload: EnterpriseScanRequest, request: Request) -> Dict[str, Any]:
+    if payload.source_files:
+        with tempfile.TemporaryDirectory(prefix="awo_upload_") as td:
+            root = _materialize_temp_sources(td, payload.source_files)
+            return PolyglotCodeAnalyzer().analyze_path(root, workflow_id=payload.workflow_id or "uploaded_workflow").model_dump()
+    if payload.repo_path:
+        target = _resolve_safe_workspace_path(payload.repo_path, request)
+        return PolyglotCodeAnalyzer().analyze_path(target, workflow_id=payload.workflow_id).model_dump()
+    raise HTTPException(status_code=400, detail="Provide either 'repo_path' or 'source_files'.")
+
+
+@router.post("/optimize")
+def enterprise_optimize(payload: EnterpriseOptimizeRequest, request: Request) -> Dict[str, Any]:
+    cfg = _get_settings(request)
+    eff_prov = payload.provider or ("openrouter" if cfg.llm_provider == "openrouter" else "groq")
+    if payload.source_files:
+        with tempfile.TemporaryDirectory(prefix="awo_opt_") as td:
+            root = _materialize_temp_sources(td, payload.source_files)
+            graph = PolyglotCodeAnalyzer().analyze_path(root, workflow_id=payload.workflow_id or "uploaded_workflow")
+            stats = correlate_static_and_runtime(graph, [])
+            plan = OptimizationOrchestrator().build_plan(graph, stats, [], provider=eff_prov, monthly_run_volume=payload.monthly_run_volume)
+            specs = [sp for c in plan.candidates for sp in c.codemod_specs]
+            cms = apply_codemods_to_repo(root, specs)
+            pr_rep = PRLinter().lint_repo(root, provider=eff_prov, monthly_run_volume=payload.monthly_run_volume)
+            return {
+                "graph": graph.model_dump(),
+                "stats": stats.model_dump(),
+                "plan": plan.model_dump(),
+                "diffs": [{"file_path": cm.file_path, "modified": cm.modified, "unified_diff": cm.unified_diff} for cm in cms if cm.modified],
+                "pr_markdown": pr_rep.markdown_comment,
+            }
+
+    if payload.repo_path:
+        target = _resolve_safe_workspace_path(payload.repo_path, request)
+        traces = ingest_traces(_resolve_safe_workspace_path(payload.traces_path, request), workflow_id=payload.workflow_id) if payload.traces_path else []
+        graph = PolyglotCodeAnalyzer().analyze_path(target, workflow_id=payload.workflow_id)
+        if not graph.nodes and traces:
+            graph = synthesize_graph_from_traces(traces, workflow_id=payload.workflow_id or graph.workflow_id)
+        stats = correlate_static_and_runtime(graph, traces)
+        plan = OptimizationOrchestrator().build_plan(graph, stats, traces, provider=eff_prov, monthly_run_volume=payload.monthly_run_volume)
+        specs = [sp for c in plan.candidates for sp in c.codemod_specs]
+        cms = apply_codemods_to_repo(target, specs)
+        pr_rep = PRLinter().lint_repo(target, traces=traces, provider=eff_prov, monthly_run_volume=payload.monthly_run_volume)
+        return {
+            "graph": graph.model_dump(),
+            "stats": stats.model_dump(),
+            "plan": plan.model_dump(),
+            "diffs": [{"file_path": cm.file_path, "modified": cm.modified, "unified_diff": cm.unified_diff} for cm in cms if cm.modified],
+            "pr_markdown": pr_rep.markdown_comment,
+        }
+
+    raise HTTPException(status_code=400, detail="Provide either 'repo_path' or 'source_files'.")
+
+
+@router.post("/drop")
+async def enterprise_drop_optimize(payload: EnterpriseDropRequest, request: Request) -> Dict[str, Any]:
+    cfg = _get_settings(request)
+    eff_prov = payload.provider or ("openrouter" if cfg.llm_provider == "openrouter" else "groq")
+    act_db = cfg.resolved_db_path()
+    opt = AWOOptimizer(settings=cfg)
+    if payload.source_files:
+        files_map: Dict[str, str] = {}
+        for sf in payload.source_files:
+            rel = Path(sf.file_path)
+            if rel.is_absolute() or ".." in rel.parts:
+                raise HTTPException(status_code=400, detail=f"Unsafe file_path '{sf.file_path}'.")
+            files_map[sf.file_path] = sf.content
+        return await opt.optimize_async(
+            files_map,
+            workflow_id=payload.workflow_id or "uploaded_bundle",
+            provider=eff_prov,
+            monthly_run_volume=payload.monthly_run_volume,
+            question=payload.question,
+            source="drop_ui",
+            activity_db_path=act_db,
+        )
+    target = _resolve_safe_workspace_path(payload.repo_path, request) if payload.repo_path else None
+    traces = _resolve_safe_workspace_path(payload.traces_path, request) if payload.traces_path else None
+    if target is None and traces is None:
+        raise HTTPException(status_code=400, detail="Provide 'source_files', 'repo_path', or 'traces_path'.")
+    return await opt.optimize_async(
+        target or traces,
+        traces=traces if target is not None else None,
+        workflow_id=payload.workflow_id,
+        provider=eff_prov,
+        monthly_run_volume=payload.monthly_run_volume,
+        question=payload.question,
+        source="drop_ui",
+        activity_db_path=act_db,
+    )
+
+
+@router.post("/drop/upload")
+async def enterprise_drop_upload(
+    request: Request,
+    files: List[UploadFile] = File(...),
+    workflow_id: Optional[str] = Form(default=None),
+    provider: Optional[Literal["groq", "openrouter"]] = Form(default=None),
+    monthly_run_volume: int = Form(default=100_000),
+    question: Optional[str] = Form(default=None),
+) -> Dict[str, Any]:
+    cfg = _get_settings(request)
+    eff_prov = provider or ("openrouter" if cfg.llm_provider == "openrouter" else "groq")
+    files_map, manifest = await extract_uploaded_files(files)
+    res = await AWOOptimizer(settings=cfg).optimize_async(
+        files_map,
+        workflow_id=workflow_id or "uploaded_bundle",
+        provider=eff_prov,
+        monthly_run_volume=max(1, monthly_run_volume),
+        question=question or None,
+        source="drop_ui",
+        activity_db_path=cfg.resolved_db_path(),
+    )
+    res["uploaded_files"] = manifest
+    return res
+
+
+@router.post("/query")
+async def enterprise_query_traces(payload: EnterpriseQueryRequest, request: Request) -> Dict[str, Any]:
+    cfg = _get_settings(request)
+    act_db = cfg.resolved_db_path()
+    with tempfile.TemporaryDirectory(prefix="awo_q_") as td:
+        if payload.source_files:
+            tmp_root = _materialize_temp_sources(td, payload.source_files)
+            graph = PolyglotCodeAnalyzer().analyze_path(tmp_root, workflow_id=payload.workflow_id or "uploaded_bundle")
+            traces = []
+            for p in sorted(tmp_root.rglob("*")):
+                if p.is_file() and (p.suffix.lower() in (".csv", ".jsonl", ".ndjson") or _looks_like_trace_json(p)):
+                    traces.extend(ingest_traces(p, workflow_id=graph.workflow_id))
+            if not graph.nodes and traces:
+                graph = synthesize_graph_from_traces(traces, workflow_id=graph.workflow_id)
+        else:
+            target = _resolve_safe_workspace_path(payload.repo_path, request) if payload.repo_path else None
+            traces_p = _resolve_safe_workspace_path(payload.traces_path, request) if payload.traces_path else None
+            if target is None and traces_p is None:
+                raise HTTPException(status_code=400, detail="Provide 'source_files', 'repo_path', or 'traces_path'.")
+            graph = PolyglotCodeAnalyzer().analyze_path(target, workflow_id=payload.workflow_id) if target else None
+            wf_guess = payload.workflow_id or (graph.workflow_id if graph else None)
+            traces = ingest_traces(traces_p, workflow_id=wf_guess) if traces_p else []
+            if graph is None:
+                graph = synthesize_graph_from_traces(traces, workflow_id=wf_guess)
+
+        idx = TraceIndex()
+        try:
+            idx.index_workflow(graph, traces)
+            analyst = TraceAnalyst(idx, graph.workflow_id)
+            out = await analyst.ask(payload.question, provider=None) if payload.question else analyst.run_recipe(payload.recipe)
+            emit_activity(db_path=act_db, session_id=graph.workflow_id, source="drop_ui", stage="analyst", status="completed", title=f"Trace Analyst ({'Q&A' if payload.question else payload.recipe})", detail=payload.question or payload.recipe, metrics={"rows": len(out.get("rows", []))})
+            return out
+        finally:
+            idx.close()
+
+
+@router.post("/verify")
+def enterprise_verify_gate(payload: EnterpriseVerifyRequest, request: Request) -> Dict[str, Any]:
+    cfg = _get_settings(request)
+    act_db = cfg.resolved_db_path()
+    pairs = [
+        ShadowSamplePair(
+            sample_id=str(s.get("sample_id") or f"s_{i}"),
+            node_id=str(s.get("node_id") or "workflow_node"),
+            baseline_output=s.get("baseline_output"),
+            optimized_output=s.get("optimized_output"),
+            baseline_latency_ms=float(s.get("baseline_latency_ms") or 0.0),
+            optimized_latency_ms=float(s.get("optimized_latency_ms") or 0.0),
+            baseline_tokens=int(s.get("baseline_tokens") or 0),
+            optimized_tokens=int(s.get("optimized_tokens") or 0),
+            baseline_cost_usd=float(s.get("baseline_cost_usd") or 0.0),
+            optimized_cost_usd=float(s.get("optimized_cost_usd") or 0.0),
+        )
+        for i, s in enumerate(payload.samples)
+    ]
+    rep = VerificationGate().evaluate(payload.workflow_id, payload.candidate_ids or ["candidate_1"], pairs)
+    emit_activity(
+        db_path=act_db,
+        session_id=f"verify_{uuid.uuid4().hex[:8]}",
+        source="mcp_agent",
+        stage="verify",
+        status="completed" if rep.passed else "failed",
+        title=f"4-Tier Equivalence Gate {'PASSED' if rep.passed else 'REJECTED'}",
+        detail=(rep.failures[0] if rep.failures else f"samples={rep.sample_count} flips={rep.tier1_decision_flips}"),
+        metrics={"passed": rep.passed, "tier1_flips": rep.tier1_decision_flips, "tier1_score": rep.tier1_structural_decision_score},
+    )
+    return rep.model_dump()
+
+
+@router.post("/pr-lint")
+def enterprise_pr_lint(payload: EnterprisePrLintRequest, request: Request) -> Dict[str, Any]:
+    cfg = _get_settings(request)
+    eff_prov = payload.provider or ("openrouter" if cfg.llm_provider == "openrouter" else "groq")
+    act_db = cfg.resolved_db_path()
+    if payload.source_files:
+        with tempfile.TemporaryDirectory(prefix="awo_pr_") as td:
+            root = _materialize_temp_sources(td, payload.source_files)
+            rep = PRLinter().lint_repo(root, provider=eff_prov, monthly_run_volume=payload.monthly_run_volume)
+    elif payload.repo_path:
+        target = _resolve_safe_workspace_path(payload.repo_path, request)
+        rep = PRLinter().lint_repo(target, provider=eff_prov, monthly_run_volume=payload.monthly_run_volume)
+    else:
+        raise HTTPException(status_code=400, detail="Provide either 'repo_path' or 'source_files'.")
+
+    findings = [
+        {
+            "candidate_id": c.candidate_id,
+            "dimension": c.dimension,
+            "target_nodes": c.target_nodes,
+            "title": c.title,
+            "risk_level": c.risk_level,
+            "estimated_cost_reduction_pct": c.estimated_cost_reduction_pct,
+            "estimated_savings_usd_per_1k_runs": c.estimated_savings_usd_per_1k_runs,
+        }
+        for c in rep.plan.candidates
+    ]
+    passed = not any(c.risk_level == "high" for c in rep.plan.candidates)
+    emit_activity(
+        db_path=act_db,
+        session_id=f"pr_{uuid.uuid4().hex[:8]}",
+        source="github_pr",
+        stage="pr_lint",
+        status="completed",
+        title=f"GitHub PR Linter ({rep.nodes_scanned} nodes)",
+        detail=f"{len(findings)} finding(s), est ${rep.estimated_monthly_savings_usd:.2f}/mo",
+        metrics={"nodes": rep.nodes_scanned, "findings": len(findings), "monthly_savings_usd": round(rep.estimated_monthly_savings_usd, 2)},
+    )
+    return {
+        "workflow_id": rep.workflow_id,
+        "nodes_scanned": rep.nodes_scanned,
+        "frameworks_detected": rep.frameworks_detected,
+        "projected_monthly_savings_usd": rep.estimated_monthly_savings_usd,
+        "passed": passed,
+        "findings": findings,
+        "markdown_comment": rep.markdown_comment,
+    }
+
+
+@router.get("/proxy/v1/models")
+def enterprise_proxy_models() -> Dict[str, Any]:
+    return {
+        "object": "list",
+        "data": [
+            {"id": m.model_id, "object": "model", "owned_by": m.provider, "context_window": m.context_window}
+            for m in MODEL_PRICING_CATALOG.values()
+        ],
+    }
+
+
+@router.get("/proxy/stats")
+def enterprise_proxy_stats(request: Request, tenant_id: Optional[str] = None) -> Dict[str, Any]:
+    cfg = _get_settings(request)
+    cache, ledger, _ = _get_proxy_components(request, cfg)
+    return {"cache": cache.stats(), "savings": ledger.tenant_summary(tenant_id=tenant_id), "provider_mode": cfg.llm_provider}
+
+
+@router.post("/proxy/v1/chat/completions")
+async def enterprise_proxy_completions(
+    payload: ChatCompletionRequest,
+    request: Request,
+    response: Response,
+    x_awo_tenant: str = Header(default="default"),
+    x_awo_workflow: str = Header(default="proxy_playground"),
+    x_awo_policy: str = Header(default="balanced"),
+    x_awo_simulate: str = Header(default="false"),
+) -> Dict[str, Any]:
+    if payload.stream:
+        raise HTTPException(status_code=400, detail="Streaming SSE not enabled in synchronous JSON proxy mode.")
+    cfg = _get_settings(request)
+    cache, ledger, db_path = _get_proxy_components(request, cfg)
+    simulate = x_awo_simulate.strip().lower() in ("1", "true", "yes")
+    body, hdrs = await handle_embedded_proxy_completion(
+        payload,
+        settings=cfg,
+        cache=cache,
+        ledger=ledger,
+        db_path=db_path,
+        tenant_id=x_awo_tenant,
+        workflow_id=x_awo_workflow,
+        policy=x_awo_policy,
+        simulate=simulate,
+    )
+    for k, v in hdrs.items():
+        response.headers[k] = v
+    return body
+
+
+@router.get("/savings")
+def enterprise_savings(request: Request, tenant_id: str = "default", gain_share_pct: float = 20.0) -> Dict[str, Any]:
+    cfg = _get_settings(request)
+    ledger = SavingsLedger(cfg.resolved_db_path())
+    try:
+        return {"summary": ledger.tenant_summary(tenant_id=tenant_id), "invoice": ledger.generate_gain_share_invoice(tenant_id, gain_share_pct=gain_share_pct)}
+    finally:
+        ledger.close()

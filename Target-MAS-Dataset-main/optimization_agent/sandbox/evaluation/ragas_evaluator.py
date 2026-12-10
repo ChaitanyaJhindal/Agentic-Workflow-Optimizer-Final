@@ -25,7 +25,9 @@ import time
 from dataclasses import asdict, dataclass
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from awo.indexing.budget_packer import clip_on_line_boundary, minified_json
 from optimization_agent.key_manager import FAILOVER_KEYS, GroqKeyManager, get_default_key_manager
+from optimization_agent.llm_client import get_optimizer_llm_client
 from optimization_agent.model_selection.groq_catalog import MODEL_CATALOG
 
 RAGAS_METRICS_ORDER: Tuple[str, ...] = (
@@ -139,12 +141,49 @@ def _strip_reasoning_and_fences(raw_text: str) -> str:
     return cleaned
 
 
-def _build_groq_langchain_chat_model(model_id: str, key_mgr: GroqKeyManager, usage_tracker: Dict[str, Any]) -> Any:
-    """Create a minimal LangChain BaseChatModel backed by `groq.Groq` that isolates evaluator token usage."""
-    from groq import Groq
+def _build_eval_langchain_chat_model(model_id: str, key_mgr: GroqKeyManager, usage_tracker: Dict[str, Any]) -> Any:
+    """Create a minimal LangChain BaseChatModel preferring OpenRouter (`ragas_eval` fast tier) with Groq fallback."""
     from langchain_core.language_models.chat_models import BaseChatModel
     from langchain_core.messages import AIMessage
     from langchain_core.outputs import ChatGeneration, ChatResult
+
+    opt_client = get_optimizer_llm_client("ragas_eval", key_manager=key_mgr, model=model_id)
+    if getattr(opt_client, "provider_name", "groq") == "openrouter":
+        rr_lock = threading.Lock()
+        usage_tracker["evaluator_backend"] = "openrouter_ragas_eval"
+        usage_tracker["model"] = opt_client.model
+
+        class _TrackedOpenRouterEvalChat(BaseChatModel):
+            @property
+            def _llm_type(self) -> str:
+                return "awo_tracked_openrouter_ragas_evaluator"
+
+            def _generate(self, messages, stop=None, run_manager=None, **kwargs) -> ChatResult:
+                sys_parts: List[str] = []
+                usr_parts: List[str] = []
+                for m in messages:
+                    m_type = getattr(m, "type", "human")
+                    txt = str(getattr(m, "content", m))
+                    if m_type == "system":
+                        sys_parts.append(txt)
+                    else:
+                        usr_parts.append(txt)
+                raw_txt, err = opt_client.call_text("\n".join(sys_parts), "\n".join(usr_parts), temperature=0.0, max_tokens=4096)
+                if err is not None:
+                    raise RuntimeError(f"OpenRouter RAGAS eval failed: {err}")
+                content = _strip_reasoning_and_fences(raw_txt or "")
+                with rr_lock:
+                    st = opt_client.usage_stats
+                    usage_tracker["api_calls"] += 1
+                    usage_tracker["prompt_tokens"] = st["prompt_tokens"]
+                    usage_tracker["completion_tokens"] = st["completion_tokens"]
+                    usage_tracker["total_tokens"] = st["prompt_tokens"] + st["completion_tokens"]
+                    usage_tracker["estimated_cost_usd"] = st["billed_cost_usd"]
+                return ChatResult(generations=[ChatGeneration(message=AIMessage(content=content))])
+
+        return _TrackedOpenRouterEvalChat()
+
+    from groq import Groq
 
     primary_raw, _, _ = key_mgr.get_key_for_task("tradeoff_assessment")
     key_pool: List[str] = [primary_raw]
@@ -225,6 +264,9 @@ def _build_groq_langchain_chat_model(model_id: str, key_mgr: GroqKeyManager, usa
     return _TrackedGroqEvalChat()
 
 
+_build_groq_langchain_chat_model = _build_eval_langchain_chat_model
+
+
 def _serialize_payload_text(val: Any) -> Optional[str]:
     if val is None or val == "" or val == {} or val == []:
         return None
@@ -276,7 +318,7 @@ def _extract_agent_contexts(
         if edge.endswith(f"->{aid}"):
             payload = audit.get("projected_payload") or audit.get("original_payload")
             if payload not in (None, "", {}, []):
-                contexts.append(f"[handoff.{edge}] {json.dumps(payload, default=str)}")
+                contexts.append(f"[handoff.{edge}] {clip_on_line_boundary(minified_json(payload), 1200)}")
     return contexts
 
 
@@ -617,8 +659,21 @@ def evaluate_with_ragas(
                 "environment": env_info,
             }
         try:
+            ref_candidates = eligible_for_ref_metrics or eligible_for_faithfulness
+            if len(ref_candidates) > 12:
+                # Stratified sampling: deduplicate repeated inputs & span diverse samples without losing coverage
+                seen_inputs: set[str] = set()
+                stratified: List[Dict[str, Any]] = []
+                for sc in ref_candidates:
+                    key = str(sc.get("user_input") or "")[:180]
+                    if key not in seen_inputs:
+                        seen_inputs.add(key)
+                        stratified.append(sc)
+                    if len(stratified) >= 12:
+                        break
+                ref_candidates = stratified or ref_candidates[:12]
             sdk_out = _run_installed_ragas(
-                eligible_for_ref_metrics or eligible_for_faithfulness,
+                ref_candidates,
                 llm_model=llm_model,
                 key_mgr=mgr,
                 usage_tracker=usage_tracker,

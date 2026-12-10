@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class BaselineResponse(BaseModel):
@@ -32,6 +32,45 @@ class QualityCriteriaInput(BaseModel):
     min_context_recall: Optional[float] = 0.70
     max_regression_vs_foundation: Optional[float] = 0.10
     require_all_metrics_available: bool = True
+
+    # Backward-compatible optional aliases
+    max_faithfulness_drop: Optional[float] = None
+    max_context_precision_drop: Optional[float] = None
+    max_context_recall_drop: Optional[float] = None
+    min_absolute_faithfulness: Optional[float] = None
+    min_absolute_context_precision: Optional[float] = None
+    min_absolute_context_recall: Optional[float] = None
+
+    @model_validator(mode="after")
+    def _normalize_legacy_aliases(self) -> "QualityCriteriaInput":
+        fset = self.model_fields_set
+        if "min_faithfulness" not in fset:
+            if self.min_absolute_faithfulness is not None:
+                self.min_faithfulness = self.min_absolute_faithfulness
+            elif self.max_faithfulness_drop is not None:
+                self.min_faithfulness = max(0.0, round(0.80 - float(self.max_faithfulness_drop), 4))
+        if "min_context_precision" not in fset:
+            if self.min_absolute_context_precision is not None:
+                self.min_context_precision = self.min_absolute_context_precision
+            elif self.max_context_precision_drop is not None:
+                self.min_context_precision = max(0.0, round(0.80 - float(self.max_context_precision_drop), 4))
+        if "min_context_recall" not in fset:
+            if self.min_absolute_context_recall is not None:
+                self.min_context_recall = self.min_absolute_context_recall
+            elif self.max_context_recall_drop is not None:
+                self.min_context_recall = max(0.0, round(0.80 - float(self.max_context_recall_drop), 4))
+        drops = [
+            d
+            for d in (
+                self.max_faithfulness_drop,
+                self.max_context_precision_drop,
+                self.max_context_recall_drop,
+            )
+            if d is not None
+        ]
+        if "max_regression_vs_foundation" not in fset and drops:
+            self.max_regression_vs_foundation = max(0.0, float(max(drops)))
+        return self
 
 
 class EquivalenceCriteriaInput(BaseModel):

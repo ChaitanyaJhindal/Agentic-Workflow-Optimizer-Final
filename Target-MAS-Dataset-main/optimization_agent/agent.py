@@ -90,6 +90,7 @@ class OptimizationDiscoveryAgent:
         workflow_id: str,
         evidence_dir: Optional[str] = None,
         target_model: str = "openai/gpt-oss-120b",
+        reports_dir: Optional[str] = None,
     ) -> OptimizationAgentState:
         """
         Execute the end-to-end optimization discovery pipeline for a target workflow.
@@ -97,6 +98,7 @@ class OptimizationDiscoveryAgent:
         initial_state: OptimizationAgentState = {
             "workflow_id": workflow_id,
             "evidence_dir": evidence_dir,
+            "reports_dir": reports_dir,
             "target_model": target_model,
             "stage_status": {},
             "retrieval_errors": [],
@@ -124,6 +126,7 @@ class OptimizationDiscoveryAgent:
         target_model: str = "openai/gpt-oss-120b",
         thread_id: Optional[str] = None,
         checkpointer: Optional[Any] = None,
+        reports_dir: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Execute Stages 1-13 + review preparation and pause before user approval.
@@ -136,6 +139,7 @@ class OptimizationDiscoveryAgent:
         initial_state: OptimizationAgentState = {
             "workflow_id": workflow_id,
             "evidence_dir": evidence_dir,
+            "reports_dir": reports_dir,
             "target_model": target_model,
             "stage_status": {},
             "retrieval_errors": [],

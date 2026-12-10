@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Optional, Set
 
+from awo.indexing.budget_packer import minified_json, pack_agent_evidence_card
 from optimization_agent.consolidation.groq_client import GroqConsolidationClient
 from optimization_agent.consolidation.token_budget import extract_agent_static_prompt
 
@@ -64,64 +65,24 @@ def build_agent_classification_payload(
     execution_evidence: Dict[str, Any],
     agent_run_comparisons: Dict[str, Any],
 ) -> Dict[str, Any]:
-    """Assemble grounded MCP evidence payload for Stage 3 LLM responsibility detection."""
+    """Assemble compact, deduplicated evidence card (~75% fewer tokens than raw dumps)."""
     prof = profile_map.get(agent_id, {})
     prompt_text, prompt_source = extract_agent_static_prompt(agent_id, prompt_metrics_map, profile_map)
-
-    tasks_raw = prof.get("tasks", []) or []
-    task_descriptions = [
-        {
-            "task_name": t.get("task_name"),
-            "description": (t.get("description") or "")[:1500],
-            "expected_output": (t.get("expected_output") or "")[:600],
-        }
-        for t in tasks_raw
-        if isinstance(t, dict)
-    ]
-
     ee = execution_evidence.get(agent_id, {}) if isinstance(execution_evidence, dict) else {}
-    sample_out = ee.get("sample_outputs")
-    if isinstance(sample_out, (dict, list)):
-        sample_out_str = json.dumps(sample_out)[:1000]
-    elif isinstance(sample_out, str):
-        sample_out_str = sample_out[:1000]
-    else:
-        sample_out_str = None
-
-    sample_in = ee.get("sample_inputs")
-    if isinstance(sample_in, (dict, list)):
-        sample_in_str = json.dumps(sample_in)[:600]
-    elif isinstance(sample_in, str):
-        sample_in_str = sample_in[:600]
-    else:
-        sample_in_str = None
-
     comp = agent_run_comparisons.get(agent_id, {}) if isinstance(agent_run_comparisons, dict) else {}
-
-    return {
-        "agent_id": agent_id,
-        "role": prof.get("role"),
-        "goal": prof.get("goal"),
-        "backstory": prof.get("backstory"),
-        "declared_responsibilities": prof.get("declared_responsibilities"),
-        "task_description": task_descriptions,
-        "input_output_contracts": {
-            "declared_inputs": prof.get("declared_inputs", []),
-            "declared_outputs": prof.get("declared_outputs", []),
-        },
-        "dependencies": {
-            "upstream": sorted(dep_parents_map.get(agent_id, set())),
-            "downstream": sorted(dep_children_map.get(agent_id, set())),
-        },
-        "prompt_text": prompt_text[:2500] if prompt_text else None,
-        "prompt_source": prompt_source,
-        "execution_evidence": {
-            "observed_execution_orders": ee.get("observed_execution_orders"),
-            "sample_inputs_snippet": sample_in_str,
-            "sample_outputs_snippet": sample_out_str,
-            "runs_compared_count": comp.get("runs_compared_count"),
-        },
-    }
+    card = pack_agent_evidence_card(
+        agent_id=agent_id,
+        profile=prof,
+        prompt_text=prompt_text or "",
+        upstream=sorted(dep_parents_map.get(agent_id, set())),
+        downstream=sorted(dep_children_map.get(agent_id, set())),
+        execution_evidence=ee,
+        max_chars=1600,
+    )
+    card["declared_responsibilities"] = card.pop("responsibilities", "")
+    card["prompt_source"] = prompt_source
+    card["runs_compared_count"] = comp.get("runs_compared_count")
+    return card
 
 
 def validate_classification_output(
@@ -275,9 +236,61 @@ def validate_classification_output(
     }
 
 
+def _try_jev_validator_fastpass(agent_id: str, payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Cheap JEV (`typesafe/jev-1.14`) fast-pass on clear validator vs primary-execution agents."""
+    try:
+        from optimization_agent.model_selection.jev_client import call_jev
+        jev_res = call_jev(
+            {"agent_evidence": payload},
+            {
+                "is_independent_validator": {
+                    "type": "noul",
+                    "instructions": (
+                        "True ONLY if this agent primarily performs independent validation, auditing, "
+                        "compliance gating, or QA sign-off over upstream agent outputs (NOT initial extraction/analysis)."
+                    ),
+                }
+            },
+            timeout=12,
+        )
+        ans = (jev_res.get("answers") or {}).get("is_independent_validator") or {}
+        probs = ans.get("probabilities") or {}
+        t_prob = float(probs.get("true", ans.get("confidence", 0.0) if ans.get("value") is True else 0.0))
+        f_prob = float(probs.get("false", 1.0 - t_prob if probs else 0.0))
+        if t_prob >= 0.85:
+            return validate_classification_output(
+                agent_id,
+                {
+                    "agent_id": agent_id,
+                    "responsibility_type": "independent_validation_verification",
+                    "is_independent_validator": True,
+                    "classification_confidence": round(t_prob, 4),
+                    "evidence": [f"JEV fast-pass ({t_prob:.2f}): independent verification role"],
+                    "reasoning": "Classified as independent validator via fast JEV pre-screen.",
+                    "consolidation_restrictions": ["never_consolidate_with_execution_agent"],
+                },
+            )
+        if f_prob >= 0.88:
+            return validate_classification_output(
+                agent_id,
+                {
+                    "agent_id": agent_id,
+                    "responsibility_type": "execution_extraction_transformation_analysis_synthesis",
+                    "is_independent_validator": False,
+                    "classification_confidence": round(f_prob, 4),
+                    "evidence": [f"JEV fast-pass ({f_prob:.2f}): primary execution agent"],
+                    "reasoning": "Classified as primary execution/transformation agent via fast JEV pre-screen.",
+                    "consolidation_restrictions": [],
+                },
+            )
+    except Exception:
+        return None
+    return None
+
+
 def classify_agents_with_groq(
     agent_ids: List[str],
-    groq_client: GroqConsolidationClient,
+    groq_client: Any,
     profile_map: Dict[str, Dict[str, Any]],
     prompt_metrics_map: Dict[str, Dict[str, Any]],
     dep_parents_map: Dict[str, Set[str]],
@@ -285,9 +298,13 @@ def classify_agents_with_groq(
     execution_evidence: Dict[str, Any],
     agent_run_comparisons: Dict[str, Any],
 ) -> Dict[str, Dict[str, Any]]:
-    """Run Stage 3 Groq classification and deterministic validation on unique candidate agents."""
+    """Run Stage 3 JEV-first + compact OpenRouter/Groq classification on unique candidate agents."""
     results: Dict[str, Dict[str, Any]] = {}
     seen: Set[str] = set()
+    use_jev_fastpass = (
+        getattr(groq_client, "_chat_completion_fn", None) is None
+        and getattr(groq_client, "provider_name", "groq") == "openrouter"
+    )
 
     for aid in agent_ids:
         if aid in seen:
@@ -303,9 +320,15 @@ def classify_agents_with_groq(
             execution_evidence=execution_evidence,
             agent_run_comparisons=agent_run_comparisons,
         )
+        if use_jev_fastpass:
+            fast = _try_jev_validator_fastpass(aid, payload)
+            if fast is not None:
+                results[aid] = fast
+                continue
+
         user_prompt = (
-            "Classify the operational responsibility of the following MAS agent using the evidence JSON below.\n"
-            f"{json.dumps(payload, indent=2)}"
+            "Classify the operational responsibility of this agent using compact JSON evidence:\n"
+            f"{minified_json(payload)}"
         )
         raw_resp, err = groq_client.call_json(CLASSIFICATION_SYSTEM_PROMPT, user_prompt, temperature=0.0)
         results[aid] = validate_classification_output(aid, raw_resp, error=err)

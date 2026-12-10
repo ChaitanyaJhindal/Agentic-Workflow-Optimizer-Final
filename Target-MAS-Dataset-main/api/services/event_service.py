@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -14,6 +15,18 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
 from optimization_agent.key_manager import GroqKeyManager, get_default_key_manager
+
+_SECRET_TOKEN_RE = re.compile(
+    r"\b(?:gsk_[A-Za-z0-9]{10,}|sk-or-v1-[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{16,})\b"
+    r"|Bearer\s+[A-Za-z0-9._-]{16,}"
+)
+
+
+def _scrub_secret_tokens(text: str) -> str:
+    return _SECRET_TOKEN_RE.sub(
+        lambda m: "Bearer [REDACTED_SECRET]" if m.group(0).startswith("Bearer ") else "[REDACTED_SECRET]",
+        text,
+    )
 
 
 class EventService:
@@ -40,7 +53,8 @@ class EventService:
             "agent_id": event.get("agent_id"),
             "payload": event.get("payload") or {},
         }
-        sanitized = json.loads(self.key_mgr.sanitize_text(json.dumps(normalized, default=str)))
+        sanitized_text = _scrub_secret_tokens(self.key_mgr.sanitize_text(json.dumps(normalized, default=str)))
+        sanitized = json.loads(sanitized_text)
 
         with self._lock:
             buf = self._history.setdefault(exp_id, [])

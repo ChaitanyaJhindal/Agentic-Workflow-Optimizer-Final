@@ -354,6 +354,10 @@ def segment_sequential_chain(
             )
             return [(list(subchain), over_50, depth, reason)]
 
+        if len(subchain) == 2 and depth == 0 and total_chain > 0:
+            if max(agent_contrib[a] for a in subchain) <= (0.75 * total_chain + 1e-9):
+                return [(list(subchain), False, depth, "two_agent_chain_preserved")]
+
         # Rule 6: Isolate any single agent contributing > 50% of the original chain
         for idx, aid in enumerate(subchain):
             if agent_contrib[aid] > (0.50 * total_chain + 1e-9):

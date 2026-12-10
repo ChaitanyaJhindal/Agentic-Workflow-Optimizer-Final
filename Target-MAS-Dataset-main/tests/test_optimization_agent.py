@@ -396,10 +396,10 @@ def test_checkpoint_5_key_distribution_and_masking():
 # Checkpoint 6: End-to-End Execution on Target MAS (contract_review)
 # =============================================================================
 
-def test_checkpoint_6_end_to_end_contract_review():
+def test_checkpoint_6_end_to_end_contract_review(tmp_path: Path):
     """Execute complete 13-node LangGraph pipeline on contract_review and verify generated reports."""
     agent = OptimizationDiscoveryAgent()
-    state = agent.run("contract_review")
+    state = agent.run("contract_review", reports_dir=str(tmp_path))
 
     # Verify all 13 stages completed
     stage_status = state.get("stage_status", {})
@@ -422,12 +422,9 @@ def test_checkpoint_6_end_to_end_contract_review():
         assert stage_name in stage_status, f"Missing stage {stage_name}"
         assert stage_status[stage_name] == "completed", f"Stage {stage_name} did not complete: {stage_status[stage_name]}"
 
-    # Verify reports generated on disk
-    json_path = Path("Target-MAS-Dataset-main/reports/contract_review_optimization_report.json")
-    md_path = Path("Target-MAS-Dataset-main/reports/contract_review_optimization_report.md")
-    if not json_path.exists():
-        json_path = Path("reports/contract_review_optimization_report.json")
-        md_path = Path("reports/contract_review_optimization_report.md")
+    # Verify reports generated in isolated output directory
+    json_path = tmp_path / "contract_review_optimization_report.json"
+    md_path = tmp_path / "contract_review_optimization_report.md"
 
     assert json_path.exists(), f"JSON report file not found at {json_path}"
     assert md_path.exists(), f"Markdown report file not found at {md_path}"

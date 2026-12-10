@@ -66,6 +66,7 @@ def detect_conflicts(approved_candidates: List[Dict[str, Any]]) -> Tuple[List[Di
     model_targets: Dict[str, Tuple[str, str]] = {}  # agent_id -> (cid, model_spec)
     prompt_targets: Dict[str, str] = {}  # agent_id -> cid
     handoff_edges: Dict[str, str] = {}  # "producer->consumer" -> cid
+    parallel_targets: Dict[str, str] = {}  # agent_id -> cid
 
     # Check within agent_consolidation first
     for cand in approved_candidates:
@@ -104,7 +105,20 @@ def detect_conflicts(approved_candidates: List[Dict[str, Any]]) -> Tuple[List[Di
                         "consolidation_target_conflict",
                     )
 
-        if dim == "model_selection":
+        if dim == "workflow_parallelization":
+            for aid in targets:
+                if aid in parallel_targets and parallel_targets[aid] != cid:
+                    prev_cid = parallel_targets[aid]
+                    _flag_pair(
+                        prev_cid,
+                        cid,
+                        f"Overlapping parallelization group targets agent '{aid}' across {prev_cid} and {cid}.",
+                        "overlapping_parallel_group",
+                    )
+                else:
+                    parallel_targets[aid] = cid
+
+        elif dim == "model_selection":
             proposed = str(ModelSelectionExecutor._resolve_proposed_model(cand) or "")
             for aid in targets:
                 if aid in model_targets:
@@ -135,6 +149,18 @@ def detect_conflicts(approved_candidates: List[Dict[str, Any]]) -> Tuple[List[Di
         elif dim == "communication_data_handoff":
             prod = supp.get("producer_agent") or (targets[0] if len(targets) >= 1 else None)
             cons = supp.get("consumer_agent") or (targets[1] if len(targets) >= 2 else None)
+            flagged_cons_cids: Set[str] = set()
+            for ep in (prod, cons):
+                if ep and ep in consolidated_agents:
+                    cons_cid = consolidated_agents[ep]
+                    if cons_cid not in flagged_cons_cids:
+                        flagged_cons_cids.add(cons_cid)
+                        _flag_pair(
+                            cons_cid,
+                            cid,
+                            f"Handoff endpoint '{ep}' in '{cid}' is consolidated by '{cons_cid}'.",
+                            "consolidation_handoff_conflict",
+                        )
             if prod and cons:
                 edge_key = f"{prod}->{cons}"
                 if edge_key in handoff_edges and handoff_edges[edge_key] != cid:

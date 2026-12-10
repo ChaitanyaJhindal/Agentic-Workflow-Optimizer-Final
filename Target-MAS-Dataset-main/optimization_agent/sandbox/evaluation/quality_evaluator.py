@@ -16,7 +16,9 @@ from __future__ import annotations
 import json
 from typing import Any, Callable, Dict, List, Optional
 
+from awo.indexing.budget_packer import clip_on_line_boundary, minified_json, summarize_value
 from optimization_agent.key_manager import GroqKeyManager, get_default_key_manager
+from optimization_agent.llm_client import get_optimizer_llm_client
 from optimization_agent.sandbox.runtime.runner import (
     _calculate_recruitment_match_score,
     _extract_json_dict,
@@ -214,6 +216,48 @@ def _evaluate_deterministic_checks(
     }
 
 
+def _pack_quality_prompt(
+    agent_id: str,
+    output: Dict[str, Any],
+    workflow_input: Optional[Dict[str, Any]],
+    upstream_outputs: Optional[Dict[str, Any]],
+    agent_spec: Optional[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Output-first budget packing: guarantees full `agent_output` visibility ahead of upstream summaries."""
+    spec = agent_spec or {}
+    declared_in = set(str(x) for x in (spec.get("declared_inputs") or []))
+    up_raw = upstream_outputs or {}
+    up_compact = {
+        k: summarize_value(v, max_cell_chars=240)
+        for k, v in up_raw.items()
+        if not declared_in or k in declared_in or len(up_raw) <= 4
+    }
+    wf_compact = {
+        k: summarize_value(v, max_cell_chars=160)
+        for k, v in list((workflow_input or {}).items())[:10]
+    }
+    out_text = clip_on_line_boundary(minified_json(output), 2200)
+    return {
+        "task": "Evaluate MAS agent output quality conservatively. Never rubber-stamp.",
+        "agent_id": agent_id,
+        "role": summarize_value(spec.get("role"), 120),
+        "goal": summarize_value(spec.get("goal"), 180),
+        "agent_output": out_text,
+        "upstream_summary": up_compact,
+        "workflow_input_summary": wf_compact,
+        "required_json_keys": [
+            "correctness",
+            "completeness",
+            "consistency",
+            "instruction_adherence",
+            "semantic_quality",
+            "identified_issues",
+            "rationale",
+        ],
+        "allowed_verdicts": ["passed", "failed", "unavailable"],
+    }
+
+
 def _run_llm_judge(
     *,
     workflow_id: str,
@@ -234,6 +278,15 @@ def _run_llm_judge(
             agent_spec=agent_spec or {},
         )
 
+    prompt = _pack_quality_prompt(agent_id, output, workflow_input, upstream_outputs, agent_spec)
+    sys_msg = "You are a strict QA evaluator for multi-agent outputs. Return JSON only."
+    usr_msg = minified_json(prompt)
+
+    opt_client = get_optimizer_llm_client("quality_judge", key_manager=key_mgr, model="openai/gpt-oss-20b" if key_mgr else None)
+    if getattr(opt_client, "provider_name", "groq") == "openrouter":
+        parsed, _ = opt_client.call_json(sys_msg, usr_msg, temperature=0.0, max_tokens=800)
+        return parsed
+
     mgr = key_mgr or get_default_key_manager()
     try:
         raw_key, _, _ = mgr.get_key_for_task("tradeoff_assessment")
@@ -244,34 +297,9 @@ def _run_llm_judge(
         from groq import Groq
 
         client = Groq(api_key=raw_key, timeout=20.0)
-        prompt = {
-            "task": "Evaluate MAS agent output quality conservatively. Never rubber-stamp.",
-            "agent_id": agent_id,
-            "role": (agent_spec or {}).get("role"),
-            "goal": (agent_spec or {}).get("goal"),
-            "workflow_input": workflow_input or {},
-            "upstream_outputs": upstream_outputs or {},
-            "agent_output": output,
-            "required_json_keys": [
-                "correctness",
-                "completeness",
-                "consistency",
-                "instruction_adherence",
-                "semantic_quality",
-                "identified_issues",
-                "rationale",
-            ],
-            "allowed_verdicts": ["passed", "failed", "unavailable"],
-        }
         resp = client.chat.completions.create(
             model="openai/gpt-oss-20b",
-            messages=[
-                {
-                    "role": "system",
-                    "content": "You are a strict QA evaluator for multi-agent outputs. Return JSON only.",
-                },
-                {"role": "user", "content": json.dumps(prompt, default=str)[:9000]},
-            ],
+            messages=[{"role": "system", "content": sys_msg}, {"role": "user", "content": usr_msg}],
             temperature=0.0,
             max_tokens=800,
             response_format={"type": "json_object"},

@@ -42,25 +42,38 @@ class ExperimentService:
         self._hydrate_saved_experiments()
 
     def _hydrate_saved_experiments(self) -> None:
-        for item in self.artifacts.scan_saved_experiments():
-            eid = item["experiment_id"]
-            self._records[eid] = {
-                "experiment_id": eid,
-                "workflow_id": item["workflow_id"],
-                "experiment_type": item["experiment_type"],
-                "status": "completed",
-                "created_at": item["created_at"],
-                "started_at": item["started_at"],
-                "completed_at": item["completed_at"],
-                "num_runs": item["num_runs"],
-                "selected_dimensions": None,
-                "current_phase": "completed",
-                "error": None,
-                "experiment_dir": item["experiment_dir"],
-                "json_report_path": item["json_report_path"],
-                "markdown_report_path": item["markdown_report_path"],
-                "has_results": True,
-            }
+        scanned = self.artifacts.scan_saved_experiments()
+        with self._lock:
+            for item in scanned:
+                eid = item["experiment_id"]
+                existing = self._records.get(eid)
+                if existing is not None and existing.get("status") in ("queued", "running"):
+                    continue
+                raw_rep = item.get("raw_report") or {}
+                sel_dims = (
+                    (existing.get("selected_dimensions") if existing else None)
+                    or item.get("selected_dimensions")
+                    or raw_rep.get("selected_dimensions")
+                    or (raw_rep.get("phase_b_variable_dimensions") or {}).get("executed_dimensions")
+                    or raw_rep.get("executed_dimensions")
+                )
+                self._records[eid] = {
+                    "experiment_id": eid,
+                    "workflow_id": item["workflow_id"],
+                    "experiment_type": item["experiment_type"],
+                    "status": "completed",
+                    "created_at": item["created_at"],
+                    "started_at": item["started_at"],
+                    "completed_at": item["completed_at"],
+                    "num_runs": item["num_runs"],
+                    "selected_dimensions": sel_dims,
+                    "current_phase": "completed",
+                    "error": None,
+                    "experiment_dir": item["experiment_dir"],
+                    "json_report_path": item["json_report_path"],
+                    "markdown_report_path": item["markdown_report_path"],
+                    "has_results": True,
+                }
 
     def list_experiments(self, workflow_id: Optional[str] = None) -> List[Dict[str, Any]]:
         self._hydrate_saved_experiments()

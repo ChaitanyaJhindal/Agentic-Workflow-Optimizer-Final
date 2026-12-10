@@ -10,6 +10,7 @@ Rules:
 """
 
 from typing import Tuple, Any, Optional, Dict
+import threading
 import litellm
 from common.settings import MANDATORY_MODEL
 from common.api_key_manager import get_key_for_agent
@@ -48,12 +49,16 @@ def create_groq_llm_for_agent(agent_id: str) -> Tuple[Any, str]:
     return llm, safe_id
 
 
-def get_llm(agent_id: Optional[str] = None) -> Any:
+def get_llm(agent_id: Optional[str] = None, api_key: Optional[str] = None) -> Any:
     """Retrieve or create an LLM instance."""
+    if api_key:
+        from crewai import LLM
+        return LLM(model=f"groq/{MANDATORY_MODEL}", api_key=api_key, temperature=0.1)
+
     if agent_id:
         llm, _ = create_groq_llm_for_agent(agent_id)
         return llm
-    
+
     from crewai import LLM
     import os
     raw_key = os.getenv("GROQ_API_KEY_5") or os.getenv("GROQ_API_KEY_1") or os.getenv("GROQ_API_KEY")
@@ -314,31 +319,39 @@ class RunMetricsTracker:
     """Thread-safe real-time LLM call and token consumption accumulator."""
 
     def __init__(self):
+        self._lock = threading.Lock()
         self.reset()
 
     def reset(self):
-        self.llm_call_count = 0
-        self.prompt_tokens = 0
-        self.completion_tokens = 0
-        self.total_tokens = 0
+        with self._lock:
+            self.llm_call_count = 0
+            self.prompt_tokens = 0
+            self.completion_tokens = 0
+            self.total_tokens = 0
 
     def record_usage(self, prompt: int, completion: int, total: int):
-        self.llm_call_count += 1
-        self.prompt_tokens += prompt
-        self.completion_tokens += completion
-        self.total_tokens += total
+        with self._lock:
+            self.llm_call_count += 1
+            self.prompt_tokens += prompt
+            self.completion_tokens += completion
+            self.total_tokens += total
 
     def snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            llm_call_count = self.llm_call_count
+            prompt_tokens = self.prompt_tokens
+            completion_tokens = self.completion_tokens
+            total_tokens = self.total_tokens
         prompt_rate = 0.59 / 1_000_000
         completion_rate = 0.79 / 1_000_000
-        cost = (self.prompt_tokens * prompt_rate) + (self.completion_tokens * completion_rate)
-        has_calls = self.llm_call_count > 0
+        cost = (prompt_tokens * prompt_rate) + (completion_tokens * completion_rate)
+        has_calls = llm_call_count > 0
         return {
-            "llm_call_count": self.llm_call_count,
+            "llm_call_count": llm_call_count,
             "token_usage": {
-                "prompt_tokens": self.prompt_tokens,
-                "completion_tokens": self.completion_tokens,
-                "total_tokens": self.total_tokens,
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "total_tokens": total_tokens,
                 "is_available": has_calls,
             },
             "estimated_cost_usd": round(cost, 6) if has_calls else None,
@@ -384,7 +397,7 @@ def save_run_result(result: WorkflowExecutionResult) -> Path:
     with open(summary_file, "a", encoding="utf-8") as f:
         f.write(json.dumps(summary_entry) + "\n")
 
-    return root_run_file
+    return sub_run_file
 
 
 def print_run_summary(result: WorkflowExecutionResult):

@@ -1,4 +1,4 @@
-export type NavTab = 'office' | 'experiments' | 'quality_lab' | 'performance_review' | 'reports';
+export type NavTab = 'office' | 'experiments' | 'quality_lab' | 'performance_review' | 'reports' | 'enterprise';
 
 export type OptimizationDimension =
   | 'communication_data_handoff'
@@ -139,6 +139,11 @@ export interface ExperimentStartRequest {
     max_regression_vs_foundation?: number;
   };
   quality_criteria?: {
+    min_faithfulness?: number;
+    min_context_precision?: number;
+    min_context_recall?: number;
+    max_regression_vs_foundation?: number;
+    require_all_metrics_available?: boolean;
     max_faithfulness_drop?: number;
     max_context_precision_drop?: number;
     max_context_recall_drop?: number;

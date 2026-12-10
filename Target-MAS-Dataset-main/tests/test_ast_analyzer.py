@@ -37,10 +37,12 @@ class TestASTWorkflowAnalyzer(unittest.TestCase):
         cls.discovered = cls.orchestrator.discover_workflows(cls.agents_dir)
 
     def test_discover_all_10_workflows(self):
-        """Verify exactly 10 workflow directories are discovered."""
-        self.assertEqual(len(self.discovered), 10, f"Expected 10 workflows, got {len(self.discovered)}")
+        """Verify all 10 core workflow directories plus optional synthetic benchmark are discovered."""
         names = {d.name for d in self.discovered}
-        self.assertEqual(names, set(EXPECTED_WORKFLOW_AGENT_COUNTS.keys()))
+        expected_core = set(EXPECTED_WORKFLOW_AGENT_COUNTS.keys())
+        self.assertTrue(expected_core.issubset(names), f"Missing core workflows: {expected_core - names}")
+        self.assertEqual(len(self.discovered), 11, f"Expected 11 workflows (10 core + synthetic), got {len(self.discovered)}")
+        self.assertEqual(names, expected_core | {"order_fulfillment_synthetic"})
 
     def test_workflow_analysis_sample(self):
         """Verify single workflow analysis on invoice_processing produces valid results."""
@@ -55,11 +57,11 @@ class TestASTWorkflowAnalyzer(unittest.TestCase):
         self.assertGreater(report.estimated_tokens, 0)
 
     def test_workflow_orchestrator_batch(self):
-        """Verify batch orchestrator processes discovered workflows."""
+        """Verify batch orchestrator processes all discovered workflows."""
         summary = self.orchestrator.process_all_workflows(self.agents_dir, write_output=False)
-        self.assertEqual(summary.total_workflows, 10)
+        self.assertEqual(summary.total_workflows, 11)
         self.assertEqual(summary.failed_workflows, 0)
-        self.assertGreaterEqual(summary.successful_workflows, 8)
+        self.assertGreaterEqual(summary.successful_workflows, 9)
 
 
 if __name__ == "__main__":

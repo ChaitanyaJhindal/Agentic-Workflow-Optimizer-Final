@@ -39,6 +39,7 @@ class OptimizationAgentState(TypedDict, total=False):
     # Inputs
     workflow_id: str
     evidence_dir: Optional[str]
+    reports_dir: Optional[str]
     target_model: str
     model_context_window: Optional[int]
 

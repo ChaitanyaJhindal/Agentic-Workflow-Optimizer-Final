@@ -12,6 +12,7 @@ import re
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from optimization_agent.consolidation.groq_client import GroqConsolidationClient
+from optimization_agent.llm_client import get_optimizer_llm_client
 from optimization_agent.consolidation.token_budget import (
     extract_agent_static_prompt,
     resolve_model_context_window,
@@ -61,13 +62,12 @@ class PromptOptimizationEngine:
         self.groq_client = groq_client
         self.model = model
 
-    def _get_groq_client(self, baseline_model: Optional[str]) -> GroqConsolidationClient:
-        if self.groq_client is not None:
-            return self.groq_client
-        return GroqConsolidationClient(
+    def _get_groq_client(self, baseline_model: Optional[str]) -> Any:
+        return get_optimizer_llm_client(
+            "prompt_optimization",
             key_manager=self.key_mgr,
+            groq_client=self.groq_client,
             model=self.model or baseline_model or "openai/gpt-oss-120b",
-            task_type="prompt_optimization",
         )
 
     def _build_targets(

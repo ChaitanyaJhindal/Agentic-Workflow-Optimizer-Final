@@ -263,6 +263,11 @@ def _match_one_trace_to_dataset(
         "sku_id",
         "application_id",
         "candidate_id",
+        "employee_id",
+        "case_id",
+        "competitor_id",
+        "doc_id",
+        "runbook_id",
         "record_id",
         "id",
     ]
@@ -423,11 +428,21 @@ def _compute_historical_metrics(
     m120 = MODEL_CATALOG["openai/gpt-oss-120b"]
 
     for t in ok_traces:
-        run_cat_cost: Optional[float] = None
-        if t.get("prompt_tokens") is not None and t.get("completion_tokens") is not None:
+        agent_cat_costs: List[float] = []
+        for ex in t.get("agent_executions") or []:
+            if isinstance(ex, dict) and ex.get("prompt_tokens") is not None and ex.get("completion_tokens") is not None:
+                spec = MODEL_CATALOG.get(str(ex.get("model") or t.get("model") or "openai/gpt-oss-120b"), m120)
+                agent_cat_costs.append(
+                    (float(ex["prompt_tokens"]) / 1_000_000.0) * float(spec["input_price_per_million_usd"])
+                    + (float(ex["completion_tokens"]) / 1_000_000.0) * float(spec["output_price_per_million_usd"])
+                )
+        if agent_cat_costs:
+            run_catalog_costs.append(sum(agent_cat_costs))
+        elif t.get("prompt_tokens") is not None and t.get("completion_tokens") is not None:
+            spec = MODEL_CATALOG.get(str(t.get("model") or "openai/gpt-oss-120b"), m120)
             run_cat_cost = (
-                (float(t["prompt_tokens"]) / 1_000_000.0) * float(m120["input_price_per_million_usd"])
-                + (float(t["completion_tokens"]) / 1_000_000.0) * float(m120["output_price_per_million_usd"])
+                (float(t["prompt_tokens"]) / 1_000_000.0) * float(spec["input_price_per_million_usd"])
+                + (float(t["completion_tokens"]) / 1_000_000.0) * float(spec["output_price_per_million_usd"])
             )
             run_catalog_costs.append(run_cat_cost)
 

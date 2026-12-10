@@ -3,14 +3,14 @@
     "workflow_id": "invoice_processing",
     "workflow_name": "invoice_processing",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-11-24T19:33:01.163351+00:00",
+    "generated_at": "2026-12-10T12:33:02.394287+00:00",
     "traces_discovered": 30,
     "traces_processed": 30,
     "traces_failed": 0,
     "input_files": {
-      "workflow_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\invoice_processing\\workflow.json",
-      "workflow_context_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\invoice_processing\\workflow_context.json",
-      "traces_directory": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Ingestion_Traces_final\\Ingestion_Traces\\invoice_processing",
+      "workflow_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\invoice_processing\\workflow.json",
+      "workflow_context_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\invoice_processing\\workflow_context.json",
+      "traces_directory": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Ingestion_Traces_final\\Ingestion_Traces\\invoice_processing",
       "trace_files": [
         "live_20261031_130455_trace01.json",
         "live_20261031_130649_trace02.json",
@@ -287,15 +287,15 @@
   },
   "static_implementation_context": {
     "source_files": [
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      ""
+      "approval_recommendation_agent.py",
+      "duplicate_detection_agent.py",
+      "exception_analysis_agent.py",
+      "final_review_agent.py",
+      "invoice_extraction_agent.py",
+      "invoice_validation_agent.py",
+      "po_matching_agent.py",
+      "policy_compliance_agent.py",
+      "workflow.py"
     ],
     "agents": [
       {
@@ -305,7 +305,7 @@
         "backstory": "An executive accounts payable controller applying strict fiduciary oversight to payment approvals.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_approval_recommendation_agent_1",
             "description": "f\"Formulate a structured approval recommendation for this invoice.\\nConsolidated Evidence from all preceding stages:\\n{json.dumps(consolidated_evidence, indent=2)}\\n\\nDeterministic Decision Guidance:\\n{json.dumps(rule_guidance, indent=2)}\\n\\nInstructions:\\n1. Select outcome: 'recommended_for_approval', 'rejected', or 'needs_review'.\\n2. Provide explicit justification referencing PO match status, policy IDs, math audit, and duplicate findings.\\n3. Note: NEVER execute real financial transactions.\\nReturn strictly valid JSON with keys: 'recommendation' ('recommended_for_approval', 'rejected', or 'needs_review'), 'justification', and 'conditions'.\"",
             "expected_output": "Strictly valid JSON containing recommendation, justification, and conditions.",
             "tools": []
@@ -337,7 +337,7 @@
         "backstory": "An AP forensic specialist focused on identifying redundant billing and matching invoice histories.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_duplicate_detection_agent_1",
             "description": "f\"Perform duplicate screening on this invoice.\\nCurrent Invoice:\\n{json.dumps(invoice_data, indent=2)}\\n\\nDeterministic Historical Match Scan:\\n{json.dumps(dup_audit, indent=2)}\\n\\nInstructions:\\n1. Evaluate whether this invoice is an exact duplicate, potential duplicate, or original billing.\\n2. Cite matching historical invoice IDs and field comparisons.\\nReturn strictly valid JSON with keys: 'duplicate_status' ('NONE', 'POTENTIAL_DUPLICATE', 'EXACT_DUPLICATE'), 'matching_records', and 'risk_assessment'.\"",
             "expected_output": "Strictly valid JSON containing duplicate_status, matching_records, and risk_assessment.",
             "tools": []
@@ -369,7 +369,7 @@
         "backstory": "A senior risk analyst evaluating edge cases, discrepancies, and policy violations in payment workflows.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_exception_analysis_agent_1",
             "description": "f\"Analyze all upstream findings for accounts payable exceptions.\\nConsolidated Evidence:\\n{json.dumps(upstream_evidence, indent=2)}\\n\\nTasks:\\n1. Consolidate math discrepancies, PO mismatch findings, policy violations, and duplicate alerts.\\n2. Assign an exception severity to each issue ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL').\\n3. Note whether any exceptions are resolvable with further human review or are fatal blockers.\\nReturn strictly valid JSON with keys: 'has_exceptions', 'exception_count', 'critical_exceptions', and 'detailed_exceptions'.\"",
             "expected_output": "Strictly valid JSON containing has_exceptions, exception_count, critical_exceptions, and detailed_exceptions.",
             "tools": []
@@ -400,7 +400,7 @@
         "backstory": "The final executive gatekeeper ensuring audit trails are complete, robust, and mathematically sound.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_final_review_agent_invoice_1",
             "description": "f\"Perform the final comprehensive review of this accounts payable workflow execution.\\nComplete Audit Trail:\\n{json.dumps(all_stage_results, indent=2)}\\n\\nTasks:\\n1. Verify that the recommendation aligns with math validation, PO matching, policy checks, and duplicate findings.\\n2. Confirm there are no unaddressed critical exceptions.\\n3. Generate the final structured AP review report.\\nOutput strictly valid JSON with keys: 'workflow_status' ('COMPLETED'), 'invoice_id', 'final_recommendation', 'risk_level', 'summary_report', and 'audit_findings'.\"",
             "expected_output": "Strictly valid JSON containing workflow_status, invoice_id, final_recommendation, risk_level, summary_report, and audit_findings.",
             "tools": []
@@ -431,7 +431,7 @@
         "backstory": "An expert document processor specialized in parsing accounts payable documents into structured formats.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_invoice_extraction_agent_1",
             "description": "f\"Analyze the following synthetic invoice and extract its structured fields.\\nRaw Invoice Input:\\n{json.dumps(invoice_data, indent=2)}\\n\\nTasks:\\n1. Extract: invoice_number, supplier_id, supplier_name, po_reference, invoice_date, due_date, currency.\\n2. Extract line_items with description, quantity, unit_price, line_total.\\n3. Extract subtotal, tax, discount, and total_amount.\\n4. Identify any missing, ambiguous, or inconsistent fields.\\nOutput strictly valid JSON with keys: 'extracted_invoice' and 'extraction_flags'.\"",
             "expected_output": "Strictly valid JSON containing extracted_invoice and extraction_flags.",
             "tools": []
@@ -462,7 +462,7 @@
         "backstory": "A meticulous compliance auditor specializing in accounts payable fraud and mathematical discrepancy detection.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_invoice_validation_agent_1",
             "description": "f\"Perform structured validation of this invoice.\\nInvoice Data:\\n{json.dumps(invoice_data, indent=2)}\\n\\nVerified Deterministic Math Audit from Python:\\n{json.dumps(math_audit, indent=2)}\\n\\nInstructions:\\n1. Check if all required fields are present (supplier, dates, line items, totals).\\n2. Incorporate the deterministic arithmetic check results.\\n3. Note whether the invoice has valid arithmetic or critical math errors.\\nReturn strictly valid JSON with keys: 'validation_status' ('PASSED' or 'FAILED'), 'math_audit', and 'validation_errors'.\"",
             "expected_output": "Strictly valid JSON containing validation_status, math_audit, and validation_errors.",
             "tools": []
@@ -494,7 +494,7 @@
         "backstory": "An accounts payable specialist ensuring invoices only get paid if backed by approved purchase orders.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_po_matching_agent_1",
             "description": "f\"Reconcile this invoice against its corresponding purchase order.\\nInvoice Data:\\n{json.dumps(invoice_data, indent=2)}\\n\\nDeterministic PO Matching Results:\\n{json.dumps(po_match_result, indent=2)}\\n\\nInstructions:\\n1. Evaluate whether the invoice accurately matches the PO.\\n2. Detail all quantity, price, or supplier discrepancies.\\nReturn strictly valid JSON with keys: 'po_match_status', 'matched_po_id', 'discrepancies', and 'matching_confidence'.\"",
             "expected_output": "Strictly valid JSON containing po_match_status, matched_po_id, discrepancies, and matching_confidence.",
             "tools": []
@@ -526,7 +526,7 @@
         "backstory": "An uncompromising governance officer ensuring adherence to internal procurement policies and SOX controls.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_policy_compliance_agent_1",
             "description": "f\"Perform policy compliance review on this invoice.\\nInvoice Data:\\n{json.dumps(invoice_data, indent=2)}\\n\\nDeterministic Policy Audit:\\n{json.dumps(policy_audit, indent=2)}\\n\\nInstructions:\\n1. Evaluate policy violations and threshold conditions.\\n2. Explicitly cite each applied policy ID.\\n3. Classify whether infractions are fatal policy violations or flags requiring secondary sign-off.\\nReturn strictly valid JSON with keys: 'is_compliant', 'applied_policy_ids', 'violations', and 'compliance_summary'.\"",
             "expected_output": "Strictly valid JSON containing is_compliant, applied_policy_ids, violations, and compliance_summary.",
             "tools": []
@@ -552,7 +552,88 @@
         ]
       }
     ],
-    "invocation_relationships": [],
+    "invocation_relationships": [
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:invoice_extraction_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:invoice_validation_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:po_matching_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:policy_compliance_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:duplicate_detection_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:exception_analysis_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:approval_recommendation_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:final_review_agent_invoice",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      }
+    ],
     "data_handoffs": [],
     "conditional_branches": [],
     "tools_and_helpers": {
@@ -1580,51 +1661,51 @@
         "source": "multi_source"
       },
       {
-        "id": "task:approval_recommendation_agent_task",
+        "id": "task:task_approval_recommendation_agent_1",
         "type": "task",
-        "name": "approval_recommendation_agent_task",
+        "name": "task_approval_recommendation_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:duplicate_detection_agent_task",
+        "id": "task:task_duplicate_detection_agent_1",
         "type": "task",
-        "name": "duplicate_detection_agent_task",
+        "name": "task_duplicate_detection_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:exception_analysis_agent_task",
+        "id": "task:task_exception_analysis_agent_1",
         "type": "task",
-        "name": "exception_analysis_agent_task",
+        "name": "task_exception_analysis_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:final_review_agent_invoice_task",
+        "id": "task:task_final_review_agent_invoice_1",
         "type": "task",
-        "name": "final_review_agent_invoice_task",
+        "name": "task_final_review_agent_invoice_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:invoice_extraction_agent_task",
+        "id": "task:task_invoice_extraction_agent_1",
         "type": "task",
-        "name": "invoice_extraction_agent_task",
+        "name": "task_invoice_extraction_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:invoice_validation_agent_task",
+        "id": "task:task_invoice_validation_agent_1",
         "type": "task",
-        "name": "invoice_validation_agent_task",
+        "name": "task_invoice_validation_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:po_matching_agent_task",
+        "id": "task:task_po_matching_agent_1",
         "type": "task",
-        "name": "po_matching_agent_task",
+        "name": "task_po_matching_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:policy_compliance_agent_task",
+        "id": "task:task_policy_compliance_agent_1",
         "type": "task",
-        "name": "policy_compliance_agent_task",
+        "name": "task_policy_compliance_agent_1",
         "source": "statically_observed"
       },
       {
@@ -1667,7 +1748,7 @@
     "edges": [
       {
         "source": "agent:approval_recommendation_agent",
-        "target": "task:approval_recommendation_agent_task",
+        "target": "task:task_approval_recommendation_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1676,7 +1757,7 @@
       },
       {
         "source": "agent:duplicate_detection_agent",
-        "target": "task:duplicate_detection_agent_task",
+        "target": "task:task_duplicate_detection_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1685,7 +1766,7 @@
       },
       {
         "source": "agent:exception_analysis_agent",
-        "target": "task:exception_analysis_agent_task",
+        "target": "task:task_exception_analysis_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1694,7 +1775,7 @@
       },
       {
         "source": "agent:final_review_agent_invoice",
-        "target": "task:final_review_agent_invoice_task",
+        "target": "task:task_final_review_agent_invoice_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1703,7 +1784,7 @@
       },
       {
         "source": "agent:invoice_extraction_agent",
-        "target": "task:invoice_extraction_agent_task",
+        "target": "task:task_invoice_extraction_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1712,7 +1793,7 @@
       },
       {
         "source": "agent:invoice_validation_agent",
-        "target": "task:invoice_validation_agent_task",
+        "target": "task:task_invoice_validation_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1721,7 +1802,7 @@
       },
       {
         "source": "agent:po_matching_agent",
-        "target": "task:po_matching_agent_task",
+        "target": "task:task_po_matching_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1730,7 +1811,7 @@
       },
       {
         "source": "agent:policy_compliance_agent",
-        "target": "task:policy_compliance_agent_task",
+        "target": "task:task_policy_compliance_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1856,6 +1937,13 @@
       },
       {
         "source": "workflow:invoice_processing",
+        "target": "agent:final_review_agent_invoice",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:invoice_processing",
         "target": "agent:invoice_validation_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
@@ -1863,21 +1951,14 @@
       },
       {
         "source": "workflow:invoice_processing",
-        "target": "agent:po_matching_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:invoice_processing",
-        "target": "agent:exception_analysis_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:invoice_processing",
         "target": "agent:policy_compliance_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:invoice_processing",
+        "target": "agent:po_matching_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -1898,14 +1979,14 @@
       },
       {
         "source": "workflow:invoice_processing",
-        "target": "agent:invoice_extraction_agent",
+        "target": "agent:exception_analysis_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
       },
       {
         "source": "workflow:invoice_processing",
-        "target": "agent:final_review_agent_invoice",
+        "target": "agent:invoice_extraction_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"

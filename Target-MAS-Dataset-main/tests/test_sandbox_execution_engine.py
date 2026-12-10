@@ -659,6 +659,7 @@ def test_14_reports_and_end_to_end_langgraph_flow(tmp_path: Path):
     initial_state = {
         "workflow_id": "recruitment_screening",
         "evidence_dir": None,
+        "reports_dir": str(tmp_path / "reports"),
         "target_model": "openai/gpt-oss-120b",
         "stage_status": {},
         "retrieval_errors": [],

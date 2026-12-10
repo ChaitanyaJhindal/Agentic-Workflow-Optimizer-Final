@@ -481,20 +481,50 @@ def cmd_launch_phoenix(args):
 
 
 def cmd_ast_analyze(args):
-    from tools.ast_workflow_analyzer import ASTWorkflowAnalyzer, print_cli_summary
-    analyzer = ASTWorkflowAnalyzer()
-    out_dir = analyzer.export_reports(output_dir=Path(args.output_dir) if args.output_dir else None)
+    from ingestion.orchestrator import IngestionOrchestrator
+
+    base_dir = Path(__file__).resolve().parent
+    agents_dir = base_dir / "Agents"
+    orchestrator = IngestionOrchestrator()
+    wf_dirs = orchestrator.discover_workflows(agents_dir)
+    out_dir = Path(args.output_dir).resolve() if getattr(args, "output_dir", None) else (base_dir / "reports")
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    results = []
+    for wf_dir in wf_dirs:
+        rep = orchestrator.process_workflow(wf_dir, write_output=True)
+        results.append({
+            "workflow_id": rep.workflow_id,
+            "status": rep.status,
+            "output_path": rep.output_path,
+            "identified_agents": rep.identified_agents,
+            "invoked_agents": rep.invoked_agents,
+            "total_tasks": rep.total_tasks,
+            "total_dependencies": rep.total_dependencies,
+            "error_message": rep.error_message,
+        })
+
+    report = {
+        "total_workflows": len(results),
+        "successful_workflows": sum(1 for r in results if r["status"] == "completed"),
+        "workflows": results,
+    }
     report_path = out_dir / "target_mas_ingestion_report.json"
-    with open(report_path, "r", encoding="utf-8") as f:
-        report = json.load(f)
-    if args.json:
+    report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+    if getattr(args, "json", False):
         print(json.dumps(report, indent=2))
     else:
-        print_cli_summary(report)
+        print(
+            f"\n[AWO] AST Analysis complete: "
+            f"{report['successful_workflows']}/{report['total_workflows']} workflows completed."
+        )
+        for r in results:
+            print(
+                f"  - {r['workflow_id']}: {r['status']} "
+                f"({r['identified_agents']} agents, {r['total_tasks']} tasks)"
+            )
         print(f"Reports saved to: {out_dir}")
-        for p in sorted(out_dir.iterdir()):
-            if p.is_file():
-                print(f"  - {p.name} ({p.stat().st_size:,} bytes)")
 
 
 def cmd_model_select(args):

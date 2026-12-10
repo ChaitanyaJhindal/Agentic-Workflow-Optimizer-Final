@@ -3,14 +3,14 @@
     "workflow_id": "customer_support",
     "workflow_name": "customer_support",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-11-24T19:33:01.051213+00:00",
+    "generated_at": "2026-12-10T12:33:02.356606+00:00",
     "traces_discovered": 30,
     "traces_processed": 30,
     "traces_failed": 0,
     "input_files": {
-      "workflow_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\customer_support\\workflow.json",
-      "workflow_context_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\customer_support\\workflow_context.json",
-      "traces_directory": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Ingestion_Traces_final\\Ingestion_Traces\\customer_support",
+      "workflow_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\customer_support\\workflow.json",
+      "workflow_context_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\customer_support\\workflow_context.json",
+      "traces_directory": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Ingestion_Traces_final\\Ingestion_Traces\\customer_support",
       "trace_files": [
         "live_20261031_132411_trace01.json",
         "live_20261031_132442_trace02.json",
@@ -229,13 +229,13 @@
   },
   "static_implementation_context": {
     "source_files": [
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      ""
+      "issue_investigation_agent.py",
+      "policy_retrieval_agent.py",
+      "resolution_agent.py",
+      "resolution_verification_agent.py",
+      "response_drafting_agent.py",
+      "ticket_classification_agent.py",
+      "workflow.py"
     ],
     "agents": [
       {
@@ -245,7 +245,7 @@
         "backstory": "A diagnostic engineer reviewing backend logs, customer history, and issue symptoms.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_issue_investigation_agent_1",
             "description": "f\"Investigate the customer's reported problem.\\nTicket Data:\\n{json.dumps(ticket_data, indent=2)}\\n\\nSynthetic Customer Record & System History:\\n{json.dumps(customer_context, indent=2)}\\n\\nInstructions:\\n1. Determine likely root cause based on symptoms and customer tier.\\n2. Separate confirmed facts from unconfirmed hypotheses.\\n3. State if further diagnostic data or user verification is required.\\nReturn strictly valid JSON with keys: 'investigation_findings', 'root_cause_hypothesis', 'confirmed_facts', and 'data_gaps'.\"",
             "expected_output": "Strictly valid JSON containing investigation_findings, root_cause_hypothesis, confirmed_facts, and data_gaps.",
             "tools": []
@@ -277,7 +277,7 @@
         "backstory": "A knowledge manager providing certified procedures to support agents without guessing.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_policy_retrieval_agent_1",
             "description": "f\"Retrieve applicable policies and SOPs for this support ticket.\\nTicket Data:\\n{json.dumps(ticket_data, indent=2)}\\n\\nRetrieved Policy & Knowledge Base Records:\\n{json.dumps(retrieval_data, indent=2)}\\n\\nInstructions:\\n1. Identify the primary governing policy ID and troubleshooting guide ID.\\n2. Detail eligibility conditions, SLAs, and restrictions.\\n3. Note explicitly if no relevant policy covers this specific issue.\\nReturn strictly valid JSON with keys: 'applicable_policy_ids', 'applicable_guide_ids', 'policy_conditions', and 'retrieval_summary'.\"",
             "expected_output": "Strictly valid JSON containing applicable_policy_ids, applicable_guide_ids, policy_conditions, and retrieval_summary.",
             "tools": []
@@ -309,7 +309,7 @@
         "backstory": "A tier-3 senior resolution specialist with authority to recommend credits, troubleshooting, or escalations.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_resolution_agent_1",
             "description": "f\"Formulate a concrete resolution recommendation for this ticket.\\nTicket Data:\\n{json.dumps(ticket_data, indent=2)}\\n\\nUpstream Evidence:\\n{json.dumps(stage_evidence, indent=2)}\\n\\nInstructions:\\n1. Recommend resolution type: 'immediate_resolution', 'requires_user_action', or 'escalate_to_engineering'.\\n2. Provide step-by-step resolution actions conforming strictly to retrieved policy rules.\\n3. Note: Never execute actual database alterations or financial credits.\\nReturn strictly valid JSON with keys: 'resolution_type', 'recommended_action', 'policy_justification', and 'escalation_required'.\"",
             "expected_output": "Strictly valid JSON containing resolution_type, recommended_action, policy_justification, and escalation_required.",
             "tools": []
@@ -340,7 +340,7 @@
         "backstory": "A quality assurance lead ensuring high customer satisfaction and strict policy adherence.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_resolution_verification_agent_1",
             "description": "f\"Perform quality audit on the proposed ticket resolution and customer draft.\\nFull Support Audit Trail:\\n{json.dumps(full_ticket_audit, indent=2)}\\n\\nVerification Checks:\\n1. Does the drafted response completely solve the customer's stated complaint?\\n2. Are there any unsupported commitments, policy contradictions, or missing instructions?\\n3. Mark final status: 'RESOLVED', 'ACTION_REQUIRED_BY_USER', or 'ESCALATED'.\\nReturn strictly valid JSON with keys: 'qa_status' ('APPROVED' or 'REJECTED'), 'final_ticket_status', 'verification_notes', and 'support_summary_report'.\"",
             "expected_output": "Strictly valid JSON containing qa_status, final_ticket_status, verification_notes, and support_summary_report.",
             "tools": []
@@ -371,7 +371,7 @@
         "backstory": "An expert in customer experience communication ensuring clear guidance and professional empathy.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_response_drafting_agent_1",
             "description": "f\"Draft a formal, customer-facing response message.\\nTicket Context:\\n{json.dumps(ticket_data, indent=2)}\\n\\nApproved Resolution Strategy:\\n{json.dumps(resolution_data, indent=2)}\\n\\nGuidelines:\\n1. Acknowledge the customer's specific issue empathetically.\\n2. Explain the resolution or required user action with clear bullet points.\\n3. Do not disclose internal reasoning, prompt names, or unverified claims.\\n4. Do not promise external actions the system cannot guarantee.\\nReturn strictly valid JSON with keys: 'response_text', 'tone', 'next_steps_for_customer', and 'ticket_status'.\"",
             "expected_output": "Strictly valid JSON containing response_text, tone, next_steps_for_customer, and ticket_status.",
             "tools": []
@@ -402,7 +402,7 @@
         "backstory": "An experienced support dispatcher who routes customer inquiries quickly and accurately.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_ticket_classification_agent_1",
             "description": "f\"Classify the following customer support ticket.\\nTicket Data:\\n{json.dumps(ticket_data, indent=2)}\\n\\nRule-Based Triage Signals:\\n{json.dumps(hints, indent=2)}\\n\\nInstructions:\\n1. Classify category (account_access, billing, payment, delivery, technical_failure, refund_request).\\n2. Assess urgency ('low', 'medium', 'high', 'critical') and customer impact.\\n3. Classify apparent complexity ('simple', 'moderate', 'complex').\\n4. Identify missing customer details or ambiguities.\\nReturn strictly valid JSON with keys: 'category', 'urgency', 'complexity', 'customer_impact', and 'routing_recommendation'.\"",
             "expected_output": "Strictly valid JSON containing category, urgency, complexity, customer_impact, and routing_recommendation.",
             "tools": []
@@ -428,7 +428,68 @@
         ]
       }
     ],
-    "invocation_relationships": [],
+    "invocation_relationships": [
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:ticket_classification_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:policy_retrieval_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:issue_investigation_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:resolution_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:response_drafting_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:resolution_verification_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      }
+    ],
     "data_handoffs": [],
     "conditional_branches": [],
     "tools_and_helpers": {
@@ -1228,39 +1289,39 @@
         "source": "multi_source"
       },
       {
-        "id": "task:issue_investigation_agent_task",
+        "id": "task:task_issue_investigation_agent_1",
         "type": "task",
-        "name": "issue_investigation_agent_task",
+        "name": "task_issue_investigation_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:policy_retrieval_agent_task",
+        "id": "task:task_policy_retrieval_agent_1",
         "type": "task",
-        "name": "policy_retrieval_agent_task",
+        "name": "task_policy_retrieval_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:resolution_agent_task",
+        "id": "task:task_resolution_agent_1",
         "type": "task",
-        "name": "resolution_agent_task",
+        "name": "task_resolution_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:resolution_verification_agent_task",
+        "id": "task:task_resolution_verification_agent_1",
         "type": "task",
-        "name": "resolution_verification_agent_task",
+        "name": "task_resolution_verification_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:response_drafting_agent_task",
+        "id": "task:task_response_drafting_agent_1",
         "type": "task",
-        "name": "response_drafting_agent_task",
+        "name": "task_response_drafting_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:ticket_classification_agent_task",
+        "id": "task:task_ticket_classification_agent_1",
         "type": "task",
-        "name": "ticket_classification_agent_task",
+        "name": "task_ticket_classification_agent_1",
         "source": "statically_observed"
       },
       {
@@ -1291,7 +1352,7 @@
     "edges": [
       {
         "source": "agent:issue_investigation_agent",
-        "target": "task:issue_investigation_agent_task",
+        "target": "task:task_issue_investigation_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1300,7 +1361,7 @@
       },
       {
         "source": "agent:policy_retrieval_agent",
-        "target": "task:policy_retrieval_agent_task",
+        "target": "task:task_policy_retrieval_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1309,7 +1370,7 @@
       },
       {
         "source": "agent:resolution_agent",
-        "target": "task:resolution_agent_task",
+        "target": "task:task_resolution_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1318,7 +1379,7 @@
       },
       {
         "source": "agent:resolution_verification_agent",
-        "target": "task:resolution_verification_agent_task",
+        "target": "task:task_resolution_verification_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1327,7 +1388,7 @@
       },
       {
         "source": "agent:response_drafting_agent",
-        "target": "task:response_drafting_agent_task",
+        "target": "task:task_response_drafting_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1336,7 +1397,7 @@
       },
       {
         "source": "agent:ticket_classification_agent",
-        "target": "task:ticket_classification_agent_task",
+        "target": "task:task_ticket_classification_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1426,7 +1487,21 @@
       },
       {
         "source": "workflow:customer_support",
+        "target": "agent:policy_retrieval_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:customer_support",
         "target": "agent:response_drafting_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:customer_support",
+        "target": "agent:ticket_classification_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -1440,20 +1515,6 @@
       },
       {
         "source": "workflow:customer_support",
-        "target": "agent:issue_investigation_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:customer_support",
-        "target": "agent:policy_retrieval_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:customer_support",
         "target": "agent:resolution_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
@@ -1461,7 +1522,7 @@
       },
       {
         "source": "workflow:customer_support",
-        "target": "agent:ticket_classification_agent",
+        "target": "agent:issue_investigation_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"

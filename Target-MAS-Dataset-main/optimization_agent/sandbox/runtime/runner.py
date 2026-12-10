@@ -486,7 +486,11 @@ class SandboxWorkflowRunner:
             return self.groq_client_factory(raw_key)
         from groq import Groq
 
-        return Groq(api_key=raw_key, timeout=30.0)
+        base_url = os.environ.get("GROQ_BASE_URL", "").strip() or None
+        kwargs: Dict[str, Any] = {"api_key": raw_key, "timeout": 30.0}
+        if base_url:
+            kwargs["base_url"] = base_url
+        return Groq(**kwargs)
 
     def _apply_handoff_projections(
         self,
@@ -998,14 +1002,13 @@ class SandboxWorkflowRunner:
                             "run_id": run_id,
                             "model": exec_rec.get("model"),
                             "tokens": exec_rec.get("tokens"),
+                            "total_tokens": exec_rec.get("tokens"),
                             "duration_seconds": exec_rec.get("duration_seconds"),
+                            "latency_seconds": exec_rec.get("duration_seconds"),
                             "estimated_cost_usd": exec_rec.get("estimated_cost_usd"),
                             "schema_valid": exec_rec.get("schema_valid"),
                         },
                     )
-                    run_comp_tokens += exec_rec["completion_tokens"]
-                    run_total_tokens += exec_rec["tokens"]
-                    run_cost_usd += exec_rec["estimated_cost_usd"]
 
             if wave_failed:
                 break

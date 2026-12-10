@@ -46,6 +46,8 @@ _SAFE_SYSTEM_ENV_VARS: Tuple[str, ...] = (
     "NO_PROXY",
     "PYTHONIOENCODING",
     "PYTHONUTF8",
+    "GROQ_BASE_URL",
+    "AWO_SKIP_DOTENV",
 )
 
 

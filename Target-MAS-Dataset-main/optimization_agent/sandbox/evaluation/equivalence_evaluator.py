@@ -12,15 +12,18 @@ from __future__ import annotations
 import importlib.util
 import json
 import math
+import re
 import statistics
 from dataclasses import asdict, dataclass
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
+from awo.indexing.budget_packer import minified_json, pack_json_diff
 from optimization_agent.key_manager import GroqKeyManager, get_default_key_manager
+from optimization_agent.llm_client import get_optimizer_llm_client
 from optimization_agent.sandbox.evaluation.ragas_evaluator import (
     _estimate_eval_cost,
     _match_baseline_trace,
@@ -51,6 +54,32 @@ _DECISION_KEY_HINTS: Tuple[str, ...] = (
     "action",
 )
 
+_NON_DECISION_LEAF_NAMES: Set[str] = {
+    "id",
+    "timestamp",
+    "created_at",
+    "updated_at",
+    "run_id",
+    "trace_id",
+    "sku",
+    "email",
+    "url",
+    "phone",
+}
+_NON_DECISION_SUFFIXES: Tuple[str, ...] = (
+    "_id",
+    "_ids",
+    "_code",
+    "_key",
+    "_hash",
+    "_uuid",
+    "_timestamp",
+    "_date",
+)
+_ID_TOKEN_RE = re.compile(r"^[A-Z]{2,6}[-_]\d+[A-Z0-9_-]*$")
+_UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?)?$")
+
 _EMBED_MODEL_CACHE: Dict[str, Any] = {}
 
 
@@ -68,32 +97,23 @@ class EquivalenceAcceptanceCriteria:
     def from_dict(cls, data: Optional[Dict[str, Any]]) -> "EquivalenceAcceptanceCriteria":
         if not isinstance(data, dict):
             return cls()
+
+        def _opt_float(key: str, default: float) -> Optional[float]:
+            if key not in data:
+                return default
+            return None if data[key] is None else float(data[key])
+
+        def _opt_int(key: str, default: int) -> Optional[int]:
+            if key not in data:
+                return default
+            return None if data[key] is None else int(data[key])
+
         return cls(
-            min_structural_decision_score=(
-                float(data["min_structural_decision_score"])
-                if data.get("min_structural_decision_score") is not None
-                else 0.75
-            ),
-            min_semantic_cosine=(
-                float(data["min_semantic_cosine"])
-                if data.get("min_semantic_cosine") is not None
-                else 0.75
-            ),
-            min_llm_judge_score=(
-                float(data["min_llm_judge_score"])
-                if data.get("min_llm_judge_score") is not None
-                else 0.75
-            ),
-            max_decision_flips=(
-                int(data["max_decision_flips"])
-                if data.get("max_decision_flips") is not None
-                else 0
-            ),
-            max_regression_vs_foundation=(
-                float(data["max_regression_vs_foundation"])
-                if data.get("max_regression_vs_foundation") is not None
-                else 0.10
-            ),
+            min_structural_decision_score=_opt_float("min_structural_decision_score", 0.75),
+            min_semantic_cosine=_opt_float("min_semantic_cosine", 0.75),
+            min_llm_judge_score=_opt_float("min_llm_judge_score", 0.75),
+            max_decision_flips=_opt_int("max_decision_flips", 0),
+            max_regression_vs_foundation=_opt_float("max_regression_vs_foundation", 0.10),
         )
 
     def to_dict(self) -> Dict[str, Any]:
@@ -124,7 +144,13 @@ def _flatten_json(obj: Any, prefix: str = "") -> Dict[str, Any]:
             else:
                 out[key_path] = v
     elif isinstance(obj, list):
-        for idx, item in enumerate(obj):
+        items = obj
+        if len(obj) > 1:
+            if all(isinstance(x, (str, int, float, bool)) for x in obj):
+                items = sorted(obj, key=lambda x: (type(x).__name__, str(x)))
+            elif all(isinstance(x, dict) for x in obj):
+                items = sorted(obj, key=lambda x: json.dumps(x, sort_keys=True, default=str))
+        for idx, item in enumerate(items):
             item_path = f"{prefix}[{idx}]"
             if isinstance(item, (dict, list)) and item:
                 out.update(_flatten_json(item, item_path))
@@ -135,15 +161,25 @@ def _flatten_json(obj: Any, prefix: str = "") -> Dict[str, Any]:
     return out
 
 
-def _is_decision_leaf(path: str, val: Any) -> bool:
+def _is_decision_leaf(
+    path: str,
+    val: Any,
+    explicit_decision_fields: Optional[Set[str]] = None,
+) -> bool:
+    leaf_name = path.split(".")[-1].split("[")[0].lower()
+    if explicit_decision_fields and (path.lower() in explicit_decision_fields or leaf_name in explicit_decision_fields):
+        return isinstance(val, (bool, str, int, float))
     if isinstance(val, bool):
         return True
     if not isinstance(val, str):
         return False
+    if leaf_name in _NON_DECISION_LEAF_NAMES or leaf_name.endswith(_NON_DECISION_SUFFIXES):
+        return False
     cleaned = val.strip()
     if not cleaned or len(cleaned) > 32:
         return False
-    leaf_name = path.split(".")[-1].split("[")[0].lower()
+    if _ID_TOKEN_RE.match(cleaned) or _UUID_RE.match(cleaned) or _ISO_DATE_RE.match(cleaned):
+        return False
     if any(h in leaf_name for h in _DECISION_KEY_HINTS):
         return True
     return " " not in cleaned and ("_" in cleaned or cleaned.isupper())
@@ -158,6 +194,7 @@ def compute_structural_decision_equivalence(
     optimized_output: Any,
     *,
     numeric_tolerance: float = 0.05,
+    explicit_decision_fields: Optional[Iterable[str]] = None,
 ) -> Dict[str, Any]:
     """
     Layer 1 (Deterministic): Compare key overlap, boolean/enum decisions, and numeric values
@@ -206,10 +243,16 @@ def compute_structural_decision_equivalence(
     numeric_total = 0
     numeric_matches = 0
 
+    explicit_set: Optional[Set[str]] = (
+        {str(f).strip().lower() for f in explicit_decision_fields if str(f).strip()}
+        if explicit_decision_fields
+        else None
+    )
+
     for k in shared:
         vb = flat_b[k]
         vo = flat_o[k]
-        if _is_decision_leaf(k, vb) or _is_decision_leaf(k, vo):
+        if _is_decision_leaf(k, vb, explicit_set) or _is_decision_leaf(k, vo, explicit_set):
             decision_total += 1
             norm_b = vb if isinstance(vb, bool) else str(vb).strip().lower()
             norm_o = vo if isinstance(vo, bool) else str(vo).strip().lower()
@@ -364,16 +407,13 @@ def evaluate_pairwise_llm_judge(
     optimized_output: Any,
     judge_callable: Optional[Callable[..., Dict[str, Any]]] = None,
     key_mgr: Optional[GroqKeyManager] = None,
-    model_id: str = "openai/gpt-oss-120b",
+    model_id: str = "openai/gpt-oss-20b",
     usage_tracker: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Layer 3 (Optional 1-Call Pairwise LLM Judge): Directly compares Baseline vs. Optimized outputs
-    for decision agreement, key fact retention, and lack of hallucinations.
+    Layer 3 (Optional 1-Call Pairwise Judge): Compares structural/semantic diff ONLY via
+    `pack_json_diff`, routing through OpenRouter JEV/fast tier when configured (Groq fallback).
     """
-    b_str = json.dumps(baseline_output, default=str)[:4500]
-    o_str = json.dumps(optimized_output, default=str)[:4500]
-
     if judge_callable is not None:
         raw = judge_callable(agent_id=agent_id, baseline_output=baseline_output, optimized_output=optimized_output)
         score = float(raw.get("overall_equivalence", raw.get("score", 0.0)))
@@ -388,23 +428,66 @@ def evaluate_pairwise_llm_judge(
             "rationale": str(raw.get("rationale") or ""),
         }
 
+    diff_pkt = pack_json_diff(baseline_output, optimized_output, max_chars=2400)
+    client = get_optimizer_llm_client("equivalence_judge", key_manager=key_mgr, model=model_id if getattr(key_mgr, "_keys", None) else None)
+    sys_msg = (
+        "You evaluate behavioral equivalence between BEFORE and AFTER agent outputs from a structural diff packet. "
+        'Return ONLY JSON: {"decision_agreement": float, "fact_retention": float, "no_new_hallucinations": float, "overall_equivalence": float, "rationale": str}.'
+    )
+    usr_msg = f"Judge equivalence for agent '{agent_id}' using diff ONLY:\n{minified_json(diff_pkt)}"
+
+    if getattr(client, "provider_name", "groq") == "openrouter":
+        try:
+            from optimization_agent.model_selection.jev_client import call_jev
+            jev_res = call_jev(
+                {"agent_id": agent_id, "diff_packet": diff_pkt},
+                {"is_equivalent": {"type": "noul", "instructions": "True if optimized preserves baseline decisions and facts."}},
+                timeout=12,
+            )
+            ans = (jev_res.get("answers") or {}).get("is_equivalent") or {}
+            prob = float((ans.get("probabilities") or {}).get("true", ans.get("confidence", 0.0)))
+            if prob >= 0.88 or prob <= 0.12:
+                score = round(prob if prob >= 0.88 else prob, 4)
+                if usage_tracker is not None:
+                    usage_tracker["api_calls"] += 1
+                    usage_tracker["evaluator_backend"] = "openrouter_jev_fast_pass"
+                return {
+                    "decision_agreement": score,
+                    "fact_retention": score,
+                    "no_new_hallucinations": score,
+                    "overall_equivalence": score,
+                    "rationale": f"JEV fast-pass diff verdict (p={prob:.2f}).",
+                }
+        except Exception:
+            pass
+
+        parsed, err = client.call_json(sys_msg, usr_msg, temperature=0.0, max_tokens=512)
+        if parsed is None:
+            raise RuntimeError(f"OpenRouter pairwise judge failed: {err}")
+        if usage_tracker is not None:
+            st = client.usage_stats
+            usage_tracker["api_calls"] += 1
+            usage_tracker["prompt_tokens"] = st["prompt_tokens"]
+            usage_tracker["completion_tokens"] = st["completion_tokens"]
+            usage_tracker["total_tokens"] = st["prompt_tokens"] + st["completion_tokens"]
+            usage_tracker["estimated_cost_usd"] = st["billed_cost_usd"]
+        overall = float(parsed.get("overall_equivalence", 0.0))
+        return {
+            "decision_agreement": parsed.get("decision_agreement", overall),
+            "fact_retention": parsed.get("fact_retention", overall),
+            "no_new_hallucinations": parsed.get("no_new_hallucinations", overall),
+            "overall_equivalence": round(max(0.0, min(1.0, overall)), 4),
+            "rationale": str(parsed.get("rationale") or ""),
+        }
+
     from groq import Groq
 
     mgr = key_mgr or get_default_key_manager()
     raw_key, _, _ = mgr.get_key_for_task("tradeoff_assessment")
-    client = Groq(api_key=raw_key, timeout=45.0)
-    prompt = (
-        f"Compare BEFORE (baseline) vs AFTER (optimized) output for agent '{agent_id}'.\n"
-        "Return ONLY JSON with floats in [0.0, 1.0]: "
-        '{"decision_agreement": float, "fact_retention": float, "no_new_hallucinations": float, "overall_equivalence": float, "rationale": str}.\n\n'
-        f"BASELINE OUTPUT:\n{b_str}\n\nOPTIMIZED OUTPUT:\n{o_str}"
-    )
-    resp = client.chat.completions.create(
+    g_client = Groq(api_key=raw_key, timeout=45.0)
+    resp = g_client.chat.completions.create(
         model=model_id,
-        messages=[
-            {"role": "system", "content": "You evaluate behavioral equivalence between two multi-agent workflow outputs."},
-            {"role": "user", "content": prompt},
-        ],
+        messages=[{"role": "system", "content": sys_msg}, {"role": "user", "content": usr_msg}],
         temperature=0.0,
         max_tokens=512,
     )
@@ -464,6 +547,7 @@ def evaluate_behavioral_equivalence(
     enable_llm_judge: bool = False,
     judge_callable: Optional[Callable[..., Dict[str, Any]]] = None,
     numeric_tolerance: float = 0.05,
+    explicit_decision_fields: Optional[Iterable[str]] = None,
     key_mgr: Optional[GroqKeyManager] = None,
 ) -> Dict[str, Any]:
     """
@@ -522,7 +606,12 @@ def evaluate_behavioral_equivalence(
             if opt_out is None or base_out is None:
                 continue
 
-            l1 = compute_structural_decision_equivalence(base_out, opt_out, numeric_tolerance=numeric_tolerance)
+            l1 = compute_structural_decision_equivalence(
+                base_out,
+                opt_out,
+                numeric_tolerance=numeric_tolerance,
+                explicit_decision_fields=explicit_decision_fields,
+            )
             l2 = compute_semantic_cosine_similarity(base_out, opt_out)
             if l2["backend"] not in ("none", "empty_mismatch", "exact_match"):
                 semantic_backend = l2["backend"]
@@ -530,7 +619,9 @@ def evaluate_behavioral_equivalence(
                 semantic_backend = l2["backend"]
 
             l3: Optional[Dict[str, Any]] = None
-            if enable_llm_judge or judge_callable is not None:
+            l1_sc = float(l1["layer1_score"])
+            l2_sc = float(l2["cosine_similarity"]) if isinstance(l2.get("cosine_similarity"), (int, float)) else 0.0
+            if judge_callable is not None:
                 try:
                     l3 = evaluate_pairwise_llm_judge(
                         agent_id=aid,
@@ -542,6 +633,24 @@ def evaluate_behavioral_equivalence(
                     )
                 except Exception as exc:
                     l3 = {"overall_equivalence": None, "error": str(exc)}
+            elif enable_llm_judge:
+                # Grey-zone short-circuit for live LLM judge calls (`0` tokens on clear pass/fail)
+                if l1["decision_flip_count"] > 0:
+                    l3 = {"overall_equivalence": 0.0, "rationale": "Deterministic short-circuit: decision flip detected."}
+                elif l1_sc >= 0.98 and l2_sc >= 0.92:
+                    l3 = {"overall_equivalence": 1.0, "rationale": "Deterministic short-circuit: exact structural & semantic match."}
+                else:
+                    try:
+                        l3 = evaluate_pairwise_llm_judge(
+                            agent_id=aid,
+                            baseline_output=base_out,
+                            optimized_output=opt_out,
+                            judge_callable=None,
+                            key_mgr=key_mgr,
+                            usage_tracker=usage_tracker,
+                        )
+                    except Exception as exc:
+                        l3 = {"overall_equivalence": None, "error": str(exc)}
 
             l1_score = float(l1["layer1_score"])
             l1_vals.append(l1_score)

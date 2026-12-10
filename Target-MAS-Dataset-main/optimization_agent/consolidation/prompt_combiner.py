@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from awo.indexing.budget_packer import dedupe_prompt_group, minified_json
 from optimization_agent.consolidation.groq_client import GroqConsolidationClient
 from optimization_agent.consolidation.token_budget import (
     count_tokens,
@@ -320,16 +321,18 @@ def generate_and_validate_unified_prompt(
             "prompt_text": prompt_text,
         })
 
+    deduped = dedupe_prompt_group(ordered_agent_specs)
     request_payload = {
         "group_id": group_id,
         "execution_order": list(group_agents),
         "required_preserved_inputs": required_inputs,
         "required_preserved_outputs": required_outputs,
-        "agents": ordered_agent_specs,
+        "shared_instructions": deduped["shared_instructions"],
+        "agents": deduped["agents"],
     }
     user_prompt = (
-        "Combine the following ordered sequential execution agents into a single unified prompt.\n"
-        f"{json.dumps(request_payload, indent=2)}"
+        "Combine these ordered sequential execution agents (applying any shared_instructions once) into one unified prompt.\n"
+        f"{minified_json(request_payload)}"
     )
 
     raw_resp, err = groq_client.call_json(

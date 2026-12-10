@@ -48,6 +48,7 @@ def mask_key(raw_key: str) -> str:
 def _load_env_keys() -> Dict[str, str]:
     """Scan candidate .env file locations and os.environ for GROQ_API_KEY_1..20."""
     loaded_keys: Dict[str, str] = {}
+    skip_dotenv = os.getenv("AWO_SKIP_DOTENV", "").strip().lower() in ("1", "true", "yes")
 
     candidate_files = [
         Path.cwd() / ".env",
@@ -56,19 +57,20 @@ def _load_env_keys() -> Dict[str, str]:
         Path(__file__).resolve().parent.parent.parent / ".env",
     ]
 
-    for p in candidate_files:
-        if p.exists() and p.is_file():
-            try:
-                for line in p.read_text(encoding="utf-8").splitlines():
-                    line = line.strip()
-                    if line and not line.startswith("#") and "=" in line:
-                        k, v = line.split("=", 1)
-                        k = k.strip()
-                        v = v.strip().strip("'\"")
-                        if k.startswith("GROQ_API_KEY_") and v and k not in loaded_keys:
-                            loaded_keys[k] = v
-            except Exception as e:
-                logger.debug(f"Could not read .env at {p}: {e}")
+    if not skip_dotenv:
+        for p in candidate_files:
+            if p.exists() and p.is_file():
+                try:
+                    for line in p.read_text(encoding="utf-8").splitlines():
+                        line = line.strip()
+                        if line and not line.startswith("#") and "=" in line:
+                            k, v = line.split("=", 1)
+                            k = k.strip()
+                            v = v.strip().strip("'\"")
+                            if k.startswith("GROQ_API_KEY_") and v and k not in loaded_keys:
+                                loaded_keys[k] = v
+                except Exception as e:
+                    logger.debug(f"Could not read .env at {p}: {e}")
 
     # Environment variables take precedence if set
     for i in range(1, 21):

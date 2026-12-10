@@ -3,14 +3,14 @@
     "workflow_id": "inventory_replenishment",
     "workflow_name": "inventory_replenishment",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-11-24T19:33:01.138448+00:00",
+    "generated_at": "2026-12-10T12:33:02.388620+00:00",
     "traces_discovered": 30,
     "traces_processed": 30,
     "traces_failed": 0,
     "input_files": {
-      "workflow_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\inventory_replenishment\\workflow.json",
-      "workflow_context_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\inventory_replenishment\\workflow_context.json",
-      "traces_directory": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Ingestion_Traces_final\\Ingestion_Traces\\inventory_replenishment",
+      "workflow_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\inventory_replenishment\\workflow.json",
+      "workflow_context_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\inventory_replenishment\\workflow_context.json",
+      "traces_directory": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Ingestion_Traces_final\\Ingestion_Traces\\inventory_replenishment",
       "trace_files": [
         "live_20261031_165343_trace01.json",
         "live_20261031_165418_trace02.json",
@@ -289,13 +289,13 @@
   },
   "static_implementation_context": {
     "source_files": [
-      "",
-      "",
-      "",
-      "",
-      "",
-      "",
-      ""
+      "demand_forecast_agent.py",
+      "intake_agent.py",
+      "replenishment_planning_agent.py",
+      "review_agent.py",
+      "stock_policy_agent.py",
+      "supplier_agent.py",
+      "workflow.py"
     ],
     "agents": [
       {
@@ -305,7 +305,7 @@
         "backstory": "You are a supply chain quantitative demand planner. You calculate moving averages, analyze daily sales variance, detect sudden volume spikes, and declare uncertainty when sample size or historical duration is insufficient.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_demand_forecast_agent_1",
             "description": "f'''\\nSKU ID: {sku_id}\\nForecast Horizon: {horizon_days} days\\nTotal Recorded History: {history_days} days\\nDaily Sales Samples: {(daily_sales[-10:] if len(daily_sales) > 10 else daily_sales)}\\n\\nDeterministic Moving Average Calculation:\\n- Average Daily Sales: {det['avg_daily']} units/day\\n- Forecast Demand over {horizon_days} days: {det['forecast_units']} units\\n- Volatility: {det['volatility']}\\n- Demand Spikes Detected: {det['has_spikes']}\\n- Sufficient Historical Data: {det['sufficient_history']}\\n\\nStructure the forecast output with documented assumptions:\\nReturn structured JSON matching:\\n{{\\n  \"sku_id\": \"{sku_id}\",\\n  \"forecast_horizon_days\": {horizon_days},\\n  \"historical_avg_daily_demand\": {det['avg_daily']},\\n  \"forecast_demand_units\": {det['forecast_units']},\\n  \"volatility_metric\": \"{det['volatility']}\",\\n  \"demand_spikes_detected\": {str(det['has_spikes']).lower()},\\n  \"has_sufficient_history\": {str(det['sufficient_history']).lower()},\\n  \"source_record_ids\": [\"SALES-{sku_id}\"],\\n  \"assumptions\": [\\n    \"Baseline forecast computed using {history_days}-day arithmetic moving average\",\\n    \"Demand volatility classified as {det['volatility']}\"\\n  ]\\n}}\\n'''",
             "expected_output": "Valid JSON matching DemandForecastOutput schema.",
             "tools": []
@@ -336,7 +336,7 @@
         "backstory": "You are a supply chain data coordinator. You gather inventory levels, outstanding orders, and vendor parameters into a coherent, validated planning package, highlighting any data integrity defects before quantitative planning begins.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_inventory_intake_agent_1",
             "description": "f'''\\nRequest ID: {req_id}\\nTarget SKU ID: {sku_id}\\nWarehouse: {warehouse_id}\\n\\nInventory Data:\\n{sku}\\n\\nSupplier Data:\\n{supplier}\\n\\nPolicy Data:\\n{policy}\\n\\nRecorded Sales Days: {sales_days}\\n\\nValidate and structure the intake package:\\n1. Normalize SKU ID, Warehouse ID, and product name.\\n2. Verify all required fields (current_stock, reserved_stock, lead_time_days) are present.\\n3. Check for data quality anomalies (e.g., negative stock, zero lead time, or missing sales).\\n4. Catalog all source record IDs (e.g., INV-{sku_id}, SUP-{supplier.get('supplier_id', '00')}).\\n\\nReturn structured JSON matching:\\n{{\\n  \"request_id\": \"{req_id}\",\\n  \"sku_id\": \"{sku_id}\",\\n  \"warehouse_id\": \"{warehouse_id}\",\\n  \"sku_name\": \"{sku_name}\",\\n  \"source_record_ids\": [\"INV-{sku_id}\", \"SUP-{supplier.get('supplier_id', '00')}\"],\\n  \"raw_inventory_record\": {sku},\\n  \"raw_supplier_record\": {supplier},\\n  \"raw_policy_record\": {policy},\\n  \"sales_history_days\": {sales_days},\\n  \"data_quality_issues\": []\\n}}\\n'''",
             "expected_output": "Valid JSON matching InventoryIntakeOutput schema.",
             "tools": []
@@ -365,7 +365,7 @@
         "backstory": "You are a master inventory replenishment planner. You use deterministic arithmetic for supply/demand balances, strictly rounding up to package increments and applying MOQs while explaining every step with absolute transparency.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_replenishment_planning_agent_1",
             "description": "f'''\\nSKU ID: {sku_id}\\nStock Policy Input: {stock_policy_data}\\nDemand Forecast Input: {demand_forecast_data}\\nSupplier Parameters: {supplier_data}\\n\\nDeterministic Calculation Breakdown:\\n{calc['calculation_breakdown']}\\nBase Quantity: {calc['base_replenishment_quantity']}\\nRecommended Order Quantity (with MOQ & Pack Size): {calc['recommended_order_quantity']}\\nStockout Risk: {calc['stockout_risk']}\\n\\nSynthesize the replenishment plan and return structured JSON matching:\\n{{\\n  \"sku_id\": \"{sku_id}\",\\n  \"base_replenishment_quantity\": {calc['base_replenishment_quantity']},\\n  \"recommended_order_quantity\": {calc['recommended_order_quantity']},\\n  \"calculation_breakdown\": \"{calc['calculation_breakdown']}\",\\n  \"adjustment_reasoning\": \"{calc['adjustment_reasoning']}\",\\n  \"stockout_risk\": \"{calc['stockout_risk']}\",\\n  \"infeasible_flag\": false\\n}}\\n'''",
             "expected_output": "Valid JSON matching ReplenishmentPlanningOutput schema.",
             "tools": []
@@ -396,7 +396,7 @@
         "backstory": "You are a supply chain compliance auditor. You cross-examine every proposed order, ensuring available stock arithmetic is sound, minimum pack increments were honored, and warnings are recorded for volatile or stockout-prone items.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_inventory_review_agent_1",
             "description": "f'\\nAudit and assemble the final structured replenishment plan:\\n- Run ID: {run_id}\\n- Planning Date: {planning_date}\\n- Warehouse: {warehouse_id}\\n- SKU ID: {sku_id}\\n- Current Stock: {cur_stock}\\n- Reserved Stock: {res_stock}\\n- Available Stock (Current - Reserved): {avail_stock}\\n- Incoming Stock: {inc_stock}\\n- Forecast Demand: {f_demand} ({f_horizon})\\n- Supplier ID: {supplier_id} (Lead Time: {lead_time} days, Expected Arrival: {expected_arr})\\n- Safety Stock: {safety_stock}\\n- Reorder Threshold: {reorder_thresh}\\n- Base Replenishment Quantity: {base_qty}\\n- Recommended Order Quantity: {rec_qty}\\n- Stockout Risk: {stockout_risk}\\n- Reasoning: {reasoning}\\n- Source IDs: {source_ids}\\n- Pre-Audit Warnings: {warnings}\\n- Human Review Required: {str(human_review_required).lower()}\\n\\nReturn structured JSON strictly matching:\\n{{\\n  \"run_id\": \"{run_id}\",\\n  \"planning_date\": \"{planning_date}\",\\n  \"warehouse_id\": \"{warehouse_id}\",\\n  \"sku_id\": \"{sku_id}\",\\n  \"current_stock\": {cur_stock},\\n  \"reserved_stock\": {res_stock},\\n  \"available_stock\": {avail_stock},\\n  \"incoming_stock\": {inc_stock},\\n  \"forecast_demand\": {f_demand},\\n  \"forecast_horizon\": \"{f_horizon}\",\\n  \"supplier_id\": \"{supplier_id}\",\\n  \"lead_time_days\": {lead_time},\\n  \"safety_stock\": {safety_stock},\\n  \"reorder_threshold\": {reorder_thresh},\\n  \"base_replenishment_quantity\": {base_qty},\\n  \"recommended_order_quantity\": {rec_qty},\\n  \"expected_arrival_date\": \"{expected_arr}\",\\n  \"stockout_risk\": \"{stockout_risk}\",\\n  \"reasoning\": \"{reasoning}\",\\n  \"source_record_ids\": {source_ids},\\n  \"validation_warnings\": {warnings},\\n  \"human_review_required\": {str(human_review_required).lower()},\\n  \"disclaimer\": \"Planning tool recommendation only. Does NOT execute real purchases.\"\\n}}\\n'",
             "expected_output": "Valid JSON matching InventoryFinalPlanOutput schema.",
             "tools": []
@@ -425,7 +425,7 @@
         "backstory": "You are an inventory control analyst. You rigorously calculate usable and available stock using exact mathematical formulas to prevent double-counting of incoming goods, benchmarking net stock against defined reorder triggers.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_stock_policy_agent_1",
             "description": "f'\\nSKU ID: {sku_id}\\nWarehouse: {warehouse_id}\\nStock Levels:\\n- Current Physical Stock: {current_stock}\\n- Reserved Stock: {reserved_stock}\\n- Incoming Stock (In-Transit / Open POs): {incoming_stock}\\n- Reorder Threshold: {reorder_threshold}\\n- Safety Stock Requirement: {safety_stock}\\n\\nDeterministic Arithmetic Verified:\\n- Usable Inventory = Current ({current_stock}) - Reserved ({reserved_stock}) + Incoming ({incoming_stock}) = {usable_inventory}\\n- Replenishment Needed = (Usable <= Threshold) = {str(replenishment_needed).lower()}\\n\\nAssess policy conformance and return structured JSON matching:\\n{{\\n  \"sku_id\": \"{sku_id}\",\\n  \"warehouse_id\": \"{warehouse_id}\",\\n  \"current_stock\": {current_stock},\\n  \"reserved_stock\": {reserved_stock},\\n  \"incoming_stock\": {incoming_stock},\\n  \"usable_inventory\": {usable_inventory},\\n  \"reorder_threshold\": {reorder_threshold},\\n  \"safety_stock\": {safety_stock},\\n  \"replenishment_needed\": {str(replenishment_needed).lower()},\\n  \"policy_notes\": [\\n    \"Usable inventory incorporates incoming purchase orders without double-counting\",\\n    \"Current stock is below reorder threshold\" if replenishment_needed else \"Stock is healthy\"\\n  ]\\n}}\\n'",
             "expected_output": "Valid JSON matching StockPolicyOutput schema.",
             "tools": []
@@ -456,7 +456,7 @@
         "backstory": "You are a procurement vendor manager. You verify supplier performance terms, ensure lead time calculations reflect delivery reality, and safeguard purchasing constraints.",
         "tasks": [
           {
-            "task_name": null,
+            "task_name": "task_supplier_agent_1",
             "description": "f'\\nSupplier Record:\\n- Supplier ID: {sup_id}\\n- Lead Time: {lead_time} days\\n- Minimum Order Quantity (MOQ): {moq} units\\n- Pack Size: {pack_size} units/pack\\n- Reliability Score: {reliability}\\n- Planning Date: {planning_date}\\n- Deterministic Expected Arrival Date: {expected_arrival}\\n\\nVerify supplier parameters and constraints.\\nReturn structured JSON matching:\\n{{\\n  \"supplier_id\": \"{sup_id}\",\\n  \"lead_time_days\": {lead_time},\\n  \"minimum_order_quantity\": {moq},\\n  \"pack_size\": {pack_size},\\n  \"expected_arrival_date\": \"{expected_arrival}\",\\n  \"supplier_reliability_notes\": [\\n    \"Supplier reliability rated at {int(reliability * 100)}%\",\\n    \"Expected lead time of {lead_time} days from order placement\"\\n  ],\\n  \"source_record_ids\": [\"SUP-{sup_id}\"]\\n}}\\n'",
             "expected_output": "Valid JSON matching SupplierLeadTimeOutput schema.",
             "tools": []
@@ -481,9 +481,81 @@
         ]
       }
     ],
-    "invocation_relationships": [],
+    "invocation_relationships": [
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:inventory_intake_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:stock_policy_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:demand_forecast_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:supplier_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:replenishment_planning_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      },
+      {
+        "source": "workflow:workflow.py",
+        "target": "agent:inventory_review_agent",
+        "relationship": "agent_invocation",
+        "data_reference": null,
+        "resolution_status": "static",
+        "evidence_refs": [
+          "ev_wf_001"
+        ]
+      }
+    ],
     "data_handoffs": [],
-    "conditional_branches": [],
+    "conditional_branches": [
+      {
+        "condition": "enable_tracing",
+        "start_line": 73,
+        "end_line": 74
+      },
+      {
+        "condition": "input_data is None",
+        "start_line": 100,
+        "end_line": 101
+      }
+    ],
     "tools_and_helpers": {
       "registered_tools": [],
       "explicit_code_invocations": [],
@@ -1313,39 +1385,39 @@
         "source": "multi_source"
       },
       {
-        "id": "task:demand_forecast_agent_task",
+        "id": "task:task_demand_forecast_agent_1",
         "type": "task",
-        "name": "demand_forecast_agent_task",
+        "name": "task_demand_forecast_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:inventory_intake_agent_task",
+        "id": "task:task_inventory_intake_agent_1",
         "type": "task",
-        "name": "inventory_intake_agent_task",
+        "name": "task_inventory_intake_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:replenishment_planning_agent_task",
+        "id": "task:task_replenishment_planning_agent_1",
         "type": "task",
-        "name": "replenishment_planning_agent_task",
+        "name": "task_replenishment_planning_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:inventory_review_agent_task",
+        "id": "task:task_inventory_review_agent_1",
         "type": "task",
-        "name": "inventory_review_agent_task",
+        "name": "task_inventory_review_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:stock_policy_agent_task",
+        "id": "task:task_stock_policy_agent_1",
         "type": "task",
-        "name": "stock_policy_agent_task",
+        "name": "task_stock_policy_agent_1",
         "source": "statically_observed"
       },
       {
-        "id": "task:supplier_agent_task",
+        "id": "task:task_supplier_agent_1",
         "type": "task",
-        "name": "supplier_agent_task",
+        "name": "task_supplier_agent_1",
         "source": "statically_observed"
       },
       {
@@ -1376,7 +1448,7 @@
     "edges": [
       {
         "source": "agent:demand_forecast_agent",
-        "target": "task:demand_forecast_agent_task",
+        "target": "task:task_demand_forecast_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1385,7 +1457,7 @@
       },
       {
         "source": "agent:inventory_intake_agent",
-        "target": "task:inventory_intake_agent_task",
+        "target": "task:task_inventory_intake_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1394,7 +1466,7 @@
       },
       {
         "source": "agent:replenishment_planning_agent",
-        "target": "task:replenishment_planning_agent_task",
+        "target": "task:task_replenishment_planning_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1403,7 +1475,7 @@
       },
       {
         "source": "agent:inventory_review_agent",
-        "target": "task:inventory_review_agent_task",
+        "target": "task:task_inventory_review_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1412,7 +1484,7 @@
       },
       {
         "source": "agent:stock_policy_agent",
-        "target": "task:stock_policy_agent_task",
+        "target": "task:task_stock_policy_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1421,7 +1493,7 @@
       },
       {
         "source": "agent:supplier_agent",
-        "target": "task:supplier_agent_task",
+        "target": "task:task_supplier_agent_1",
         "relationship": "agent_task_assignment",
         "provenance": "statically_observed",
         "evidence_ref": [
@@ -1466,13 +1538,6 @@
       },
       {
         "source": "workflow:inventory_replenishment",
-        "target": "agent:inventory_intake_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:inventory_replenishment",
         "target": "agent:inventory_review_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
@@ -1480,14 +1545,7 @@
       },
       {
         "source": "workflow:inventory_replenishment",
-        "target": "agent:demand_forecast_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:inventory_replenishment",
-        "target": "agent:supplier_agent",
+        "target": "agent:stock_policy_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -1501,7 +1559,21 @@
       },
       {
         "source": "workflow:inventory_replenishment",
-        "target": "agent:stock_policy_agent",
+        "target": "agent:supplier_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:inventory_replenishment",
+        "target": "agent:demand_forecast_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:inventory_replenishment",
+        "target": "agent:inventory_intake_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"

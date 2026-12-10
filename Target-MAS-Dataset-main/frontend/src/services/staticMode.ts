@@ -304,7 +304,9 @@ export function runStaticExperimentPlayback(
         const toks = Math.round(pProf?.historical_mean_tokens ?? 720);
         pushEv('agent_completed', pid, {
           duration_seconds: dur,
+          latency_seconds: dur,
           tokens: toks,
+          total_tokens: toks,
           model,
           status: 'SUCCESS',
         });
@@ -323,7 +325,9 @@ export function runStaticExperimentPlayback(
     pushEv('groq_request_completed', aid, { model, tokens: toks, simulated: true });
     pushEv('agent_completed', aid, {
       duration_seconds: dur,
+      latency_seconds: dur,
       tokens: toks,
+      total_tokens: toks,
       model,
       status: 'SUCCESS',
     });
