@@ -142,8 +142,10 @@ def test_enterprise_v2_upload_skill_verify_prlint_proxy_and_ws(monkeypatch, tmp_
     assert sk.status_code == 200
     sk_body = sk.json()
     assert "awo_optimize_anything" in json.dumps(sk_body["mcp_tools"])
+    assert "remote_mcp_configs" in sk_body and sk_body["remote_mcp_url"].endswith("/mcp")
     for ide in ("antigravity", "cursor", "claude_code", "windsurf"):
         assert ide in sk_body["mcp_configs"]
+        assert ide in sk_body["remote_mcp_configs"]
 
     v_ok = client.post(
         "/api/v2/verify",
@@ -195,3 +197,85 @@ def test_enterprise_v2_upload_skill_verify_prlint_proxy_and_ws(monkeypatch, tmp_
     with client.websocket_connect("/ws/enterprise") as ws:
         ev = ws.receive_json()
         assert "event_id" in ev
+
+
+def test_remote_http_mcp_and_render_api_key_auth(monkeypatch, tmp_path: Path):
+    monkeypatch.setenv("AWO_SKIP_DOTENV", "1")
+    monkeypatch.setenv("AWO_STORAGE_DIR", str(tmp_path / ".awo_data"))
+    monkeypatch.setenv("AWO_API_KEY", "render_secret_token_987")
+    monkeypatch.setenv("LLM_PROVIDER", "openrouter")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-v1-test-key-abcdef1234567890")
+    monkeypatch.setenv("GROQ_API_KEY_1", "gsk_api_v2_mock_1234567890abcdef")
+
+    tmas_root = Path(__file__).resolve().parent.parent / "Target-MAS-Dataset-main"
+    if str(tmas_root) not in sys.path:
+        sys.path.insert(0, str(tmas_root))
+
+    from starlette.websockets import WebSocketDisconnect
+    from api.main import create_app
+
+    client = TestClient(create_app(project_root=tmp_path))
+
+    # 1. Health endpoints stay public for 15-min Render keep-alive cron jobs
+    assert client.get("/health").status_code == 200
+    assert client.get("/api/v2/health").status_code == 200
+
+    # 2. Protected endpoints reject missing credentials with 401
+    assert client.get("/api/v2/pool").status_code == 401
+    assert client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize"}).status_code == 401
+
+    bearer = {"Authorization": "Bearer render_secret_token_987"}
+    xhdr = {"X-AWO-API-Key": "render_secret_token_987"}
+    assert client.get("/api/v2/pool", headers=xhdr).status_code == 200
+
+    # 3. Skill bundle includes remote HTTPS MCP configs with auth header template
+    sk = client.get("/api/v2/skill", headers=bearer)
+    assert sk.status_code == 200
+    sk_data = sk.json()
+    assert sk_data["auth_required"] is True
+    assert "headers" in sk_data["remote_mcp_configs"]["cursor"]["mcpServers"]["awo-optimizer-remote"]
+
+    # 4. Full Remote Streamable HTTP MCP JSON-RPC 2.0 session (zero local path)
+    init_res = client.post("/mcp", headers=bearer, json={"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+    assert init_res.status_code == 200 and "protocolVersion" in init_res.json()["result"]
+
+    notif_res = client.post("/mcp", headers=bearer, json={"jsonrpc": "2.0", "method": "notifications/initialized"})
+    assert notif_res.status_code == 202
+
+    tools_res = client.post("/mcp", headers=bearer, json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+    assert tools_res.status_code == 200
+    tool_map = {t["name"]: t for t in tools_res.json()["result"]["tools"]}
+    assert "source_files_json" in tool_map["awo_optimize_anything"]["inputSchema"]["properties"]
+
+    remote_src = {
+        "remote_agent.py": 'from openai import OpenAI\nclient = OpenAI()\ndef triage(doc):\n    return client.chat.completions.create(model="openai/gpt-oss-120b", messages=[{"role":"system","content":"Please ensure that you classify priority JSON."},{"role":"user","content":doc}])\n'
+    }
+    call_res = client.post(
+        "/mcp",
+        headers=bearer,
+        json={
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "awo_optimize_anything",
+                "arguments": {"source_files_json": json.dumps(remote_src), "provider": "openrouter"},
+            },
+        },
+    )
+    assert call_res.status_code == 200
+    rpc_out = call_res.json()["result"]
+    assert rpc_out["isError"] is False
+    parsed_payload = json.loads(rpc_out["content"][0]["text"])
+    assert len(parsed_payload["diffs"]) >= 1
+    assert len(parsed_payload["plan"]["candidates"]) >= 1
+
+    # 5. WebSocket /ws/enterprise enforces ?api_key= when AWO_API_KEY is set
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect("/ws/enterprise?api_key=wrong_key") as ws_bad:
+            ws_bad.receive_json()
+
+    with client.websocket_connect("/ws/enterprise?api_key=render_secret_token_987") as ws_ok:
+        ev = ws_ok.receive_json()
+        assert "event_id" in ev
+

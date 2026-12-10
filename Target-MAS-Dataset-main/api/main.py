@@ -7,18 +7,21 @@ Python optimization engine (`SandboxExperimentRunner` & fixed historical baselin
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.routes import agents_router, enterprise_router, experiments_router, reports_router, workflows_router
 from api.services.artifact_service import ArtifactService, validate_safe_id
+from api.services.enterprise_service import is_authorized_awo_key, require_enterprise_api_key
 from api.services.event_service import EventService
 from api.services.experiment_service import ExperimentService
 from awo.config import AWOSettings
 from awo.engine.activity_log import ActivityLog
+from awo.mcp.http_transport import handle_mcp_jsonrpc, mcp_endpoint_info
 
 
 def create_app(
@@ -32,17 +35,25 @@ def create_app(
         version="1.0.0",
     )
 
+    cors_origins = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:4173",
+        "http://127.0.0.1:4173",
+    ]
+    extra_cors = os.getenv("AWO_CORS_ORIGINS", "").strip()
+    if extra_cors:
+        cors_origins.extend(o.strip().rstrip("/") for o in extra_cors.split(",") if o.strip())
+    allow_render = bool(os.getenv("RENDER", "").strip() or os.getenv("AWO_ALLOW_RENDER_CORS", "").strip() == "1")
+
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[
-            "http://localhost:5173",
-            "http://127.0.0.1:5173",
-            "http://localhost:4173",
-            "http://127.0.0.1:4173",
-        ],
+        allow_origins=cors_origins,
+        allow_origin_regex=r"https://.*\.onrender\.com" if allow_render else None,
         allow_credentials=True,
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["*"],
+        expose_headers=["X-AWO-Cache", "X-AWO-Model-Routed", "X-AWO-Saved-USD"],
     )
 
     artifact_service = ArtifactService(project_root=project_root)
@@ -68,6 +79,23 @@ def create_app(
     app.include_router(experiments_router)
     app.include_router(reports_router)
     app.include_router(enterprise_router)
+
+    @app.get("/mcp", dependencies=[Depends(require_enterprise_api_key)])
+    def mcp_discovery(request: Request) -> dict[str, Any]:
+        return mcp_endpoint_info(str(request.base_url).rstrip("/"))
+
+    @app.post("/mcp", dependencies=[Depends(require_enterprise_api_key)])
+    async def mcp_jsonrpc(request: Request) -> Response:
+        import json as _json
+
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        status, rpc_resp = await handle_mcp_jsonrpc(body)
+        if rpc_resp is None:
+            return Response(status_code=status)
+        return Response(content=_json.dumps(rpc_resp), status_code=status, media_type="application/json")
 
     @app.websocket("/ws/experiments/{experiment_id}")
     async def experiment_events_ws(websocket: WebSocket, experiment_id: str) -> None:
@@ -105,6 +133,14 @@ def create_app(
 
     @app.websocket("/ws/enterprise")
     async def enterprise_activity_ws(websocket: WebSocket) -> None:
+        token = (
+            websocket.headers.get("x-awo-api-key", "").strip()
+            or websocket.query_params.get("api_key", "").strip()
+            or (websocket.headers.get("authorization", "")[7:].strip() if websocket.headers.get("authorization", "").lower().startswith("bearer ") else "")
+        )
+        if not is_authorized_awo_key(token):
+            await websocket.close(code=1008)
+            return
         await websocket.accept()
         if getattr(app.state, "explicit_project_root", False):
             cfg = AWOSettings.from_env(storage_dir=Path(artifact_service.project_root) / ".awo_data")

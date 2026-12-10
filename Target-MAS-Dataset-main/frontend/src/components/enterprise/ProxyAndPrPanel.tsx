@@ -1,33 +1,36 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Globe, Zap, Copy, GitPullRequest } from 'lucide-react';
 import { isStaticDemoMode } from '../../services/staticMode';
+import { enterpriseFetch, getApiBaseUrl } from '../../services/apiConfig';
 import type { PrLintResult, ProxyPlayRun } from '../../types/enterprise';
 
-const SNIPPETS: Record<'python' | 'typescript' | 'curl', string> = {
-  python: `from openai import OpenAI
+function buildSnippets(proxyBase: string): Record<'python' | 'typescript' | 'curl', string> {
+  return {
+    python: `from openai import OpenAI
 
 # 1-Line Integration: route existing SDK traffic through AWO Semantic Cache + Routing
-client = OpenAI(base_url="http://127.0.0.1:8000/api/v2/proxy/v1", api_key="awo-managed")
+client = OpenAI(base_url="${proxyBase}", api_key="awo-managed")
 resp = client.chat.completions.create(
     model="openai/gpt-oss-120b",
     messages=[{"role": "user", "content": "Extract JSON vendor & total"}],
 )`,
-  typescript: `import OpenAI from "openai";
+    typescript: `import OpenAI from "openai";
 
 const client = new OpenAI({
-  baseURL: "http://127.0.0.1:8000/api/v2/proxy/v1",
+  baseURL: "${proxyBase}",
   apiKey: "awo-managed",
 });
 const resp = await client.chat.completions.create({
   model: "openai/gpt-oss-120b",
   messages: [{ role: "user", content: "Extract JSON vendor & total" }],
 });`,
-  curl: `curl -X POST http://127.0.0.1:8000/api/v2/proxy/v1/chat/completions \\
+    curl: `curl -X POST ${proxyBase}/chat/completions \\
   -H "Content-Type: application/json" \\
   -H "X-AWO-Tenant: acme-prod" \\
   -H "X-AWO-Policy: balanced" \\
   -d '{"model":"openai/gpt-oss-120b","messages":[{"role":"user","content":"Extract JSON total"}]}'`,
-};
+  };
+}
 
 interface ProxyAndPrPanelProps {
   onBusyChange?: (label: string | null) => void;
@@ -55,6 +58,11 @@ export const ProxyAndPrPanel: React.FC<ProxyAndPrPanelProps> = ({
   const [prRes, setPrRes] = useState<PrLintResult | null>(null);
   const [prBusy, setPrBusy] = useState<boolean>(false);
 
+  const snippets = useMemo(() => {
+    const base = getApiBaseUrl() || (typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:8000');
+    return buildSnippets(`${base.replace(/\/+$/, '')}/api/v2/proxy/v1`);
+  }, []);
+
   const sendProxyCall = async (repeatCacheHitDemo: boolean) => {
     if (isStaticDemoMode()) return;
     setProxyBusy(true);
@@ -63,7 +71,7 @@ export const ProxyAndPrPanel: React.FC<ProxyAndPrPanelProps> = ({
       const count = repeatCacheHitDemo ? 2 : 1;
       for (let i = 0; i < count; i++) {
         const t0 = performance.now();
-        const res = await fetch('/api/v2/proxy/v1/chat/completions', {
+        const res = await enterpriseFetch('/api/v2/proxy/v1/chat/completions', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -125,7 +133,7 @@ export const ProxyAndPrPanel: React.FC<ProxyAndPrPanelProps> = ({
     setPrBusy(true);
     onBusyChange?.('Running GitHub PR Linter...');
     try {
-      const res = await fetch('/api/v2/pr-lint', {
+      const res = await enterpriseFetch('/api/v2/pr-lint', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -179,7 +187,7 @@ export const ProxyAndPrPanel: React.FC<ProxyAndPrPanelProps> = ({
             className="pixel-btn"
             style={{ marginLeft: 'auto', padding: '4px 9px', fontSize: 11 }}
             onClick={() => {
-              void navigator.clipboard?.writeText(SNIPPETS[langTab]);
+              void navigator.clipboard?.writeText(snippets[langTab]);
               setCopied(true);
               setTimeout(() => setCopied(false), 1600);
             }}
@@ -192,7 +200,7 @@ export const ProxyAndPrPanel: React.FC<ProxyAndPrPanelProps> = ({
           className="mono"
           style={{ background: '#17231e', color: '#d8f3dc', padding: 10, fontSize: 11, borderRadius: 4, overflowX: 'auto', marginBottom: 12 }}
         >
-          {SNIPPETS[langTab]}
+          {snippets[langTab]}
         </pre>
 
         {/* Interactive Live Proxy Playground */}

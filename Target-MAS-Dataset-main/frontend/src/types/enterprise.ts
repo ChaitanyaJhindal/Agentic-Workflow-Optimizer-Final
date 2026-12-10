@@ -99,7 +99,10 @@ export interface SkillBundleResponse {
   version: string;
   repo_root: string;
   python_executable: string;
+  remote_mcp_url?: string;
+  auth_required?: boolean;
   skill_markdown: string;
+  remote_mcp_configs?: Record<string, any>;
   mcp_configs: Record<string, any>;
   mcp_tools: { name: string; role: string }[];
   cli_commands: string[];

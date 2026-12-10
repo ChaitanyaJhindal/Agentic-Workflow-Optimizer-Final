@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { UploadCloud, FolderOpen, Play, Copy, Download, Search, FileCode2, X } from 'lucide-react';
 import { isStaticDemoMode } from '../../services/staticMode';
+import { enterpriseFetch } from '../../services/apiConfig';
 import type { DropResult } from '../../types/enterprise';
 
 const PRESET_SAMPLES: Record<string, { label: string; files: { name: string; content: string; type: string }[] }> = {
@@ -116,7 +117,7 @@ export const DropAnythingPanel: React.FC<DropAnythingPanelProps> = ({
         fd.append('provider', provider);
         fd.append('monthly_run_volume', String(monthlyRuns));
         if (question.trim()) fd.append('question', question.trim());
-        res = await fetch('/api/v2/drop/upload', { method: 'POST', body: fd });
+        res = await enterpriseFetch('/api/v2/drop/upload', { method: 'POST', body: fd });
       } else {
         const bodyPayload: Record<string, any> = {
           workflow_id: 'dropped_bundle',
@@ -129,7 +130,7 @@ export const DropAnythingPanel: React.FC<DropAnythingPanelProps> = ({
         } else {
           bodyPayload.source_files = [{ file_path: pastedName || 'workflow.py', content: pastedContent }];
         }
-        res = await fetch('/api/v2/drop', {
+        res = await enterpriseFetch('/api/v2/drop', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(bodyPayload),
@@ -173,7 +174,7 @@ export const DropAnythingPanel: React.FC<DropAnythingPanelProps> = ({
         );
         payload.source_files = inlineFiles;
       }
-      const res = await fetch('/api/v2/query', {
+      const res = await enterpriseFetch('/api/v2/query', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),

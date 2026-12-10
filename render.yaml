@@ -1,5 +1,38 @@
 services:
   - type: web
+    name: awo-api
+    runtime: python
+    plan: free
+    healthCheckPath: /health
+    buildCommand: pip install --no-cache-dir -r requirements-render.txt
+    startCommand: cd Target-MAS-Dataset-main && PYTHONPATH=..:. uvicorn api.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: LLM_PROVIDER
+        value: openrouter
+      - key: OPTIMIZER_LLM_PROVIDER
+        value: openrouter
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: AWO_API_KEY
+        generateValue: true
+      - key: AWO_STORAGE_DIR
+        value: /tmp/awo_data
+      - key: DEFAULT_OPENROUTER_MODEL
+        value: openai/gpt-oss-120b
+      - key: OPENROUTER_FAST_MODEL
+        value: openai/gpt-oss-20b
+      - key: OPENROUTER_REASONING_MODEL
+        value: openai/gpt-oss-120b
+      - key: OPENROUTER_AUTOFIX_MODEL
+        value: openai/gpt-4.1-mini
+      - key: OPENROUTER_JEV_MODEL
+        value: typesafe/jev-1.14
+      - key: OPENROUTER_JEV_URL
+        value: https://openrouter.ai/api/v1/systemone
+
+  - type: web
     name: agentic-workplace-demo
     runtime: static
     rootDir: Target-MAS-Dataset-main/frontend
@@ -7,7 +40,12 @@ services:
     staticPublishPath: dist
     envVars:
       - key: VITE_STATIC_MODE
-        value: "true"
+        value: "false"
+      - key: VITE_API_BASE_URL
+        fromService:
+          type: web
+          name: awo-api
+          property: host
     routes:
       - type: rewrite
         source: /*

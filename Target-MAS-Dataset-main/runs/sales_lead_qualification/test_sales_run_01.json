@@ -3,14 +3,14 @@
   "workflow_name": "sales_lead_qualification",
   "model": "openai/gpt-oss-120b",
   "status": "SUCCESS",
-  "duration_seconds": 0.021,
+  "duration_seconds": 0.012,
   "agent_execution_count": 7,
   "agent_executions": [
     {
       "order": 1,
       "agent_id": "lead_enrichment_agent",
       "assigned_key_identifier": "GROQ_API_KEY_4 (gsk_...Bm5c)",
-      "duration_seconds": 0.003,
+      "duration_seconds": 0.002,
       "status": "SUCCESS",
       "tokens": 0,
       "prompt_tokens": 0,
@@ -55,7 +55,7 @@
       "order": 4,
       "agent_id": "lead_scoring_agent",
       "assigned_key_identifier": "GROQ_API_KEY_4 (gsk_...Bm5c)",
-      "duration_seconds": 0.002,
+      "duration_seconds": 0.003,
       "status": "SUCCESS",
       "tokens": 0,
       "prompt_tokens": 0,
@@ -85,7 +85,7 @@
       "order": 6,
       "agent_id": "next_action_agent",
       "assigned_key_identifier": "GROQ_API_KEY_4 (gsk_...Bm5c)",
-      "duration_seconds": 0.007,
+      "duration_seconds": 0.0,
       "status": "SUCCESS",
       "tokens": 0,
       "prompt_tokens": 0,
@@ -100,7 +100,7 @@
       "order": 7,
       "agent_id": "final_review_agent_sales",
       "assigned_key_identifier": "GROQ_API_KEY_4 (gsk_...Bm5c)",
-      "duration_seconds": 0.001,
+      "duration_seconds": 0.0,
       "status": "SUCCESS",
       "tokens": 0,
       "prompt_tokens": 0,
@@ -118,5 +118,5 @@
   "estimated_cost_usd": 0.0,
   "error_message": null,
   "final_output": "{\"status\": \"MOCKED_SUCCESS\", \"summary\": \"Audit completed under test.\"}",
-  "timestamp": "2026-12-10T12:33:19.325947+00:00"
+  "timestamp": "2026-12-10T12:59:17.443488+00:00"
 }

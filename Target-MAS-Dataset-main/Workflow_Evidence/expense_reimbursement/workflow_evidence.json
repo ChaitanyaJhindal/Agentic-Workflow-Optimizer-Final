@@ -3,7 +3,7 @@
     "workflow_id": "expense_reimbursement",
     "workflow_name": "expense_reimbursement",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-12-10T12:33:02.366159+00:00",
+    "generated_at": "2026-12-10T12:59:01.939998+00:00",
     "traces_discovered": 30,
     "traces_processed": 30,
     "traces_failed": 0,
@@ -1700,21 +1700,14 @@
       },
       {
         "source": "workflow:expense_reimbursement",
-        "target": "agent:expense_review_agent",
+        "target": "agent:exception_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
       },
       {
         "source": "workflow:expense_reimbursement",
-        "target": "agent:policy_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:expense_reimbursement",
-        "target": "agent:duplicate_agent",
+        "target": "agent:category_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -1735,13 +1728,6 @@
       },
       {
         "source": "workflow:expense_reimbursement",
-        "target": "agent:exception_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:expense_reimbursement",
         "target": "agent:normalize_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
@@ -1749,7 +1735,21 @@
       },
       {
         "source": "workflow:expense_reimbursement",
-        "target": "agent:category_agent",
+        "target": "agent:duplicate_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:expense_reimbursement",
+        "target": "agent:policy_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:expense_reimbursement",
+        "target": "agent:expense_review_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -2028,7 +2028,7 @@
     ],
     "model_reconciliation": {
       "declared_model": "openai/gpt-oss-120b",
-      "statically_extracted_model": "expense_review_agent",
+      "statically_extracted_model": "exception_agent",
       "runtime_observed_model": "openai/gpt-oss-120b",
       "status": "matching",
       "notes": "Declared model 'openai/gpt-oss-120b' matches runtime enforced model 'openai/gpt-oss-120b'."

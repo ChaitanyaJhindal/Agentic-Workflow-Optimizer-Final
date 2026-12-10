@@ -3,7 +3,7 @@
   "workflow_name": "invoice_processing",
   "model": "openai/gpt-oss-120b",
   "status": "SUCCESS",
-  "duration_seconds": 0.027,
+  "duration_seconds": 0.033,
   "agent_execution_count": 8,
   "agent_executions": [
     {
@@ -55,7 +55,7 @@
       "order": 4,
       "agent_id": "policy_compliance_agent",
       "assigned_key_identifier": "GROQ_API_KEY_1 (gsk_...BPdW)",
-      "duration_seconds": 0.004,
+      "duration_seconds": 0.003,
       "status": "SUCCESS",
       "tokens": 0,
       "prompt_tokens": 0,
@@ -70,7 +70,7 @@
       "order": 5,
       "agent_id": "duplicate_detection_agent",
       "assigned_key_identifier": "GROQ_API_KEY_1 (gsk_...BPdW)",
-      "duration_seconds": 0.004,
+      "duration_seconds": 0.0,
       "status": "SUCCESS",
       "tokens": 0,
       "prompt_tokens": 0,
@@ -85,7 +85,7 @@
       "order": 6,
       "agent_id": "exception_analysis_agent",
       "assigned_key_identifier": "GROQ_API_KEY_1 (gsk_...BPdW)",
-      "duration_seconds": 0.002,
+      "duration_seconds": 0.0,
       "status": "SUCCESS",
       "tokens": 0,
       "prompt_tokens": 0,
@@ -100,7 +100,7 @@
       "order": 7,
       "agent_id": "approval_recommendation_agent",
       "assigned_key_identifier": "GROQ_API_KEY_1 (gsk_...BPdW)",
-      "duration_seconds": 0.002,
+      "duration_seconds": 0.011,
       "status": "SUCCESS",
       "tokens": 0,
       "prompt_tokens": 0,
@@ -115,7 +115,7 @@
       "order": 8,
       "agent_id": "final_review_agent_invoice",
       "assigned_key_identifier": "GROQ_API_KEY_1 (gsk_...BPdW)",
-      "duration_seconds": 0.0,
+      "duration_seconds": 0.004,
       "status": "SUCCESS",
       "tokens": 0,
       "prompt_tokens": 0,
@@ -133,5 +133,5 @@
   "estimated_cost_usd": 0.0,
   "error_message": null,
   "final_output": "{\"status\": \"MOCKED_SUCCESS\", \"summary\": \"Audit completed under test.\"}",
-  "timestamp": "2026-12-10T12:33:19.236238+00:00"
+  "timestamp": "2026-12-10T12:59:17.376983+00:00"
 }

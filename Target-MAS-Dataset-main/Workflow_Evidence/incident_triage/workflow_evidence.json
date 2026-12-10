@@ -3,7 +3,7 @@
     "workflow_id": "incident_triage",
     "workflow_name": "incident_triage",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-12-10T12:33:02.380728+00:00",
+    "generated_at": "2026-12-10T12:59:01.953730+00:00",
     "traces_discovered": 30,
     "traces_processed": 30,
     "traces_failed": 0,
@@ -1807,7 +1807,21 @@
       },
       {
         "source": "workflow:incident_triage",
-        "target": "agent:runbook_agent",
+        "target": "agent:remediation_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:incident_triage",
+        "target": "agent:classification_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:incident_triage",
+        "target": "agent:symptom_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -1828,21 +1842,7 @@
       },
       {
         "source": "workflow:incident_triage",
-        "target": "agent:remediation_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:incident_triage",
-        "target": "agent:symptom_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:incident_triage",
-        "target": "agent:classification_agent",
+        "target": "agent:runbook_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -2105,7 +2105,7 @@
     ],
     "model_reconciliation": {
       "declared_model": "openai/gpt-oss-120b",
-      "statically_extracted_model": "incident_review_agent",
+      "statically_extracted_model": "remediation_agent",
       "runtime_observed_model": "openai/gpt-oss-120b",
       "status": "matching",
       "notes": "Declared model 'openai/gpt-oss-120b' matches runtime enforced model 'openai/gpt-oss-120b'."

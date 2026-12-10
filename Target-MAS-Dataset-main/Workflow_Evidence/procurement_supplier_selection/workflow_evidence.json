@@ -3,7 +3,7 @@
     "workflow_id": "procurement_supplier_selection",
     "workflow_name": "procurement_supplier_selection",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-12-10T12:33:02.431471+00:00",
+    "generated_at": "2026-12-10T12:59:02.000435+00:00",
     "traces_discovered": 30,
     "traces_processed": 30,
     "traces_failed": 0,
@@ -2162,20 +2162,6 @@
       },
       {
         "source": "workflow:procurement_supplier_selection",
-        "target": "agent:contract_analysis_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:procurement_supplier_selection",
-        "target": "agent:supplier_risk_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:procurement_supplier_selection",
         "target": "agent:final_review_agent_procurement",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
@@ -2183,14 +2169,14 @@
       },
       {
         "source": "workflow:procurement_supplier_selection",
-        "target": "agent:supplier_profile_agent",
+        "target": "agent:delivery_analysis_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
       },
       {
         "source": "workflow:procurement_supplier_selection",
-        "target": "agent:cost_comparison_agent",
+        "target": "agent:contract_analysis_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -2211,14 +2197,28 @@
       },
       {
         "source": "workflow:procurement_supplier_selection",
-        "target": "agent:quotation_analysis_agent",
+        "target": "agent:cost_comparison_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
       },
       {
         "source": "workflow:procurement_supplier_selection",
-        "target": "agent:delivery_analysis_agent",
+        "target": "agent:supplier_risk_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:procurement_supplier_selection",
+        "target": "agent:supplier_profile_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:procurement_supplier_selection",
+        "target": "agent:quotation_analysis_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Bot, Copy, Download, ShieldCheck, ArrowRight } from 'lucide-react';
 import { isStaticDemoMode } from '../../services/staticMode';
+import { enterpriseFetch } from '../../services/apiConfig';
 import type { SkillBundleResponse, VerifyGateResult } from '../../types/enterprise';
 
 const IDE_TABS: { id: string; label: string; targetFile: string }[] = [
@@ -38,6 +39,7 @@ interface AgentSkillMcpPanelProps {
 
 export const AgentSkillMcpPanel: React.FC<AgentSkillMcpPanelProps> = ({ onBusyChange }) => {
   const [bundle, setBundle] = useState<SkillBundleResponse>(FALLBACK_BUNDLE);
+  const [mcpMode, setMcpMode] = useState<'remote' | 'local'>('remote');
   const [activeIde, setActiveIde] = useState<string>('antigravity');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [baselineJson, setBaselineJson] = useState<string>('{"decision":"APPROVE","vendor":"Acme Corp","total":1420.5}');
@@ -47,7 +49,7 @@ export const AgentSkillMcpPanel: React.FC<AgentSkillMcpPanelProps> = ({ onBusyCh
 
   useEffect(() => {
     if (isStaticDemoMode()) return;
-    void fetch('/api/v2/skill')
+    void enterpriseFetch('/api/v2/skill')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d) setBundle(d as SkillBundleResponse);
@@ -80,7 +82,7 @@ export const AgentSkillMcpPanel: React.FC<AgentSkillMcpPanelProps> = ({ onBusyCh
         ? '{"decision":"REJECT","vendor":"Acme Corp","total":1420.5}'
         : optimizedJson;
       if (simulateFlip) setOptimizedJson(optVal);
-      const res = await fetch('/api/v2/verify', {
+      const res = await enterpriseFetch('/api/v2/verify', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -109,7 +111,10 @@ export const AgentSkillMcpPanel: React.FC<AgentSkillMcpPanelProps> = ({ onBusyCh
     }
   };
 
-  const currentCfgJson = JSON.stringify(bundle.mcp_configs?.[activeIde] ?? FALLBACK_BUNDLE.mcp_configs.antigravity, null, 2);
+  const activeConfigMap = mcpMode === 'remote' && bundle.remote_mcp_configs
+    ? bundle.remote_mcp_configs
+    : bundle.mcp_configs;
+  const currentCfgJson = JSON.stringify(activeConfigMap?.[activeIde] ?? FALLBACK_BUNDLE.mcp_configs.antigravity, null, 2);
   const currentIdeMeta = IDE_TABS.find((t) => t.id === activeIde) ?? IDE_TABS[0];
 
   return (
@@ -173,6 +178,41 @@ export const AgentSkillMcpPanel: React.FC<AgentSkillMcpPanelProps> = ({ onBusyCh
               <div style={{ color: 'var(--ink-muted)', marginTop: 4, fontSize: 10 }}>{s.d}</div>
             </div>
           ))}
+        </div>
+
+        {/* Remote vs Local Transport Toggle */}
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8, alignItems: 'center' }}>
+          <button
+            type="button"
+            className="pixel-btn"
+            style={{
+              padding: '4px 10px',
+              fontSize: 11,
+              background: mcpMode === 'remote' ? '#246a49' : 'var(--bg-paper)',
+              color: mcpMode === 'remote' ? '#faf6ea' : 'var(--ink-primary)',
+            }}
+            onClick={() => setMcpMode('remote')}
+          >
+            Remote Hosted MCP (Render — Zero Install)
+          </button>
+          <button
+            type="button"
+            className="pixel-btn"
+            style={{
+              padding: '4px 10px',
+              fontSize: 11,
+              background: mcpMode === 'local' ? '#246a49' : 'var(--bg-paper)',
+              color: mcpMode === 'local' ? '#faf6ea' : 'var(--ink-primary)',
+            }}
+            onClick={() => setMcpMode('local')}
+          >
+            Local Stdio MCP (Private Machine)
+          </button>
+          {bundle.remote_mcp_url && mcpMode === 'remote' && (
+            <span className="mono" style={{ fontSize: 11, color: '#1b5c3b' }}>
+              Endpoint: <code>{bundle.remote_mcp_url}</code>
+            </span>
+          )}
         </div>
 
         {/* IDE Tabs */}

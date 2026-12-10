@@ -7,15 +7,17 @@ Enterprise Service Helpers for AWO v2.1 API Control Plane:
 
 from __future__ import annotations
 
+import hmac
 import io
+import os
 import sys
 import time
 import uuid
 import zipfile
 from pathlib import Path, PurePosixPath
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from fastapi import HTTPException, UploadFile
+from fastapi import HTTPException, Request, UploadFile
 
 from awo.billing.savings_ledger import SavingsLedger
 from awo.config import AWOSettings
@@ -109,8 +111,55 @@ async def extract_uploaded_files(
     return files_map, manifest
 
 
-def build_skill_and_mcp_bundle(repo_root: Path) -> Dict[str, Any]:
-    """Return SKILL.md content + ready-to-paste MCP server configs for external AI coding agents."""
+def _extract_bearer_or_header_key(header_auth: str, header_x_key: str, query_key: str = "") -> str:
+    if header_x_key.strip():
+        return header_x_key.strip()
+    if header_auth.lower().startswith("bearer "):
+        return header_auth[7:].strip()
+    return query_key.strip()
+
+
+def expected_awo_api_key() -> str:
+    env_val = os.getenv("AWO_API_KEY", "").strip()
+    if env_val and not env_val.startswith("your_"):
+        return env_val
+    if os.getenv("AWO_SKIP_DOTENV", "").strip() == "1":
+        return ""
+    cfg_key = AWOSettings.from_env().awo_api_key
+    raw = cfg_key.get_secret_value().strip() if cfg_key else ""
+    return "" if raw.startswith("your_") else raw
+
+
+def is_authorized_awo_key(provided: str) -> bool:
+    expected = expected_awo_api_key()
+    if not expected:
+        return True
+    return bool(provided) and hmac.compare_digest(provided, expected)
+
+
+def require_enterprise_api_key(request: Request) -> None:
+    """Enforce optional `AWO_API_KEY` via `X-AWO-API-Key`, `Authorization: Bearer`, or `?api_key=`."""
+    if not expected_awo_api_key():
+        return
+    provided = _extract_bearer_or_header_key(
+        request.headers.get("authorization", ""),
+        request.headers.get("x-awo-api-key", ""),
+        request.query_params.get("api_key", ""),
+    )
+    if not is_authorized_awo_key(provided):
+        raise HTTPException(
+            status_code=401,
+            detail="Missing or invalid AWO API key (pass Authorization: Bearer <key> or X-AWO-API-Key).",
+        )
+
+
+def build_skill_and_mcp_bundle(
+    repo_root: Path,
+    *,
+    public_url: str = "",
+    auth_required: Optional[bool] = None,
+) -> Dict[str, Any]:
+    """Return SKILL.md + Remote HTTP MCP configs + Local Stdio MCP configs."""
     skill_path = repo_root / "skills" / "awo-optimize" / "SKILL.md"
     skill_md = skill_path.read_text(encoding="utf-8", errors="replace") if skill_path.is_file() else ""
 
@@ -129,15 +178,39 @@ def build_skill_and_mcp_bundle(repo_root: Path) -> Dict[str, Any]:
         "claude_code": {"mcpServers": {"awo-optimizer": stdio_entry}},
         "windsurf": {"mcpServers": {"awo-optimizer": stdio_entry}},
     }
+
+    base_url = public_url.rstrip("/") or "http://127.0.0.1:8000"
+    remote_url = f"{base_url}/mcp"
+    need_auth = auth_required if auth_required is not None else bool(expected_awo_api_key())
+    remote_entry: Dict[str, Any] = {"url": remote_url}
+    if need_auth:
+        remote_entry["headers"] = {"Authorization": "Bearer <YOUR_AWO_API_KEY>"}
+    remote_configs = {
+        "antigravity": {"mcpServers": {"awo-optimizer-remote": remote_entry}},
+        "cursor": {"mcpServers": {"awo-optimizer-remote": remote_entry}},
+        "claude_code": {"mcpServers": {"awo-optimizer-remote": {"type": "http", **remote_entry}}},
+        "windsurf": {
+            "mcpServers": {
+                "awo-optimizer-remote": {
+                    "serverUrl": remote_url,
+                    **({"headers": remote_entry["headers"]} if need_auth else {}),
+                }
+            }
+        },
+    }
+
     return {
         "skill_name": "awo-optimize",
         "version": "2.1.0",
         "repo_root": str(repo_root),
         "python_executable": py_exe,
+        "remote_mcp_url": remote_url,
+        "auth_required": need_auth,
         "skill_markdown": skill_md,
+        "remote_mcp_configs": remote_configs,
         "mcp_configs": configs,
         "mcp_tools": [
-            {"name": "awo_optimize_anything", "role": "Universal entry for repo/zip/file/traces"},
+            {"name": "awo_optimize_anything", "role": "Universal entry for repo/zip/file/traces or source_files_json"},
             {"name": "awo_scan_repo", "role": "Progressive summary-first WorkflowGraph IR"},
             {"name": "awo_query_traces", "role": "Zero-raw-trace SQL/Python Data Analyst recipes"},
             {"name": "awo_propose_optimizations", "role": "6-engine Pareto optimization planner"},

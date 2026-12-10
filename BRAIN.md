@@ -123,9 +123,10 @@ The repository unites two tightly decoupled layers:
 | `.env` | ~63L | Gitignored local runtime secrets & provider config (`LLM_PROVIDER=openrouter`, `OPENROUTER_API_KEY`, `GROQ_API_KEY_1..20`). Never commit or print. |
 | `.env.example` | — | Committed placeholder template documenting all OpenRouter, JEV, Groq pool, and AWO storage env vars. |
 | `.gitignore` | — | Excludes `.env`, `.awo_data/`, `.venv/`, `node_modules/`, caches, build outputs, and sensitive runtime artifacts. |
-| `pyproject.toml` | 43L | Package config defining `awo` (`console_scripts`: `awo = "awo.cli:main"`), core deps (`httpx`, `pydantic`, `libcst`, `fastapi`, `uvicorn`, `tiktoken`, `scikit-learn`, `numpy`, `mcp`), Python `>=3.11`. |
+| `pyproject.toml` | 48L | Package config defining `awo` (`console_scripts`: `awo = "awo.cli:main"`), core + Render runtime deps (`httpx`, `pydantic`, `libcst`, `fastapi`, `uvicorn`, `tiktoken`, `scikit-learn`, `numpy`, `mcp`, `pyyaml`, `python-multipart`, `pandas`, `python-dotenv`, `websockets`), Python `>=3.11`. |
+| `requirements-render.txt` | 4L | Lean Render deployment requirements (`-e .`, `langgraph`, `requests`, `psutil`) keeping Python web service comfortably under 512 MB RAM. |
 | `README.md` | — | Quickstart guide for AWO v2.1 3-option usage, CLI, MCP, proxy, and testing. |
-| `render.yaml` | 14L | Render static-site deployment manifest for `Target-MAS-Dataset-main/frontend` (`VITE_STATIC_MODE=true`). |
+| `render.yaml` | 46L | Full 2-service Render Blueprint: `awo-api` (Python web service with `/health`, `/api/v2/*`, `/mcp` HTTPS MCP, `/ws/enterprise`) + `agentic-workplace-demo` static site wired via `VITE_API_BASE_URL`. |
 | `run_workplace.bat` | 41L | Windows launcher checking `.venv` & `npm install`, starting FastAPI (`:8000`) and Vite React UI (`:5173`). |
 | `BRAIN.md` | — | This master engineering knowledge base & single source of truth. |
 | `skills/awo-optimize/SKILL.md` | 70L | Attachable AI coding agent skill defining the 5-step Edit-Then-Verify loop, MCP tools, CLI commands, and safety guardrails. |
@@ -200,8 +201,9 @@ The repository unites two tightly decoupled layers:
 | `awo/billing/savings_ledger.py` | 327L | `SavingsLedger`, `SavingsEntry`, `_compute_entry_hash`; immutable SHA-256 hash-chained SQLite savings ledger, chain integrity audit & 20% gain-share invoicing. |
 | `awo/gateway/__init__.py` | 5L | Exports `create_proxy_app`. |
 | `awo/gateway/proxy.py` | 342L | `ChatCompletionRequest`, `_choose_routed_model`, `create_proxy_app`; OpenAI-compatible `/v1/chat/completions`, `/v1/models`, `/v1/awo/*` live caching + routing + `ActivityLog`. |
-| `awo/mcp/__init__.py` | 25L | Exports `create_awo_mcp_server` and all 8 `tool_awo_*` callables. |
-| `awo/mcp/server.py` | 250L | `create_awo_mcp_server` (`MCPServer`), 8 MCP tools (`awo_scan_repo`, `awo_analyze_traces`, `awo_query_traces`, `awo_optimize_anything`, `awo_propose_optimizations`, `awo_generate_codemod_diff`, `awo_verify_equivalence`, `awo_get_savings_report`) with `"mcp_agent"` activity telemetry. |
+| `awo/mcp/__init__.py` | 28L | Exports `create_awo_mcp_server`, `handle_mcp_jsonrpc`, `mcp_endpoint_info`, and all 8 `tool_awo_*` callables. |
+| `awo/mcp/http_transport.py` | 91L | `handle_mcp_jsonrpc`, `mcp_endpoint_info`; Streamable HTTP JSON-RPC 2.0 adapter (`initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`) for hosted `/mcp`. |
+| `awo/mcp/server.py` | 265L | `create_awo_mcp_server` (`MCPServer`), 8 async-safe MCP tools supporting both local paths and remote inline `source_files_json` payloads with `"mcp_agent"` activity telemetry. |
 | `awo/integrations/__init__.py` | 1L | Integration namespace marker. |
 | `awo/integrations/github_app/__init__.py` | 6L | Exports `PRLinter`, `PRLintReport`, `PRCreator`, `PRPatchBundle`. |
 | `awo/integrations/github_app/pr_linter.py` | 86L | `PRLinter`, `PRLintReport`; scans repos/snippets and formats Markdown PR audit tables with USD/month projections. |
@@ -224,7 +226,7 @@ The repository unites two tightly decoupled layers:
 | File | Lines | Key Symbols & Role |
 | :--- | ---: | :--- |
 | `Target-MAS-Dataset-main/api/__init__.py` | 1L | Package marker. |
-| `Target-MAS-Dataset-main/api/main.py` | 139L | `create_app`; FastAPI factory, localhost CORS (`5173`/`4173`), mounts all 5 routers, `WS /ws/experiments/{experiment_id}`, `WS /ws/enterprise` (`explicit_project_root` test vs live workspace DB routing). |
+| `Target-MAS-Dataset-main/api/main.py` | 175L | `create_app`; FastAPI factory, Render/localhost CORS (`expose_headers` for `X-AWO-*`), unauthenticated `/health`, `AWO_API_KEY`-protected `/mcp` (Streamable HTTP JSON-RPC) + `/ws/enterprise`, mounts 5 routers. |
 | `Target-MAS-Dataset-main/api/routes/__init__.py` | 15L | Exports `agents_router`, `enterprise_router`, `experiments_router`, `reports_router`, `workflows_router`. |
 | `Target-MAS-Dataset-main/api/routes/enterprise.py` | 515L | All `/api/v2/*` routes: `health`, `pool`, `activity`, `skill`, `scan`, `optimize`, `drop`, `drop/upload`, `query`, `verify`, `pr-lint`, `proxy/v1/*`, `savings`. |
 | `Target-MAS-Dataset-main/api/routes/workflows.py` | 81L | `/api/workflows`: inventory, overview, fixed historical baseline traces, candidate review, HITL scope approval. |
@@ -236,7 +238,7 @@ The repository unites two tightly decoupled layers:
 | `Target-MAS-Dataset-main/api/schemas/events.py` | 16L | `OfficeEvent`. |
 | `Target-MAS-Dataset-main/api/schemas/experiment.py` | 148L | `BaselineResponse`, `QualityCriteriaInput`, `EquivalenceCriteriaInput`, `ExperimentStartRequest`, `ExperimentStatusResponse`, `ExperimentResultsResponse`. |
 | `Target-MAS-Dataset-main/api/services/__init__.py` | 7L | Exports `ArtifactService`, `EventService`, `ExperimentService`. |
-| `Target-MAS-Dataset-main/api/services/enterprise_service.py` | 312L | `extract_uploaded_files` (multipart + safe `.zip` unpacking), `build_skill_and_mcp_bundle` (Antigravity/Cursor/Claude Code/Windsurf configs), `handle_embedded_proxy_completion` (dry-run + live upstream). |
+| `Target-MAS-Dataset-main/api/services/enterprise_service.py` | 385L | `extract_uploaded_files`, `require_enterprise_api_key`, `is_authorized_awo_key`, `build_skill_and_mcp_bundle` (Remote HTTP + Local Stdio MCP configs), `handle_embedded_proxy_completion`. |
 | `Target-MAS-Dataset-main/api/services/artifact_service.py` | 510L | `validate_safe_id`, `ArtifactService`; read-only loader for baselines, approved scopes, saved studies; path-traversal protection. |
 | `Target-MAS-Dataset-main/api/services/ast_metadata.py` | 193L | `ast_expr_to_text`, `normalize_responsibilities`, `extract_workflow_agent_metadata`. |
 | `Target-MAS-Dataset-main/api/services/event_service.py` | 114L | `EventService`; thread-safe WebSocket broadcaster + JSONL tailer scrubbing API secrets. |
@@ -343,7 +345,7 @@ The repository unites two tightly decoupled layers:
 | `App.tsx` / `main.tsx` / `vite-env.d.ts` / `testSetup.ts` | 88 / 11 / 9 / 1L | Root app shell switching 6 tabs (`office`, `experiments`, `quality_lab`, `performance_review`, `reports`, `enterprise`). |
 | `styles/tokens.css` / `styles/global.css` | 40 / 154L | Retro warm-paper pixel design tokens (`--bg-cream`, `--ink-primary`, `--accent-gold`, `.pixel-panel`, `.pixel-btn`, `.mono`). |
 | `types/workplace.ts` / `types/enterprise.ts` | 232 / 138L | TypeScript interfaces for workplace experiments & AWO v2.1 Enterprise 3-Option control plane. |
-| `services/api.ts` / `services/staticMode.ts` / `services/sound.ts` | 132 / 367 / 49L | REST API client, `VITE_STATIC_MODE` demo fixtures, retro WebAudio SFX. |
+| `services/api.ts` / `services/apiConfig.ts` / `services/staticMode.ts` / `services/sound.ts` | 133 / 78 / 367 / 49L | REST API client, `VITE_API_BASE_URL` Render URL/WS/auth header helpers, `VITE_STATIC_MODE` demo fixtures, retro WebAudio SFX. |
 | `store/workplaceStore.ts` / `socketClient.ts` / `traceSimulator.ts` | 559 / 76 / 148L | Zustand store, WebSocket experiment client, animated replay engine. |
 | `components/Header.tsx` / `ErrorBoundary.tsx` / `ActivityFeed.tsx` / `AgentInspector.tsx` / `DimensionLensBanner.tsx` / `DimensionToolbar.tsx` / `TraceSimulationBar.tsx` | 154 / 56 / 83 / 186 / 83 / 72 / 104L | Navigation bar, error boundary, PixiJS office sidebars & trace simulation bar. |
 | `components/enterprise/LivePipelineStream.tsx` | 250L | Live 6-stage visual pipeline stepper (`1. Ingest`..`6. Diffs & Gate`) + `WS /ws/enterprise` telemetry stream filtered by source (`Drop UI`, `MCP Agent`, `Proxy API`, `GitHub PR`). |
@@ -472,6 +474,8 @@ And **33 test files** in `Target-MAS-Dataset-main/tests/` (**229 unit/integratio
   - `WS /ws/experiments/{experiment_id}`
 - **Standalone Proxy Gateway (`awo proxy` / `awo/gateway/proxy.py`)**:
   - `GET /health`, `GET /v1/models`, `GET /v1/awo/stats`, `GET /v1/awo/pool`, `GET /v1/awo/savings`, `GET /v1/awo/invoice`, `POST /v1/chat/completions`.
+- **Hosted Remote MCP Endpoint (`Target-MAS-Dataset-main/api/main.py` & `awo/mcp/http_transport.py`)**:
+  - `GET /mcp` (server metadata, requires `AWO_API_KEY` if set), `POST /mcp` (Streamable HTTP JSON-RPC 2.0: `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call` supporting inline `source_files_json` with zero local install).
 
 ### 5.3 MCP Server (`awo mcp` / `awo/mcp/server.py` — 8 Tools) & BYO Coding Agent Skill (`skills/awo-optimize/SKILL.md`)
 
@@ -503,7 +507,9 @@ And **33 test files** in `Target-MAS-Dataset-main/tests/` (**229 unit/integratio
 | `OPENROUTER_JEV_URL` / `OPENROUTER_JEV_MODEL` | `https://openrouter.ai/api/v1/systemone` / `typesafe/jev-1.14`. |
 | `TYPESAFE_API_KEY` | Optional direct TypeSafe JEV fallback key. |
 | `GROQ_API_KEY_1..20` / `GROQ_BASE_URL` | Strictly for Target-MAS dataset execution & Groq Pool tests (`https://api.groq.com/openai/v1`). |
-| `AWO_STORAGE_DIR` / `AWO_SQLITE_DB_PATH` | SQLite storage directory (default `<repo_root>/.awo_data/awo.sqlite3`). |
+| `AWO_STORAGE_DIR` / `AWO_SQLITE_DB_PATH` | SQLite storage directory (default `<repo_root>/.awo_data/awo.sqlite3`; `/tmp/awo_data` on Render Free Tier). |
+| `AWO_API_KEY` | Optional API key enforced (`X-AWO-API-Key`, `Authorization: Bearer`, `?api_key=`) on `/api/v2/*`, `/mcp`, and `/ws/enterprise`. `/health` stays open for keep-alive cron jobs. |
+| `AWO_PUBLIC_URL` / `AWO_CORS_ORIGINS` / `AWO_ALLOW_RENDER_CORS` | Hosted public base URL, extra CORS origins, and `*.onrender.com` CORS toggle (`RENDER` env enables automatically). |
 | `AWO_CACHE_ENABLED` / `AWO_CACHE_TTL_SECONDS` / `AWO_SEMANTIC_CACHE_THRESHOLD` | SQLite semantic cache toggles (`true`, `86400`, `0.92`). |
 | `AWO_SKIP_DOTENV` / `AWO_ACTIVITY_DISABLE` | Test isolation flags (`1` disables reading local `.env` or writing activity telemetry). |
 
@@ -573,4 +579,5 @@ Set-Location Target-MAS-Dataset-main\frontend; npx tsc --noEmit; if ($LASTEXITCO
 - **Phase 1 — Benchmark & TraceProfiler Foundation (`Target-MAS-Dataset-main/`)**: Constructed 11 isolated CrewAI enterprise MAS workflows (`Agents/*`), Groovy/Groq 20-key slot infrastructure (`common/*`), static AST & runtime OTel evidence ingestion (`ingestion/`, `evidence_aggregation/`, `mcp_server/`), 5-dimension LangGraph optimization discovery + JEV 2-agent model selection (`optimization_agent/`), sandbox runner, and PixiJS Retro-Office React UI (`frontend/`).
 - **Phase 2 — Framework-Agnostic `awo/` Platform v2.0**: Built zero-framework core (`awo/`): 20-key header-aware `GroqPoolProvider`, configurable `OpenRouterProvider`, SQLite `TwoTierSemanticCache`, `AsyncDAGEngine` with HITL checkpoints, polyglot Py/TS code analyzers, OTel/Proxy trace collectors, 6 research-grade optimizers + conflict-resolving Pareto `OptimizationOrchestrator`, lossless LibCST/TS codemods, `IsolatedCodeSandbox`, 4-Tier `VerificationGate`, SHA-256 `SavingsLedger`, FastAPI proxy gateway, GitHub PR Linter/Creator, CLI, and MCP server (`21 passed` in `tests_awo`).
 - **Phase 3 — OpenRouter Platform Switch, Token-Minimal Indexing & "Drop Anything" v2.1**: Switched optimizer/evaluator/JEV layers strictly to OpenRouter (`OPENROUTER_API_KEY`, `typesafe/jev-1.14`, live smoke verified) while maintaining 100% Groq isolation on dataset agents (`ISOLATION_HITS=0`). Eliminated raw trace/payload dumps via `TraceIndex`, `HybridSearchIndex`, `budget_packer`, and sandboxed Python `TraceAnalyst`. Added schema-free `drop_in.py`, `prompt_scanner.py`, `generic_traces.py`, `/api/v2/drop` & `/api/v2/query`, generalized `discovery.py`, removed obsolete legacy runners (`app.py`, `dashboard.py`, `.bat`), resolved circular imports & backward-compatible test schemas (**25/25 `tests_awo`**, **229/229 `Target-MAS` tests**).
-- **Phase 4 — 3-Option Visual Platform, Universal Format Support & Live Telemetry Bus (Current `v2.1.0`)**: Added WAL `ActivityLog` (`awo/engine/activity_log.py`), `WS /ws/enterprise`, instrumented MCP/Drop/Proxy sources, expanded ingestion to `.zip` archives (with zip-slip/binary protection), `.ipynb` notebooks, `.toml`/`.prompt`/`.jinja`/`.j2` prompts, polyglot `.go/.java/.rb/.rs/.cs/.php/.swift/.kt`, and arbitrary trace exports; added `/api/v2/drop/upload`, `/api/v2/skill`, `/api/v2/verify`, `/api/v2/pr-lint`, `/api/v2/proxy/v1/*`, refreshed `skills/awo-optimize/SKILL.md`, and built modular React components (`EnterprisePage.tsx`, `DropAnythingPanel.tsx`, `AgentSkillMcpPanel.tsx`, `ProxyAndPrPanel.tsx`, `LivePipelineStream.tsx`). Verified clean across `tests_awo` (**28/28 passed**), `Target-MAS-Dataset-main/tests` (**229/229 passed**), frontend (`tsc`, `vitest` **12/12 passed**, `vite build`), AST size (`<= 350L`) & unused-import (`0`) audits, provider isolation (`ISOLATION_HITS=0`), and protected baseline hash integrity.
+- **Phase 4 — 3-Option Visual Platform, Universal Format Support & Live Telemetry Bus**: Added WAL `ActivityLog` (`awo/engine/activity_log.py`), `WS /ws/enterprise`, instrumented MCP/Drop/Proxy sources, expanded ingestion to `.zip` archives (with zip-slip/binary protection), `.ipynb` notebooks, `.toml`/`.prompt`/`.jinja`/`.j2` prompts, polyglot `.go/.java/.rb/.rs/.cs/.php/.swift/.kt`, and arbitrary trace exports; added `/api/v2/drop/upload`, `/api/v2/skill`, `/api/v2/verify`, `/api/v2/pr-lint`, `/api/v2/proxy/v1/*`, refreshed `skills/awo-optimize/SKILL.md`, and built modular React components (`EnterprisePage.tsx`, `DropAnythingPanel.tsx`, `AgentSkillMcpPanel.tsx`, `ProxyAndPrPanel.tsx`, `LivePipelineStream.tsx`).
+- **Phase 5 — Render Cloud Deployment, Remote HTTPS MCP & API Security (`Current v2.1.0`)**: Added `awo/mcp/http_transport.py` + `GET/POST /mcp` Streamable HTTP JSON-RPC 2.0 with inline `source_files_json` support (zero local Python install needed for remote coding agents), `AWO_API_KEY` guard keeping `/health` open for keep-alive crons, dynamic Render CORS (`expose_headers` for `X-AWO-*`), `apiConfig.ts` (`VITE_API_BASE_URL` host normalization + auth headers + remote/local MCP UI toggle + dynamic proxy snippets), lean `requirements-render.txt`, and 2-service `render.yaml` Blueprint.

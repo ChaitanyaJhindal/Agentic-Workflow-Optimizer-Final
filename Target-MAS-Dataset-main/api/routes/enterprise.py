@@ -12,13 +12,14 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, File, Form, Header, HTTPException, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Request, Response, UploadFile
 from pydantic import BaseModel, Field
 
 from api.services.enterprise_service import (
     build_skill_and_mcp_bundle,
     extract_uploaded_files,
     handle_embedded_proxy_completion,
+    require_enterprise_api_key,
 )
 from awo.analyst.trace_analyst import TraceAnalyst
 from awo.billing.savings_ledger import SavingsLedger
@@ -41,6 +42,7 @@ from awo.sandbox.shadow_runner import ShadowSamplePair
 
 router = APIRouter(prefix="/api/v2", tags=["enterprise-awo-v2"])
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
+_PROTECTED = [Depends(require_enterprise_api_key)]
 
 
 class SourceFileInput(BaseModel):
@@ -171,7 +173,7 @@ def enterprise_health(request: Request) -> Dict[str, Any]:
     }
 
 
-@router.get("/pool")
+@router.get("/pool", dependencies=_PROTECTED)
 def enterprise_pool_health(request: Request) -> Dict[str, Any]:
     cfg = _get_settings(request)
     summary = cfg.masked_summary()
@@ -199,7 +201,7 @@ def enterprise_pool_health(request: Request) -> Dict[str, Any]:
     }
 
 
-@router.get("/activity")
+@router.get("/activity", dependencies=_PROTECTED)
 def enterprise_activity(
     request: Request,
     limit: int = 50,
@@ -215,12 +217,14 @@ def enterprise_activity(
         log.close()
 
 
-@router.get("/skill")
-def enterprise_skill_bundle() -> Dict[str, Any]:
-    return build_skill_and_mcp_bundle(_REPO_ROOT)
+@router.get("/skill", dependencies=_PROTECTED)
+def enterprise_skill_bundle(request: Request) -> Dict[str, Any]:
+    cfg = _get_settings(request)
+    pub = cfg.awo_public_url.strip() or str(request.base_url).rstrip("/")
+    return build_skill_and_mcp_bundle(_REPO_ROOT, public_url=pub)
 
 
-@router.post("/scan")
+@router.post("/scan", dependencies=_PROTECTED)
 def enterprise_scan(payload: EnterpriseScanRequest, request: Request) -> Dict[str, Any]:
     if payload.source_files:
         with tempfile.TemporaryDirectory(prefix="awo_upload_") as td:
@@ -232,7 +236,7 @@ def enterprise_scan(payload: EnterpriseScanRequest, request: Request) -> Dict[st
     raise HTTPException(status_code=400, detail="Provide either 'repo_path' or 'source_files'.")
 
 
-@router.post("/optimize")
+@router.post("/optimize", dependencies=_PROTECTED)
 def enterprise_optimize(payload: EnterpriseOptimizeRequest, request: Request) -> Dict[str, Any]:
     cfg = _get_settings(request)
     eff_prov = payload.provider or ("openrouter" if cfg.llm_provider == "openrouter" else "groq")
@@ -275,7 +279,7 @@ def enterprise_optimize(payload: EnterpriseOptimizeRequest, request: Request) ->
     raise HTTPException(status_code=400, detail="Provide either 'repo_path' or 'source_files'.")
 
 
-@router.post("/drop")
+@router.post("/drop", dependencies=_PROTECTED)
 async def enterprise_drop_optimize(payload: EnterpriseDropRequest, request: Request) -> Dict[str, Any]:
     cfg = _get_settings(request)
     eff_prov = payload.provider or ("openrouter" if cfg.llm_provider == "openrouter" else "groq")
@@ -313,7 +317,7 @@ async def enterprise_drop_optimize(payload: EnterpriseDropRequest, request: Requ
     )
 
 
-@router.post("/drop/upload")
+@router.post("/drop/upload", dependencies=_PROTECTED)
 async def enterprise_drop_upload(
     request: Request,
     files: List[UploadFile] = File(...),
@@ -338,7 +342,7 @@ async def enterprise_drop_upload(
     return res
 
 
-@router.post("/query")
+@router.post("/query", dependencies=_PROTECTED)
 async def enterprise_query_traces(payload: EnterpriseQueryRequest, request: Request) -> Dict[str, Any]:
     cfg = _get_settings(request)
     act_db = cfg.resolved_db_path()
@@ -374,7 +378,7 @@ async def enterprise_query_traces(payload: EnterpriseQueryRequest, request: Requ
             idx.close()
 
 
-@router.post("/verify")
+@router.post("/verify", dependencies=_PROTECTED)
 def enterprise_verify_gate(payload: EnterpriseVerifyRequest, request: Request) -> Dict[str, Any]:
     cfg = _get_settings(request)
     act_db = cfg.resolved_db_path()
@@ -407,7 +411,7 @@ def enterprise_verify_gate(payload: EnterpriseVerifyRequest, request: Request) -
     return rep.model_dump()
 
 
-@router.post("/pr-lint")
+@router.post("/pr-lint", dependencies=_PROTECTED)
 def enterprise_pr_lint(payload: EnterprisePrLintRequest, request: Request) -> Dict[str, Any]:
     cfg = _get_settings(request)
     eff_prov = payload.provider or ("openrouter" if cfg.llm_provider == "openrouter" else "groq")
@@ -456,7 +460,7 @@ def enterprise_pr_lint(payload: EnterprisePrLintRequest, request: Request) -> Di
     }
 
 
-@router.get("/proxy/v1/models")
+@router.get("/proxy/v1/models", dependencies=_PROTECTED)
 def enterprise_proxy_models() -> Dict[str, Any]:
     return {
         "object": "list",
@@ -467,14 +471,14 @@ def enterprise_proxy_models() -> Dict[str, Any]:
     }
 
 
-@router.get("/proxy/stats")
+@router.get("/proxy/stats", dependencies=_PROTECTED)
 def enterprise_proxy_stats(request: Request, tenant_id: Optional[str] = None) -> Dict[str, Any]:
     cfg = _get_settings(request)
     cache, ledger, _ = _get_proxy_components(request, cfg)
     return {"cache": cache.stats(), "savings": ledger.tenant_summary(tenant_id=tenant_id), "provider_mode": cfg.llm_provider}
 
 
-@router.post("/proxy/v1/chat/completions")
+@router.post("/proxy/v1/chat/completions", dependencies=_PROTECTED)
 async def enterprise_proxy_completions(
     payload: ChatCompletionRequest,
     request: Request,
@@ -505,7 +509,7 @@ async def enterprise_proxy_completions(
     return body
 
 
-@router.get("/savings")
+@router.get("/savings", dependencies=_PROTECTED)
 def enterprise_savings(request: Request, tenant_id: str = "default", gain_share_pct: float = 20.0) -> Dict[str, Any]:
     cfg = _get_settings(request)
     ledger = SavingsLedger(cfg.resolved_db_path())

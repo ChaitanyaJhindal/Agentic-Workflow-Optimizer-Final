@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { UploadCloud, Bot, Globe } from 'lucide-react';
+import { UploadCloud, Bot, Globe, KeyRound } from 'lucide-react';
 import { isStaticDemoMode } from '../services/staticMode';
+import { enterpriseFetch, getStoredApiKey, setStoredApiKey, wsUrl } from '../services/apiConfig';
 import { DropAnythingPanel } from '../components/enterprise/DropAnythingPanel';
 import { AgentSkillMcpPanel } from '../components/enterprise/AgentSkillMcpPanel';
 import { ProxyAndPrPanel } from '../components/enterprise/ProxyAndPrPanel';
@@ -42,15 +43,27 @@ export const EnterprisePage: React.FC = () => {
   const [pipelineSteps, setPipelineSteps] = useState<PipelineStep[]>([]);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
   const [busyLabel, setBusyLabel] = useState<string | null>(null);
+  const [apiKeyInput, setApiKeyInput] = useState<string>(() => getStoredApiKey());
+  const [authNeeded, setAuthNeeded] = useState<boolean>(false);
+  const [authNonce, setAuthNonce] = useState<number>(0);
 
   const refreshStatusAndLedger = useCallback(() => {
     if (isStaticDemoMode()) return;
     void Promise.all([
-      fetch('/api/v2/pool').then((r) => (r.ok ? r.json() : null)),
-      fetch('/api/v2/savings').then((r) => (r.ok ? r.json() : null)),
+      enterpriseFetch('/api/v2/pool').then(async (r) => {
+        if (r.status === 401) setAuthNeeded(true);
+        return r.ok ? r.json() : null;
+      }),
+      enterpriseFetch('/api/v2/savings').then(async (r) => {
+        if (r.status === 401) setAuthNeeded(true);
+        return r.ok ? r.json() : null;
+      }),
     ])
       .then(([pData, sData]) => {
-        if (pData) setPool(pData as PoolResponse);
+        if (pData) {
+          setPool(pData as PoolResponse);
+          setAuthNeeded(false);
+        }
         if (sData) setSavings(sData as SavingsResponse);
       })
       .catch(() => {});
@@ -86,7 +99,7 @@ export const EnterprisePage: React.FC = () => {
     }
 
     refreshStatusAndLedger();
-    void fetch('/api/v2/activity?limit=40')
+    void enterpriseFetch('/api/v2/activity?limit=40')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d?.events) setEvents(d.events as ActivityEvent[]);
@@ -96,8 +109,8 @@ export const EnterprisePage: React.FC = () => {
     let closed = false;
     let ws: WebSocket | null = null;
     try {
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      ws = new WebSocket(`${proto}//${window.location.host}/ws/enterprise`);
+      const storedKey = getStoredApiKey();
+      ws = new WebSocket(wsUrl('/ws/enterprise', storedKey ? { api_key: storedKey } : undefined));
       ws.onopen = () => {
         if (!closed) setWsConnected(true);
       };
@@ -127,10 +140,46 @@ export const EnterprisePage: React.FC = () => {
       closed = true;
       ws?.close();
     };
-  }, [refreshStatusAndLedger]);
+  }, [refreshStatusAndLedger, authNonce]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {(authNeeded || Boolean(apiKeyInput)) && !isStaticDemoMode() && (
+        <section
+          className="pixel-panel mono"
+          style={{
+            padding: '8px 12px',
+            background: authNeeded ? 'var(--badge-warn-bg)' : 'var(--bg-inset)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            flexWrap: 'wrap',
+            fontSize: 11,
+          }}
+        >
+          <KeyRound size={14} color="#8c4a0f" />
+          <strong>{authNeeded ? 'AWO_API_KEY Required (Hosted Security):' : 'AWO_API_KEY:'}</strong>
+          <input
+            type="password"
+            className="pixel-input mono"
+            style={{ width: 240, fontSize: 11 }}
+            placeholder="Paste AWO_API_KEY for hosted backend"
+            value={apiKeyInput}
+            onChange={(e) => setApiKeyInput(e.target.value)}
+          />
+          <button
+            type="button"
+            className="pixel-btn"
+            style={{ padding: '4px 10px', fontSize: 11 }}
+            onClick={() => {
+              setStoredApiKey(apiKeyInput);
+              setAuthNonce((n) => n + 1);
+            }}
+          >
+            Save &amp; Reconnect
+          </button>
+        </section>
+      )}
       {/* Top KPI Row */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14 }}>
         <section className="pixel-panel" style={{ padding: 12 }}>

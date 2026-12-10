@@ -9,12 +9,19 @@ Use this skill whenever asked to cut LLM token/API spend, eliminate rate limits,
 
 ---
 
+## Connection Modes
+
+- **Hosted Remote MCP (Render / Cloud — Zero Local Python Required):** Connect your coding agent over HTTPS (`https://<your-awo-host>/mcp` + Bearer `AWO_API_KEY`) and pass file contents inline via `source_files_json` (`{"agent.py": "..."}`) on `awo_optimize_anything`, `awo_scan_repo`, `awo_query_traces`, or `awo_generate_codemod_diff`.
+- **Local Stdio MCP (Private Machine):** Connect `python -m awo mcp` and pass local paths (`repo_path` / `target_path`).
+
+---
+
 ## Bring-Your-Own-Coding-Agent Edit-Then-Verify Loop
 
-Follow this exact 5-step loop when attached via `awo mcp`:
+Follow this exact 5-step loop when attached via Remote HTTPS MCP or local `awo mcp`:
 
 1. **Drop / Inspect Summary-First (Zero Raw Trace Dumps):**
-   - Call `awo_optimize_anything(target_path="<repo_or_zip_or_file>", traces_path="<optional_traces>")` **or** run incremental progressive disclosure:
+   - Call `awo_optimize_anything(target_path="<repo_or_zip_or_file>", traces_path="<optional_traces>")` (or `source_files_json='{"agent.py": "..."}'` when using Remote MCP) **or** run incremental progressive disclosure:
      - `awo_scan_repo(repo_path="<repo>", summary_only=True)` for compact graph IR.
      - `awo_query_traces(repo_path="<repo>", traces_path="<traces>", recipe="cost_pareto")` (recipes: `cost_pareto`, `latency_bottlenecks`, `handoff_bloat`, `error_clusters`, `cache_opportunities`, `retry_loops`) or pass `question="..."` to run sandboxed SQL/Python analytics without dumping raw trace payloads into context.
 

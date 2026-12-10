@@ -131,6 +131,9 @@ class AWOSettings(BaseSettings):
     cache_ttl_seconds: int = Field(default=86400, ge=0)
     semantic_cache_threshold: float = Field(default=0.92, ge=0.0, le=1.0)
     request_timeout_seconds: float = Field(default=60.0, gt=0.0)
+    awo_api_key: Optional[SecretStr] = Field(default=None)
+    awo_public_url: str = Field(default="")
+    awo_cors_origins: str = Field(default="")
 
     explicit_groq_keys: Optional[List[str]] = Field(default=None, exclude=True)
 
@@ -170,6 +173,9 @@ class AWOSettings(BaseSettings):
             "AWO_CACHE_ENABLED": "cache_enabled",
             "AWO_CACHE_TTL_SECONDS": "cache_ttl_seconds",
             "AWO_SEMANTIC_CACHE_THRESHOLD": "semantic_cache_threshold",
+            "AWO_API_KEY": "awo_api_key",
+            "AWO_PUBLIC_URL": "awo_public_url",
+            "AWO_CORS_ORIGINS": "awo_cors_origins",
         }
         for env_key, attr in env_map.items():
             val = merged.get(env_key)
@@ -205,4 +211,5 @@ class AWOSettings(BaseSettings):
             "openrouter_key_masked": mask_secret(or_key) if or_key else "<unset>",
             "storage_dir": str(self.storage_dir),
             "cache_enabled": self.cache_enabled,
+            "awo_api_key_configured": bool(self.awo_api_key and self.awo_api_key.get_secret_value().strip()),
         }

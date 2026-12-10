@@ -12,11 +12,13 @@ import type {
   WorkflowSummary,
 } from '../types/workplace';
 import { isStaticDemoMode, staticWorkplaceApi } from './staticMode';
+import { apiUrl, getAuthHeaders, wsUrl } from './apiConfig';
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
+  const res = await fetch(apiUrl(url), {
     headers: {
       'Content-Type': 'application/json',
+      ...getAuthHeaders(),
       ...(init?.headers ?? {}),
     },
     ...init,
@@ -127,6 +129,5 @@ export const workplaceApi = {
 };
 
 export function buildExperimentWebSocketUrl(experimentId: string): string {
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${proto}//${window.location.host}/ws/experiments/${encodeURIComponent(experimentId)}`;
+  return wsUrl(`/ws/experiments/${encodeURIComponent(experimentId)}`);
 }

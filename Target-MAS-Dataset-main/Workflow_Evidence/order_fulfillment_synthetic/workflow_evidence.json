@@ -3,7 +3,7 @@
     "workflow_id": "order_fulfillment_synthetic",
     "workflow_name": "order_fulfillment_synthetic",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-12-10T12:33:02.420224+00:00",
+    "generated_at": "2026-12-10T12:59:01.981006+00:00",
     "traces_discovered": 10,
     "traces_processed": 10,
     "traces_failed": 0,
@@ -1312,7 +1312,7 @@
       },
       {
         "source": "workflow:order_fulfillment_synthetic",
-        "target": "agent:fulfillment_summary_agent",
+        "target": "agent:carrier_routing_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -1326,7 +1326,7 @@
       },
       {
         "source": "workflow:order_fulfillment_synthetic",
-        "target": "agent:tax_classify_agent",
+        "target": "agent:order_intake_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -1340,14 +1340,14 @@
       },
       {
         "source": "workflow:order_fulfillment_synthetic",
-        "target": "agent:order_intake_agent",
+        "target": "agent:fulfillment_summary_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
       },
       {
         "source": "workflow:order_fulfillment_synthetic",
-        "target": "agent:carrier_routing_agent",
+        "target": "agent:tax_classify_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
