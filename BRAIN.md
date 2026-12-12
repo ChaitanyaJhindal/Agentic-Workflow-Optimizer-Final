@@ -189,6 +189,7 @@ To see how every piece connects in production, follow a customer bringing a real
 | `BRAIN.md` | — | This master engineering knowledge base & single source of truth. |
 | `skills/awo-optimize/SKILL.md` | 43L | Attachable closed-loop Executor skill instructing coding agents to obey `awo_begin_optimization`/`awo_submit_observation` directives inside an isolated client sandbox without leaking secrets or touching the main codebase mid-loop. |
 | `.dockerignore` | 21L | Excludes `.venv/`, `.env`, caches, `.awo_data/`, `node_modules/`, raw trace dumps, and SQLite DBs from Docker / Cloud Build context. |
+| `Dockerfile` | 32L | Root GCP Cloud Run multi-stage Dockerfile (identical to `deploy/Dockerfile`; uses repo root as Docker build context for Cloud Run's default `/Dockerfile`). |
 | `deploy/docker-compose.yml` | 36L | Docker services `awo-proxy` (`:8100`) and `awo-workplace-api` (`:8000`) sharing `awo_data` volume. |
 | `deploy/Dockerfile` | 32L | Production multi-stage GCP Cloud Run Dockerfile (Node 20 builds React UI `dist/`, Python 3.11-slim serves single-container FastAPI + MCP + WS + SPA UI on `$PORT=8080`). |
 | `JEV_testing/run_jev_workflow.py` | 218L | Standalone benchmark/verification harness for testing TypeSafe JEV model-selection calls. |
