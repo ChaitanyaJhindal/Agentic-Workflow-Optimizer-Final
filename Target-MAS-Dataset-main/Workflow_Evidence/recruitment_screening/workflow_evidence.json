@@ -3,14 +3,14 @@
     "workflow_id": "recruitment_screening",
     "workflow_name": "recruitment_screening",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-12-10T12:59:02.012394+00:00",
+    "generated_at": "2026-12-12T20:05:44.869013+00:00",
     "traces_discovered": 30,
     "traces_processed": 30,
     "traces_failed": 0,
     "input_files": {
-      "workflow_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\recruitment_screening\\workflow.json",
-      "workflow_context_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\recruitment_screening\\workflow_context.json",
-      "traces_directory": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Ingestion_Traces_final\\Ingestion_Traces\\recruitment_screening",
+      "workflow_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\recruitment_screening\\workflow.json",
+      "workflow_context_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\recruitment_screening\\workflow_context.json",
+      "traces_directory": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Ingestion_Traces_final\\Ingestion_Traces\\recruitment_screening",
       "trace_files": [
         "live_20261031_162602_trace01.json",
         "live_20261031_162635_trace02.json",
@@ -1989,21 +1989,7 @@
       },
       {
         "source": "workflow:recruitment_screening",
-        "target": "agent:missing_evidence_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:recruitment_screening",
-        "target": "agent:experience_assessment_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:recruitment_screening",
-        "target": "agent:resume_intake_agent",
+        "target": "agent:job_criteria_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -2017,14 +2003,21 @@
       },
       {
         "source": "workflow:recruitment_screening",
-        "target": "agent:job_criteria_agent",
+        "target": "agent:experience_assessment_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
       },
       {
         "source": "workflow:recruitment_screening",
-        "target": "agent:evidence_mapping_agent",
+        "target": "agent:missing_evidence_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:recruitment_screening",
+        "target": "agent:resume_intake_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -2032,6 +2025,13 @@
       {
         "source": "workflow:recruitment_screening",
         "target": "agent:recruiter_summary_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:recruitment_screening",
+        "target": "agent:evidence_mapping_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"

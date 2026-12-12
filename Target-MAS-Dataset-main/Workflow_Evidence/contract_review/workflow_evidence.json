@@ -3,14 +3,14 @@
     "workflow_id": "contract_review",
     "workflow_name": "contract_review",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-12-10T12:59:01.924376+00:00",
+    "generated_at": "2026-12-12T20:05:44.510927+00:00",
     "traces_discovered": 30,
     "traces_processed": 30,
     "traces_failed": 0,
     "input_files": {
-      "workflow_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\contract_review\\workflow.json",
-      "workflow_context_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\contract_review\\workflow_context.json",
-      "traces_directory": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Ingestion_Traces_final\\Ingestion_Traces\\contract_review",
+      "workflow_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\contract_review\\workflow.json",
+      "workflow_context_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\contract_review\\workflow_context.json",
+      "traces_directory": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Ingestion_Traces_final\\Ingestion_Traces\\contract_review",
       "trace_files": [
         "live_20261031_115354_trace01.json",
         "live_20261031_115834_trace02.json",
@@ -2284,21 +2284,7 @@
       },
       {
         "source": "workflow:contract_review",
-        "target": "agent:contract_intake_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:contract_review",
-        "target": "agent:final_compliance_report_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:contract_review",
-        "target": "agent:policy_interpretation_agent",
+        "target": "agent:clause_extraction_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -2312,21 +2298,7 @@
       },
       {
         "source": "workflow:contract_review",
-        "target": "agent:clause_mapping_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:contract_review",
-        "target": "agent:cross_clause_consistency_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:contract_review",
-        "target": "agent:contract_independent_review_agent",
+        "target": "agent:contract_intake_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -2340,7 +2312,7 @@
       },
       {
         "source": "workflow:contract_review",
-        "target": "agent:clause_extraction_agent",
+        "target": "agent:cross_clause_consistency_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -2348,6 +2320,34 @@
       {
         "source": "workflow:contract_review",
         "target": "agent:compliance_deviation_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:contract_review",
+        "target": "agent:policy_interpretation_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:contract_review",
+        "target": "agent:contract_independent_review_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:contract_review",
+        "target": "agent:final_compliance_report_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:contract_review",
+        "target": "agent:clause_mapping_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"

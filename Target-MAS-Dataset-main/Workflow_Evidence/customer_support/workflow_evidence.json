@@ -3,14 +3,14 @@
     "workflow_id": "customer_support",
     "workflow_name": "customer_support",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-12-10T12:59:01.933299+00:00",
+    "generated_at": "2026-12-12T20:05:44.552411+00:00",
     "traces_discovered": 30,
     "traces_processed": 30,
     "traces_failed": 0,
     "input_files": {
-      "workflow_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\customer_support\\workflow.json",
-      "workflow_context_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\customer_support\\workflow_context.json",
-      "traces_directory": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Ingestion_Traces_final\\Ingestion_Traces\\customer_support",
+      "workflow_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\customer_support\\workflow.json",
+      "workflow_context_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\customer_support\\workflow_context.json",
+      "traces_directory": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Ingestion_Traces_final\\Ingestion_Traces\\customer_support",
       "trace_files": [
         "live_20261031_132411_trace01.json",
         "live_20261031_132442_trace02.json",
@@ -1487,28 +1487,7 @@
       },
       {
         "source": "workflow:customer_support",
-        "target": "agent:issue_investigation_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:customer_support",
-        "target": "agent:resolution_verification_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:customer_support",
         "target": "agent:response_drafting_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:customer_support",
-        "target": "agent:resolution_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -1523,6 +1502,27 @@
       {
         "source": "workflow:customer_support",
         "target": "agent:policy_retrieval_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:customer_support",
+        "target": "agent:issue_investigation_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:customer_support",
+        "target": "agent:resolution_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:customer_support",
+        "target": "agent:resolution_verification_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"

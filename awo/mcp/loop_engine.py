@@ -203,19 +203,20 @@ class InstructorLoopEngine:
                 return rec.last_directive
             if not hmac.compare_digest(str(step_token or ""), rec.active_step_token):
                 raise ValueError("Invalid or expired step_token; call `awo_get_session_status` to resume cleanly.")
-            if str(phase) != rec.current_phase:
+            eff_phase = phase.value if isinstance(phase, LoopPhase) else str(phase)
+            if eff_phase != rec.current_phase:
                 return rec.last_directive
 
-            if phase == LoopPhase.PHASE_1_DISCOVERY.value:
+            if eff_phase == LoopPhase.PHASE_1_DISCOVERY.value:
                 env = self._handle_discovery(rec, DiscoverySubmission(**observation), db)
-            elif phase == LoopPhase.PHASE_2_TELEMETRY.value:
+            elif eff_phase == LoopPhase.PHASE_2_TELEMETRY.value:
                 env = self._handle_telemetry(rec, TelemetrySubmission(**observation), db, cfg)
-            elif phase == LoopPhase.PHASE_2B_TARGETED_FETCH.value:
+            elif eff_phase == LoopPhase.PHASE_2B_TARGETED_FETCH.value:
                 env = self._handle_targeted(rec, TargetedDetailsSubmission(**observation), db, cfg)
-            elif phase in (LoopPhase.PHASE_3_WAVE_APPLY.value, LoopPhase.PHASE_3_REMEDIATE.value, LoopPhase.PHASE_4_VERIFY.value):
+            elif eff_phase in (LoopPhase.PHASE_3_WAVE_APPLY.value, LoopPhase.PHASE_3_REMEDIATE.value, LoopPhase.PHASE_4_VERIFY.value):
                 env = self._handle_wave_execution(rec, ExecutionVerificationSubmission(**observation), db, cfg)
             else:
-                raise ValueError(f"Unsupported loop phase '{phase}'.")
+                raise ValueError(f"Unsupported loop phase '{eff_phase}'.")
 
             rec.last_directive = env.model_dump()
             store.save(rec)

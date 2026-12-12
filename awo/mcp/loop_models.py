@@ -9,7 +9,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class LoopPhase(str, Enum):
@@ -160,6 +160,7 @@ class ExecutionVerificationSubmission(BaseModel):
 
 
 class DirectiveEnvelope(BaseModel):
+    model_config = ConfigDict(use_enum_values=True)
     session_id: str
     step_token: str
     phase: LoopPhase

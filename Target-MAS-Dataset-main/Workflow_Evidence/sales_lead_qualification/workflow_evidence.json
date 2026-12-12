@@ -3,14 +3,14 @@
     "workflow_id": "sales_lead_qualification",
     "workflow_name": "sales_lead_qualification",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-12-10T12:59:02.021268+00:00",
+    "generated_at": "2026-12-12T20:05:44.904705+00:00",
     "traces_discovered": 30,
     "traces_processed": 30,
     "traces_failed": 0,
     "input_files": {
-      "workflow_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\sales_lead_qualification\\workflow.json",
-      "workflow_context_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\sales_lead_qualification\\workflow_context.json",
-      "traces_directory": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Ingestion_Traces_final\\Ingestion_Traces\\sales_lead_qualification",
+      "workflow_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\sales_lead_qualification\\workflow.json",
+      "workflow_context_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\sales_lead_qualification\\workflow_context.json",
+      "traces_directory": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Ingestion_Traces_final\\Ingestion_Traces\\sales_lead_qualification",
       "trace_files": [
         "live_20261031_161037_trace01.json",
         "live_20261031_161249_trace02.json",
@@ -1678,28 +1678,7 @@
       },
       {
         "source": "workflow:sales_lead_qualification",
-        "target": "agent:opportunity_assessment_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:sales_lead_qualification",
-        "target": "agent:lead_fit_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:sales_lead_qualification",
-        "target": "agent:final_review_agent_sales",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:sales_lead_qualification",
-        "target": "agent:next_action_agent",
+        "target": "agent:intent_analysis_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -1713,7 +1692,7 @@
       },
       {
         "source": "workflow:sales_lead_qualification",
-        "target": "agent:intent_analysis_agent",
+        "target": "agent:next_action_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -1721,6 +1700,27 @@
       {
         "source": "workflow:sales_lead_qualification",
         "target": "agent:lead_scoring_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:sales_lead_qualification",
+        "target": "agent:final_review_agent_sales",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:sales_lead_qualification",
+        "target": "agent:opportunity_assessment_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:sales_lead_qualification",
+        "target": "agent:lead_fit_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
