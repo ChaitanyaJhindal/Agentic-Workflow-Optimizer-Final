@@ -21,7 +21,7 @@ _DEFAULT_ENV_FILES: Tuple[Path, ...] = (
 )
 
 _SECRET_PATTERN = re.compile(
-    r"\b(?:gsk_[A-Za-z0-9]{10,}|sk-or-v1-[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{16,})\b"
+    r"\b(?:gsk_[A-Za-z0-9]{10,}|sk-or-v1-[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9_-]{16,}|ghp_[A-Za-z0-9]{16,}|AIza[A-Za-z0-9_-]{20,})\b"
     r"|Bearer\s+[A-Za-z0-9._-]{16,}"
 )
 _GROQ_INDEX_KEY_RE = re.compile(r"^GROQ_API_KEY_(\d+)$")
@@ -107,7 +107,7 @@ class AWOSettings(BaseSettings):
         arbitrary_types_allowed=True,
     )
 
-    llm_provider: Literal["groq", "openrouter", "auto"] = Field(default="groq")
+    llm_provider: Literal["groq", "openrouter", "gemini", "auto"] = Field(default="groq")
     groq_base_url: str = Field(default="https://api.groq.com/openai/v1")
     default_groq_model: str = Field(default="openai/gpt-oss-120b")
     groq_fast_model: str = Field(default="openai/gpt-oss-20b")
@@ -123,6 +123,10 @@ class AWOSettings(BaseSettings):
     openrouter_autofix_model: str = Field(default="openai/gpt-4.1-mini")
     openrouter_jev_url: str = Field(default="https://openrouter.ai/api/v1/systemone")
     openrouter_jev_model: str = Field(default="typesafe/jev-1.14")
+    gemini_api_key: Optional[SecretStr] = Field(default=None)
+    gemini_base_url: str = Field(default="https://generativelanguage.googleapis.com/v1beta/openai")
+    default_gemini_model: str = Field(default="gemini-2.5-flash")
+    gemini_fast_model: str = Field(default="gemini-2.5-flash-lite")
 
     storage_dir: Path = Field(default_factory=lambda: _REPO_ROOT / ".awo_data")
     sqlite_db_path: Optional[Path] = Field(default=None)
@@ -168,6 +172,10 @@ class AWOSettings(BaseSettings):
             "OPENROUTER_AUTOFIX_MODEL": "openrouter_autofix_model",
             "OPENROUTER_JEV_URL": "openrouter_jev_url",
             "OPENROUTER_JEV_MODEL": "openrouter_jev_model",
+            "GEMINI_API_KEY": "gemini_api_key",
+            "GEMINI_BASE_URL": "gemini_base_url",
+            "DEFAULT_GEMINI_MODEL": "default_gemini_model",
+            "GEMINI_FAST_MODEL": "gemini_fast_model",
             "AWO_STORAGE_DIR": "storage_dir",
             "AWO_SQLITE_DB_PATH": "sqlite_db_path",
             "AWO_CACHE_ENABLED": "cache_enabled",
@@ -181,6 +189,8 @@ class AWOSettings(BaseSettings):
             val = merged.get(env_key)
             if val is not None and str(val).strip() != "":
                 init_kwargs[attr] = val
+        if "gemini_api_key" not in init_kwargs and (merged.get("GOOGLE_API_KEY") or "").strip():
+            init_kwargs["gemini_api_key"] = merged["GOOGLE_API_KEY"]
 
         init_kwargs.update(overrides)
         if "explicit_groq_keys" not in overrides:
@@ -203,12 +213,15 @@ class AWOSettings(BaseSettings):
     def masked_summary(self) -> Dict[str, Any]:
         entries = self.groq_key_entries()
         or_key = self.openrouter_api_key.get_secret_value() if self.openrouter_api_key else None
+        gem_key = self.gemini_api_key.get_secret_value() if self.gemini_api_key else None
         return {
             "llm_provider": self.llm_provider,
             "groq_key_count": len(entries),
             "groq_slots": [{"env_name": n, "masked": mask_secret(k)} for n, k in entries],
             "openrouter_configured": bool(or_key and not or_key.startswith("your_")),
             "openrouter_key_masked": mask_secret(or_key) if or_key else "<unset>",
+            "gemini_configured": bool(gem_key and not gem_key.startswith("your_")),
+            "gemini_key_masked": mask_secret(gem_key) if gem_key else "<unset>",
             "storage_dir": str(self.storage_dir),
             "cache_enabled": self.cache_enabled,
             "awo_api_key_configured": bool(self.awo_api_key and self.awo_api_key.get_secret_value().strip()),

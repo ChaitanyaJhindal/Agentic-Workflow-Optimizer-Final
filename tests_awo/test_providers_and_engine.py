@@ -18,6 +18,8 @@ import pytest
 from awo.config import AWOSettings, discover_groq_key_entries, mask_secret, scrub_secrets
 from awo.engine import AsyncDAGEngine, CheckpointStore, DAGCycleError, DAGNode, EventBus
 from awo.providers import (
+    GeminiConfigError,
+    GeminiProvider,
     GroqPoolProvider,
     LLMRequest,
     OpenRouterConfigError,
@@ -376,3 +378,91 @@ def test_zero_legacy_framework_imports_in_awo():
     proc = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr or proc.stdout
     assert "custom" not in scrub_secrets("tok gsk_SecretValue123456", ["custom"]) or "[REDACTED_SECRET]" in scrub_secrets("tok gsk_SecretValue123456")
+
+
+def test_gemini_provider_mocked_completions_scrubbing_and_openrouter_jev_fastpass(monkeypatch, tmp_path: Path):
+    from fastapi.testclient import TestClient
+    from awo.evaluation.gate import build_openrouter_judge_callable
+
+    monkeypatch.setenv("AWO_SKIP_DOTENV", "1")
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.setenv("AWO_STORAGE_DIR", str(tmp_path / ".awo_data"))
+
+    # 1. Secret scrubbing redacts Google AIza keys and missing key raises GeminiConfigError
+    assert "[REDACTED_SECRET]" in scrub_secrets("failed AIzaSyDummyGoogleKey1234567890abcdef")
+    with pytest.raises(GeminiConfigError):
+        create_provider(AWOSettings(llm_provider="gemini", explicit_groq_keys=[]))
+
+    # 2. Gemini completion + OpenRouter JEV fast-pass + Gemini judge fallback
+    seen_calls: List[Dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        seen_calls.append({"url": str(request.url), "auth": request.headers.get("authorization", ""), "body": body})
+        if "systemone" in str(request.url):
+            return httpx.Response(200, json={"answers": {"is_equivalent": {"probabilities": {"true": 0.94}}}})
+        return httpx.Response(
+            200,
+            json={
+                "id": "gem-1",
+                "model": body.get("model", "gemini-2.5-flash"),
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": '{"equivalent":true,"winner":"tie","score":0.95}'}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 120, "completion_tokens": 25, "total_tokens": 145},
+            },
+        )
+
+    settings = AWOSettings(
+        llm_provider="gemini",
+        gemini_api_key="AIzaSyDummyGoogleKey1234567890abcdef",
+        openrouter_api_key="sk-or-v1-testjevkey1234567890",
+        explicit_groq_keys=[],
+    )
+    prov = create_provider(settings, gemini_transport=httpx.MockTransport(handler))
+    assert isinstance(prov, GeminiProvider)
+
+    try:
+        resp = asyncio.run(prov.complete(LLMRequest(model="google/gemini-2.5-flash", messages=[{"role": "user", "content": "hi"}])))
+        assert resp.provider == "gemini"
+        assert seen_calls[0]["body"]["model"] == "gemini-2.5-flash"
+        assert "provider" not in seen_calls[0]["body"]
+        assert "Bearer AIzaSyDummyGoogleKey1234567890abcdef" == seen_calls[0]["auth"]
+
+        judge = build_openrouter_judge_callable(prov)
+        verdict = judge({"decision": "APPROVE"}, {"decision": "APPROVE", "note": "extra"})
+        assert verdict["equivalent"] is True and verdict["score"] >= 0.85
+        assert "systemone" in seen_calls[1]["url"]
+        assert "sk-or-v1-testjevkey1234567890" in seen_calls[1]["auth"]
+
+        # Without OpenRouter key, call_jev raises OpenRouterConfigError and gate judge falls back to Gemini complete()
+        no_or_prov = GeminiProvider(
+            AWOSettings(llm_provider="gemini", gemini_api_key="AIzaSyDummyGoogleKey1234567890abcdef", explicit_groq_keys=[]),
+            transport=httpx.MockTransport(handler),
+        )
+        try:
+            with pytest.raises(OpenRouterConfigError):
+                asyncio.run(no_or_prov.call_jev({"a": 1}, {"q": {}}))
+            fb_verdict = build_openrouter_judge_callable(no_or_prov)({"decision": "APPROVE"}, {"decision": "APPROVE"})
+            assert fb_verdict["equivalent"] is True
+        finally:
+            asyncio.run(no_or_prov.aclose())
+    finally:
+        asyncio.run(prov.aclose())
+
+    # 3. Single-container SPA serving leaves /health, /mcp, and unknown /api/* intact
+    tmas_root = Path(__file__).resolve().parent.parent / "Target-MAS-Dataset-main"
+    if str(tmas_root) not in sys.path:
+        sys.path.insert(0, str(tmas_root))
+    from api.main import create_app
+
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<html><body>AWO SPA</body></html>", encoding="utf-8")
+    monkeypatch.setenv("AWO_FRONTEND_DIST_DIR", str(dist))
+    app = create_app(project_root=tmp_path)
+    with TestClient(app) as client:
+        assert "AWO SPA" in client.get("/").text
+        assert "AWO SPA" in client.get("/office").text
+        assert client.get("/health").json()["status"] == "ok"
+        assert client.get("/api/v2/does-not-exist").status_code == 404

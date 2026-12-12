@@ -16,8 +16,32 @@ from awo.ir.models import VerificationReport
 from awo.mcp.directive_builder import sanitize_outbound_text
 from awo.mcp.loop_models import DirectiveEnvelope, ExecutionVerificationSubmission, LoopPhase
 from awo.mcp.loop_store import LoopStateRecord
-from awo.providers.base import OpenRouterConfigError, create_provider
+from awo.providers.base import BaseLLMProvider, GeminiConfigError, OpenRouterConfigError, create_provider
 from awo.sandbox.shadow_runner import ShadowSamplePair
+
+
+def usable_api_key(secret: Any) -> bool:
+    raw = secret.get_secret_value().strip() if secret else ""
+    return bool(raw and not raw.startswith("your_") and not raw.startswith("sk-or-v1-test"))
+
+
+def resolve_optimizer_provider(cfg: AWOSettings) -> str:
+    if cfg.llm_provider == "gemini" or (cfg.llm_provider == "auto" and usable_api_key(cfg.gemini_api_key)):
+        return "gemini"
+    if cfg.llm_provider == "openrouter" or (cfg.llm_provider == "auto" and usable_api_key(cfg.openrouter_api_key)):
+        return "openrouter"
+    return "groq"
+
+
+def create_loop_provider(provider_name: str, cfg: AWOSettings) -> Optional[BaseLLMProvider]:
+    try:
+        if provider_name == "gemini" and usable_api_key(cfg.gemini_api_key):
+            return create_provider(cfg, provider_name="gemini")
+        if provider_name == "openrouter" and usable_api_key(cfg.openrouter_api_key):
+            return create_provider(cfg, provider_name="openrouter")
+    except (OpenRouterConfigError, GeminiConfigError):
+        return None
+    return None
 
 
 def merge_wave_diffs(existing: List[Dict[str, Any]], incoming: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -46,14 +70,14 @@ def evaluate_wave_samples(
     prov = None
     eff_judge = judge_callable
     if eff_judge is None:
-        or_key = cfg.openrouter_api_key.get_secret_value().strip() if cfg.openrouter_api_key else ""
-        use_or = (rec.provider == "openrouter" or cfg.llm_provider == "openrouter")
-        if use_or and or_key and not or_key.startswith("your_") and not or_key.startswith("sk-or-v1-test"):
-            try:
-                prov = create_provider(cfg, provider_name="openrouter")
-                eff_judge = build_openrouter_judge_callable(prov)
-            except OpenRouterConfigError:
-                prov = None
+        target_prov = (
+            "gemini"
+            if (rec.provider == "gemini" or cfg.llm_provider == "gemini")
+            else ("openrouter" if (rec.provider == "openrouter" or cfg.llm_provider == "openrouter") else "")
+        )
+        prov = create_loop_provider(target_prov, cfg)
+        if prov is not None:
+            eff_judge = build_openrouter_judge_callable(prov)
 
     exp_fields = (rec.metadata.get("constraints") or {}).get("explicit_decision_fields")
     try:

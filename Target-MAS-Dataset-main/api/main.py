@@ -11,8 +11,10 @@ import os
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import Depends, FastAPI, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from api.routes import agents_router, enterprise_router, experiments_router, reports_router, workflows_router
 from api.services.artifact_service import ArtifactService, validate_safe_id
@@ -44,12 +46,12 @@ def create_app(
     extra_cors = os.getenv("AWO_CORS_ORIGINS", "").strip()
     if extra_cors:
         cors_origins.extend(o.strip().rstrip("/") for o in extra_cors.split(",") if o.strip())
-    allow_render = bool(os.getenv("RENDER", "").strip() or os.getenv("AWO_ALLOW_RENDER_CORS", "").strip() == "1")
+    allow_cloud = bool(os.getenv("RENDER", "").strip() or os.getenv("K_SERVICE", "").strip() or os.getenv("AWO_ALLOW_RENDER_CORS", "").strip() == "1")
 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cors_origins,
-        allow_origin_regex=r"https://.*\.onrender\.com" if allow_render else None,
+        allow_origin_regex=r"https://.*\.(?:onrender\.com|run\.app)" if allow_cloud else None,
         allow_credentials=True,
         allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
         allow_headers=["*"],
@@ -173,6 +175,24 @@ def create_app(
             pass
         finally:
             log.close()
+
+    dist_dir = Path(os.getenv("AWO_FRONTEND_DIST_DIR", str(Path(__file__).resolve().parent.parent / "frontend" / "dist"))).resolve()
+    index_html = dist_dir / "index.html"
+    if index_html.is_file():
+        assets_dir = dist_dir / "assets"
+        if assets_dir.is_dir():
+            app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
+
+        @app.get("/{full_path:path}", include_in_schema=False)
+        def serve_spa(full_path: str) -> FileResponse:
+            clean = full_path.lstrip("/")
+            if clean == "api" or clean.startswith(("api/", "mcp", "ws/", "health", "docs", "redoc", "openapi.json")):
+                raise HTTPException(status_code=404, detail="Not Found")
+            if clean:
+                cand = (dist_dir / clean).resolve()
+                if cand.is_file() and cand.is_relative_to(dist_dir):
+                    return FileResponse(cand)
+            return FileResponse(index_html)
 
     return app
 

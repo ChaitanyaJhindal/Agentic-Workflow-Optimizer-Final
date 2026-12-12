@@ -3,6 +3,7 @@
 from awo.providers.base import (
     MODEL_PRICING_CATALOG,
     BaseLLMProvider,
+    GeminiConfigError,
     LLMRequest,
     LLMResponse,
     ModelPricing,
@@ -15,12 +16,15 @@ from awo.providers.base import (
     estimate_cost_usd,
 )
 from awo.providers.cache import TwoTierSemanticCache
+from awo.providers.gemini import GeminiProvider
 from awo.providers.groq_pool import GroqKeySlot, GroqPoolProvider, parse_duration_seconds
 from awo.providers.openrouter import OpenRouterProvider
 
 __all__ = [
     "MODEL_PRICING_CATALOG",
     "BaseLLMProvider",
+    "GeminiConfigError",
+    "GeminiProvider",
     "GroqKeySlot",
     "GroqPoolProvider",
     "LLMRequest",

@@ -44,27 +44,18 @@ from awo.mcp.loop_verifier import (
     build_completed_directive,
     build_remediate_directive,
     build_verify_directive,
+    create_loop_provider,
     evaluate_wave_samples,
     merge_wave_diffs,
     record_verified_wave,
+    resolve_optimizer_provider as _resolve_optimizer_provider,
 )
 from awo.optimizers.orchestrator import OptimizationOrchestrator
 from awo.optimizers.prompt_opt import build_openrouter_reflect_fn
-from awo.providers.base import OpenRouterConfigError, create_provider
 from awo.sandbox.shadow_runner import ShadowSamplePair
 
 _WAVE_1_DIMS = frozenset({"data_handoff", "parallelization", "topology"})
 DEFAULT_MAX_REMEDIATION_ATTEMPTS = 5
-
-
-def _resolve_optimizer_provider(cfg: AWOSettings) -> str:
-    or_key = cfg.openrouter_api_key.get_secret_value().strip() if cfg.openrouter_api_key else ""
-    has_or = bool(or_key and not or_key.startswith("your_") and not or_key.startswith("sk-or-v1-test"))
-    if cfg.llm_provider == "openrouter":
-        return "openrouter"
-    if cfg.llm_provider == "auto" and has_or:
-        return "openrouter"
-    return "groq"
 
 
 def _partition_waves(plan: OptimizationPlan, constraints: Optional[Dict[str, Any]] = None) -> List[List[Dict[str, Any]]]:
@@ -93,15 +84,8 @@ class InstructorLoopEngine:
         return self._explicit_db if self._explicit_db is not None else AWOSettings.from_env().resolved_db_path()
 
     def _run_plan(self, graph: WorkflowGraph, stats: WorkflowStats, traces: List[ExecutionTrace], provider: str, volume: int, cfg: AWOSettings) -> OptimizationPlan:
-        prov = None
-        reflect_fn = None
-        or_key = cfg.openrouter_api_key.get_secret_value().strip() if cfg.openrouter_api_key else ""
-        if provider == "openrouter" and or_key and not or_key.startswith("your_") and not or_key.startswith("sk-or-v1-test"):
-            try:
-                prov = create_provider(cfg, provider_name="openrouter")
-                reflect_fn = build_openrouter_reflect_fn(prov)
-            except OpenRouterConfigError:
-                prov = None
+        prov = create_loop_provider(provider, cfg)
+        reflect_fn = build_openrouter_reflect_fn(prov) if prov is not None else None
         try:
             return OptimizationOrchestrator().build_plan(graph, stats, traces, provider=provider, monthly_run_volume=volume, reflect_fn=reflect_fn)
         finally:

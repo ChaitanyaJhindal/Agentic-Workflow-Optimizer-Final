@@ -26,8 +26,12 @@ class OpenRouterConfigError(ProviderError):
     """Raised when OpenRouter is selected without a valid OPENROUTER_API_KEY."""
 
 
+class GeminiConfigError(ProviderError):
+    """Raised when Gemini is selected without a valid GEMINI_API_KEY."""
+
+
 class ModelPricing(BaseModel):
-    provider: Literal["groq", "openrouter"]
+    provider: Literal["groq", "openrouter", "gemini"]
     model_id: str
     context_window: int
     max_output_tokens: int
@@ -179,6 +183,9 @@ MODEL_PRICING_CATALOG: Dict[str, ModelPricing] = {
         output_price_per_million_usd=0.40,
         reasoning_tier="light",
     ),
+    "gemini-2.5-pro": ModelPricing(provider="gemini", model_id="gemini-2.5-pro", context_window=1048576, max_output_tokens=65536, input_price_per_million_usd=1.25, output_price_per_million_usd=10.00, reasoning_tier="heavy"),
+    "gemini-2.5-flash": ModelPricing(provider="gemini", model_id="gemini-2.5-flash", context_window=1048576, max_output_tokens=65536, input_price_per_million_usd=0.15, output_price_per_million_usd=0.60, reasoning_tier="medium"),
+    "gemini-2.5-flash-lite": ModelPricing(provider="gemini", model_id="gemini-2.5-flash-lite", context_window=1048576, max_output_tokens=65536, input_price_per_million_usd=0.10, output_price_per_million_usd=0.40, reasoning_tier="light"),
 }
 
 
@@ -283,30 +290,38 @@ class BaseLLMProvider(ABC):
 def create_provider(
     settings: "AWOSettings",
     *,
-    provider_name: Optional[Literal["groq", "openrouter"]] = None,
+    provider_name: Optional[Literal["groq", "openrouter", "gemini"]] = None,
     groq_transport: Any = None,
     openrouter_transport: Any = None,
+    gemini_transport: Any = None,
 ) -> BaseLLMProvider:
-    """Instantiate active provider strictly from config (`groq` default, or `openrouter`)."""
+    """Instantiate active provider strictly from config (`groq`, `openrouter`, or `gemini`)."""
+    from awo.providers.gemini import GeminiProvider
     from awo.providers.groq_pool import GroqPoolProvider
     from awo.providers.openrouter import OpenRouterProvider
 
     choice = provider_name or settings.llm_provider
     or_key = settings.openrouter_api_key.get_secret_value() if settings.openrouter_api_key else ""
+    gem_key = settings.gemini_api_key.get_secret_value() if settings.gemini_api_key else ""
     has_or = bool(or_key and not or_key.startswith("your_"))
+    has_gem = bool(gem_key and not gem_key.startswith("your_"))
     groq_entries = settings.groq_key_entries()
 
+    if choice == "gemini":
+        return GeminiProvider(settings=settings, transport=gemini_transport)
     if choice == "openrouter":
         return OpenRouterProvider(settings=settings, transport=openrouter_transport)
     if choice == "groq":
         return GroqPoolProvider(settings=settings, transport=groq_transport)
-    # "auto": prefer Groq pool when available (default), otherwise OpenRouter
+    # "auto": prefer Groq pool, then Gemini, then OpenRouter
     if groq_entries:
         return GroqPoolProvider(settings=settings, transport=groq_transport)
+    if has_gem:
+        return GeminiProvider(settings=settings, transport=gemini_transport)
     if has_or:
         return OpenRouterProvider(settings=settings, transport=openrouter_transport)
     raise ProviderError(
-        "No LLM provider credentials configured. Set GROQ_API_KEY(_1..N) or OPENROUTER_API_KEY."
+        "No LLM provider credentials configured. Set GROQ_API_KEY(_1..N), GEMINI_API_KEY, or OPENROUTER_API_KEY."
     )
 
 

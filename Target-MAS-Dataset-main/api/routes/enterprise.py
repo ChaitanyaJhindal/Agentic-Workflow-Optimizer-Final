@@ -64,7 +64,7 @@ class EnterpriseOptimizeRequest(BaseModel):
     repo_path: Optional[str] = None
     source_files: Optional[List[SourceFileInput]] = None
     traces_path: Optional[str] = None
-    provider: Optional[Literal["groq", "openrouter"]] = None
+    provider: Optional[Literal["groq", "openrouter", "gemini"]] = None
     monthly_run_volume: int = Field(default=100_000, ge=1, le=100_000_000)
 
 
@@ -73,7 +73,7 @@ class EnterpriseDropRequest(BaseModel):
     repo_path: Optional[str] = None
     traces_path: Optional[str] = None
     source_files: Optional[List[SourceFileInput]] = None
-    provider: Optional[Literal["groq", "openrouter"]] = None
+    provider: Optional[Literal["groq", "openrouter", "gemini"]] = None
     monthly_run_volume: int = Field(default=100_000, ge=1, le=100_000_000)
     question: Optional[str] = None
 
@@ -97,7 +97,7 @@ class EnterprisePrLintRequest(BaseModel):
     workflow_id: Optional[str] = None
     repo_path: Optional[str] = None
     source_files: Optional[List[SourceFileInput]] = None
-    provider: Optional[Literal["groq", "openrouter"]] = None
+    provider: Optional[Literal["groq", "openrouter", "gemini"]] = None
     monthly_run_volume: int = Field(default=100_000, ge=1, le=100_000_000)
 
 
@@ -141,6 +141,14 @@ def _get_settings(request: Request) -> AWOSettings:
     return AWOSettings.from_env()
 
 
+def _default_provider(cfg: AWOSettings) -> str:
+    if cfg.llm_provider in ("gemini", "openrouter"):
+        return cfg.llm_provider
+    if cfg.llm_provider == "auto":
+        return "gemini" if cfg.masked_summary()["gemini_configured"] else "openrouter"
+    return "groq"
+
+
 def _materialize_temp_sources(temp_dir: str, files: List[SourceFileInput]) -> Path:
     root = Path(temp_dir)
     for sf in files:
@@ -178,6 +186,7 @@ def enterprise_health(request: Request) -> Dict[str, Any]:
         "active_provider": summary["llm_provider"],
         "groq_key_count": summary["groq_key_count"],
         "openrouter_configured": summary["openrouter_configured"],
+        "gemini_configured": summary["gemini_configured"],
     }
 
 
@@ -199,6 +208,12 @@ def enterprise_pool_health(request: Request) -> Dict[str, Any]:
             "tpd_exhausted_slots": 0,
             "auth_failed_slots": 0,
             "slots": slots,
+        },
+        "gemini": {
+            "configured": summary["gemini_configured"],
+            "masked_key": summary["gemini_key_masked"],
+            "base_url": cfg.gemini_base_url,
+            "default_model": cfg.default_gemini_model,
         },
         "openrouter": {
             "configured": summary["openrouter_configured"],
@@ -342,7 +357,7 @@ def enterprise_scan(payload: EnterpriseScanRequest, request: Request) -> Dict[st
 def enterprise_optimize(payload: EnterpriseOptimizeRequest, request: Request) -> Dict[str, Any]:
     cfg = _get_settings(request)
     act_db = cfg.resolved_db_path()
-    eff_prov = payload.provider or ("openrouter" if cfg.llm_provider == "openrouter" else "groq")
+    eff_prov = payload.provider or _default_provider(cfg)
     if payload.source_files:
         with tempfile.TemporaryDirectory(prefix="awo_opt_") as td:
             root = _materialize_temp_sources(td, payload.source_files)
@@ -380,7 +395,7 @@ def enterprise_optimize(payload: EnterpriseOptimizeRequest, request: Request) ->
 @router.post("/drop", dependencies=_PROTECTED)
 async def enterprise_drop_optimize(payload: EnterpriseDropRequest, request: Request) -> Dict[str, Any]:
     cfg = _get_settings(request)
-    eff_prov = payload.provider or ("openrouter" if cfg.llm_provider == "openrouter" else "groq")
+    eff_prov = payload.provider or _default_provider(cfg)
     act_db = cfg.resolved_db_path()
     opt = AWOOptimizer(settings=cfg)
     if payload.source_files:
@@ -421,12 +436,12 @@ async def enterprise_drop_upload(
     request: Request,
     files: List[UploadFile] = File(...),
     workflow_id: Optional[str] = Form(default=None),
-    provider: Optional[Literal["groq", "openrouter"]] = Form(default=None),
+    provider: Optional[Literal["groq", "openrouter", "gemini"]] = Form(default=None),
     monthly_run_volume: int = Form(default=100_000),
     question: Optional[str] = Form(default=None),
 ) -> Dict[str, Any]:
     cfg = _get_settings(request)
-    eff_prov = provider or ("openrouter" if cfg.llm_provider == "openrouter" else "groq")
+    eff_prov = provider or _default_provider(cfg)
     files_map, manifest = await extract_uploaded_files(files)
     inferred_wf = workflow_id or infer_workflow_id_from_files(files_map, [f.filename or "" for f in files])
     res = await AWOOptimizer(settings=cfg).optimize_async(
@@ -515,7 +530,7 @@ def enterprise_verify_gate(payload: EnterpriseVerifyRequest, request: Request) -
 @router.post("/pr-lint", dependencies=_PROTECTED)
 def enterprise_pr_lint(payload: EnterprisePrLintRequest, request: Request) -> Dict[str, Any]:
     cfg = _get_settings(request)
-    eff_prov = payload.provider or ("openrouter" if cfg.llm_provider == "openrouter" else "groq")
+    eff_prov = payload.provider or _default_provider(cfg)
     act_db = cfg.resolved_db_path()
     if payload.source_files:
         pr_wf = payload.workflow_id or infer_workflow_id_from_files({sf.file_path: sf.content for sf in payload.source_files})

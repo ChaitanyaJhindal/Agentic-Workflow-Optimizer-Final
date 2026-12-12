@@ -188,18 +188,19 @@ To see how every piece connects in production, follow a customer bringing a real
 | `run_workplace.bat` | 41L | Windows launcher checking `.venv` & `npm install`, starting FastAPI (`:8000`) and Vite React UI (`:5173`). |
 | `BRAIN.md` | — | This master engineering knowledge base & single source of truth. |
 | `skills/awo-optimize/SKILL.md` | 43L | Attachable closed-loop Executor skill instructing coding agents to obey `awo_begin_optimization`/`awo_submit_observation` directives inside an isolated client sandbox without leaking secrets or touching the main codebase mid-loop. |
+| `.dockerignore` | 21L | Excludes `.venv/`, `.env`, caches, `.awo_data/`, `node_modules/`, raw trace dumps, and SQLite DBs from Docker / Cloud Build context. |
 | `deploy/docker-compose.yml` | 36L | Docker services `awo-proxy` (`:8100`) and `awo-workplace-api` (`:8000`) sharing `awo_data` volume. |
-| `deploy/Dockerfile` | 0L | Placeholder Dockerfile (currently 0 lines empty stub; needs authoring before container image builds). |
+| `deploy/Dockerfile` | 32L | Production multi-stage GCP Cloud Run Dockerfile (Node 20 builds React UI `dist/`, Python 3.11-slim serves single-container FastAPI + MCP + WS + SPA UI on `$PORT=8080`). |
 | `JEV_testing/run_jev_workflow.py` | 218L | Standalone benchmark/verification harness for testing TypeSafe JEV model-selection calls. |
 | `Ingestion_Traces_final/Ingestion_Traces/` | Dir | Recorded runtime execution traces across all 11 workflows (`contract_review`, `customer_support`, `expense_reimbursement`, `incident_triage`, `inventory_replenishment`, `invoice_processing`, `market_research`, `order_fulfillment_synthetic`, `procurement_supplier_selection`, `recruitment_screening`, `sales_lead_qualification`). |
 
-### 3.2 Core Platform Package (`awo/` — 60 Python Files, All `<= 350` Lines)
+### 3.2 Core Platform Package (`awo/` — 69 Python Files, All `<= 350` Lines)
 
 #### Entrypoints, Configuration, IR & Engine
 | File | Lines | Key Classes / Functions & Responsibilities |
 | :--- | ---: | :--- |
 | `awo/__init__.py` | 32L | Public SDK facade (`__version__ = "2.1.0"`): exports `AWOSettings`, `AWOOptimizer`, `optimize_anything`, `create_provider`, `create_target_agent_provider`, `AsyncDAGEngine`. |
-| `awo/config.py` | 228L | `AWOSettings`, `mask_secret`, `scrub_secrets`, `discover_groq_key_entries`, `run_coro_safely`; Pydantic settings loading `.env`, honoring `AWO_SKIP_DOTENV=1`, tiered OpenRouter/JEV config. |
+| `awo/config.py` | 241L | `AWOSettings`, `mask_secret`, `scrub_secrets`, `discover_groq_key_entries`, `run_coro_safely`; Pydantic settings loading `.env`, honoring `AWO_SKIP_DOTENV=1`, Groq/Gemini/OpenRouter/JEV config. |
 | `awo/drop_in.py` | 297L | `AWOOptimizer`, `optimize_anything`, `_extract_zip_safely`, `_looks_like_trace_json`; universal orchestrator running 6 visual pipeline stages + `PRLinter` + `ActivityLog` + `SessionStore` sync. |
 | `awo/cli.py` | 175L | `main`; 8 CLI subcommands: `scan`, `analyze`, `optimize`, `drop`, `query`, `proxy`, `savings`, `mcp`. |
 | `awo/ir/__init__.py` | 33L | Exports canonical IR Pydantic models. |
@@ -250,8 +251,9 @@ To see how every piece connects in production, follow a customer bringing a real
 | `awo/sandbox/__init__.py` | 12L | Exports sandbox & shadow runner classes. |
 | `awo/sandbox/code_sandbox.py` | 124L | `compute_tree_hashes`, `SandboxTestResult`, `IsolatedCodeSandbox`; temp workspace copy, codemod patching, pytest/tsc verification, source-hash invariance proof. |
 | `awo/sandbox/shadow_runner.py` | 143L | `ShadowSamplePair`, `ShadowReplayResult`, `ShadowReplayRunner`; async concurrent replay for shadow baseline vs optimized pairs. |
-| `awo/providers/__init__.py` | 39L | Exports `BaseLLMProvider`, `create_provider`, `create_target_agent_provider`, `GroqPoolProvider`, `OpenRouterProvider`, `TwoTierSemanticCache`. |
-| `awo/providers/base.py` | 321L | `MODEL_PRICING_CATALOG`, `ModelPricing`, `LLMRequest`, `LLMResponse`, `UsageMetrics`, `ProviderError`, `OpenRouterConfigError`, `ProviderExhaustedError`, `create_provider`, `create_target_agent_provider`, `estimate_cost_usd`. |
+| `awo/providers/__init__.py` | 43L | Exports `BaseLLMProvider`, `create_provider`, `create_target_agent_provider`, `GeminiConfigError`, `GeminiProvider`, `GroqPoolProvider`, `OpenRouterProvider`, `TwoTierSemanticCache`. |
+| `awo/providers/base.py` | 336L | `MODEL_PRICING_CATALOG`, `ModelPricing`, `LLMRequest`, `LLMResponse`, `UsageMetrics`, `ProviderError`, `OpenRouterConfigError`, `GeminiConfigError`, `ProviderExhaustedError`, `create_provider`, `create_target_agent_provider`, `estimate_cost_usd`. |
+| `awo/providers/gemini.py` | 186L | `GeminiProvider`; Google Gemini OpenAI-compatible completions (billed to GCP credits) with loop-safe `httpx.AsyncClient` + optional OpenRouter TypeSafe JEV fast-pass (`typesafe/jev-1.14`). |
 | `awo/providers/openrouter.py` | 223L | `OpenRouterProvider`; OpenRouter completions (`provider: {"sort":"throughput"}`, `cache_control`, `reasoning_tokens` capture, loop-safe `httpx.AsyncClient`, HTTP `402` fast-fail) + `call_jev` (`typesafe/jev-1.14`). |
 | `awo/providers/groq_pool.py` | 308L | `GroqPoolProvider`; header-aware token bucket + least-loaded slot scheduler across up to 20 keys with HTTP 429/TPD cooldown & failover. |
 | `awo/providers/groq_slots.py` | 134L | `parse_duration_seconds`, `GroqKeySlot`; parses Go-style Groq retry/reset headers (`2m3s`, `500ms`) & computes effective slot headroom score. |
@@ -265,8 +267,8 @@ To see how every piece connects in production, follow a customer bringing a real
 | `awo/mcp/loop_store.py` | 188L | `LoopStateRecord`, `LoopStore`; SQLite WAL `awo_loop_sessions` store persisting rotated single-use `step_token`s and partial IR/wave state. |
 | `awo/mcp/ir_assembler.py` | 302L | `assemble_workflow_graph`, `assemble_workflow_stats_and_traces`, `identify_targeted_fetch_nodes`; server-side IR construction from compact observations. |
 | `awo/mcp/directive_builder.py` | 305L | `FORBIDDEN_IP_TERMS`, `translate_candidate_to_directive`, `format_verification_rejection`, `build_*_directive`; opaque action directives with anti-leak guard. |
-| `awo/mcp/loop_verifier.py` | 240L | `evaluate_wave_samples`, `record_verified_wave`, `build_verify_directive`, `build_remediate_directive`, `build_completed_directive`, `build_aborted_directive`; safe 4-Tier verification + `SavingsLedger` / `SessionStore` persistence. |
-| `awo/mcp/loop_engine.py` | 335L | `InstructorLoopEngine`; stateful closed-loop coordinator handling conditional Phase 2b deep-dives, sandbox guards, wave execution, remediation caps, and live UI sync. |
+| `awo/mcp/loop_verifier.py` | 264L | `usable_api_key`, `resolve_optimizer_provider`, `create_loop_provider`, `evaluate_wave_samples`, `record_verified_wave`, `build_verify_directive`, `build_remediate_directive`, `build_completed_directive`, `build_aborted_directive`; safe 4-Tier verification + `SavingsLedger` / `SessionStore` persistence. |
+| `awo/mcp/loop_engine.py` | 319L | `InstructorLoopEngine`; stateful closed-loop coordinator handling conditional Phase 2b deep-dives, sandbox guards, wave execution, remediation caps, and live UI sync. |
 | `awo/mcp/loop_tools.py` | 200L | `tool_awo_begin_optimization`, `tool_awo_submit_observation`, `tool_awo_get_session_status`, `tool_awo_abort_session`, `register_instructor_loop_tools`, native MCP prompt (`awo-optimize-workflow`), and readable `CallToolResult` error surfacing. |
 | `awo/mcp/http_transport.py` | 129L | `handle_mcp_jsonrpc`, `mcp_endpoint_info`; Streamable HTTP JSON-RPC 2.0 adapter supporting `tools/*`, `prompts/list`, `prompts/get`, and `structuredContent`. |
 | `awo/mcp/server.py` | 347L | `create_awo_mcp_server` (`MCPServer`); mounts Instructor Loop tools + `awo_get_savings_report` by default, gating legacy uploader tools behind `AWO_ENABLE_LEGACY_MCP_TOOLS=1`. |
@@ -275,7 +277,7 @@ To see how every piece connects in production, follow a customer bringing a real
 | `awo/integrations/github_app/pr_linter.py` | 90L | `PRLinter`, `PRLintReport`; scans repos/snippets and formats Markdown PR audit tables with USD/month projections plus graph/stats capture. |
 | `awo/integrations/github_app/pr_creator.py` | 102L | `PRCreator`, `PRPatchBundle`; validates patches inside `IsolatedCodeSandbox` and optionally opens GitHub PRs via REST API. |
 
-### 3.3 `awo` Test Suite (`tests_awo/` — 10 Files, 36 Tests)
+### 3.3 `awo` Test Suite (`tests_awo/` — 10 Files, 37 Tests)
 
 | File | Lines | Verified Test Coverage |
 | :--- | ---: | :--- |
@@ -287,7 +289,7 @@ To see how every piece connects in production, follow a customer bringing a real
 | `tests_awo/test_indexing_and_analyst.py` | 349L | Drop-anything unstructured repo + CSV trace-only synthesis, `TraceIndex` + `HybridSearchIndex` + sandboxed `TraceAnalyst` AST safety, `budget_packer` token reduction verification, OpenRouter provider isolation & HTTP 402 fast-fail. |
 | `tests_awo/test_ingestion.py` | 220L | Polyglot Python/CrewAI/PydanticAI/TS parsing, tool purity classification, OTel/Proxy/legacy trace normalization, CPM correlation. |
 | `tests_awo/test_optimizers.py` | 272L | Individual guardrails & outputs across all 6 engines + `OptimizationOrchestrator` Pareto selection & conflict resolution. |
-| `tests_awo/test_providers_and_engine.py` | 378L | `AWOSettings` secret masking & test isolation, Go duration parsing, 50-concurrent `GroqPoolProvider` calls + 429 failover, mocked `OpenRouterProvider`, `TwoTierSemanticCache`, `AsyncDAGEngine` HITL waves, zero legacy imports assertion. |
+| `tests_awo/test_providers_and_engine.py` | 468L | `AWOSettings` secret masking & test isolation, Go duration parsing, 50-concurrent `GroqPoolProvider` calls + 429 failover, mocked `OpenRouterProvider`, mocked `GeminiProvider` + OpenRouter JEV fast-pass & single-container SPA routing, `TwoTierSemanticCache`, `AsyncDAGEngine` HITL waves, zero legacy imports assertion. |
 | `tests_awo/test_mcp_instructor_loop.py` | 534L | Instructor-Executor loop tests: default opaque tool/prompt surface (HTTP + stdio), `FORBIDDEN_IP_TERMS` non-disclosure checks, conditional Phase 2b deep-dive, `main_repo_untouched` & `wave_index` sandbox enforcement, remediation cap/abort, `SessionStore` sync, provider/event-loop regression checks, and `<= 350`-line AST module cap audit. |
 
 ### 3.4 FastAPI Control Plane (`Target-MAS-Dataset-main/api/` — 19 Python Files)
@@ -295,9 +297,9 @@ To see how every piece connects in production, follow a customer bringing a real
 | File | Lines | Key Symbols & Role |
 | :--- | ---: | :--- |
 | `Target-MAS-Dataset-main/api/__init__.py` | 1L | Package marker. |
-| `Target-MAS-Dataset-main/api/main.py` | 180L | `create_app`; FastAPI factory, Render/localhost CORS (`expose_headers` for `X-AWO-*`), unauthenticated `/health`, `AWO_API_KEY`-protected `/mcp` (Streamable HTTP JSON-RPC aligned to `project_root` DB) + `/ws/enterprise`, mounts 5 routers. |
+| `Target-MAS-Dataset-main/api/main.py` | 200L | `create_app`; FastAPI factory, Render/Cloud Run/localhost CORS (`expose_headers` for `X-AWO-*`), unauthenticated `/health`, `AWO_API_KEY`-protected `/mcp` (Streamable HTTP JSON-RPC aligned to `project_root` DB) + `/ws/enterprise`, mounts 5 routers + optional React SPA `dist/`. |
 | `Target-MAS-Dataset-main/api/routes/__init__.py` | 15L | Exports `agents_router`, `enterprise_router`, `experiments_router`, `reports_router`, `workflows_router`. |
-| `Target-MAS-Dataset-main/api/routes/enterprise.py` | 636L | All `/api/v2/*` routes: `health`, `pool`, `activity`, `skill`, `sessions`, `sessions/latest`, `sessions/{id}`, `sessions/{id}/approve`, `scan`, `optimize`, `drop`, `drop/upload`, `query`, `verify`, `pr-lint`, `proxy/v1/*`, `savings`. |
+| `Target-MAS-Dataset-main/api/routes/enterprise.py` | 652L | All `/api/v2/*` routes: `health`, `pool`, `activity`, `skill`, `sessions`, `sessions/latest`, `sessions/{id}`, `sessions/{id}/approve`, `scan`, `optimize`, `drop`, `drop/upload`, `query`, `verify`, `pr-lint`, `proxy/v1/*`, `savings`. |
 | `Target-MAS-Dataset-main/api/routes/workflows.py` | 81L | `/api/workflows`: inventory, overview, fixed historical baseline traces, candidate review, HITL scope approval. |
 | `Target-MAS-Dataset-main/api/routes/agents.py` | 22L | `/api/agents/{workflow_id}` agent metadata & telemetry. |
 | `Target-MAS-Dataset-main/api/routes/experiments.py` | 73L | `/api/experiments`: list, start sandbox experiment, status, results, event replay. |
