@@ -16,7 +16,7 @@ const FALLBACK_BUNDLE: SkillBundleResponse = {
   version: '2.1.0',
   repo_root: '.',
   python_executable: 'python',
-  skill_markdown: '# AWO v2.1 Universal Optimization Skill\nAttach via awo mcp.',
+  skill_markdown: '# AWO Closed-Loop Executor Protocol\nAttach via awo mcp and call awo_begin_optimization.',
   mcp_configs: {
     antigravity: { mcpServers: { 'awo-optimizer': { command: 'python', args: ['-m', 'awo', 'mcp'] } } },
     cursor: { mcpServers: { 'awo-optimizer': { command: 'python', args: ['-m', 'awo', 'mcp'] } } },
@@ -152,7 +152,7 @@ export const AgentSkillMcpPanel: React.FC<AgentSkillMcpPanelProps> = ({
           </div>
         </div>
 
-        {/* 4-Step Edit-Then-Verify Loop Visual Diagram */}
+        {/* 4-Step Instructor-Executor Loop Visual Diagram */}
         <div
           className="mono"
           style={{
@@ -164,10 +164,10 @@ export const AgentSkillMcpPanel: React.FC<AgentSkillMcpPanelProps> = ({
           }}
         >
           {[
-            { n: '1. Host Agent Inspects', d: 'Calls awo_scan_repo + awo_query_traces (zero raw dumps)' },
-            { n: '2. AWO Plans & Diffs', d: 'Returns Pareto candidates + LibCST/TS patches' },
-            { n: '3. Host Agent Edits', d: 'Applies diffs locally + runs repo tests (code stays private)' },
-            { n: '4. AWO 4-Tier Gate', d: 'Enforces 0 decision flips & audits USD savings live in UI' },
+            { n: '1. Start Session', d: 'Calls awo_begin_optimization to receive step_token & local inspection steps' },
+            { n: '2. Compact Observations', d: 'Read-only discovery & aggregated telemetry via awo_submit_observation' },
+            { n: '3. Isolated Sandbox', d: 'Applies change_specs inside client sandbox while main repo stays untouched' },
+            { n: '4. Verified Completion', d: 'Loops until COMPLETED, verified across waves & synced live into Office UI' },
           ].map((s, i) => (
             <div
               key={s.n}

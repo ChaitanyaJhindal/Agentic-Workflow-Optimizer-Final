@@ -176,6 +176,7 @@ def test_closed_loop_conditional_deep_dive_sandbox_guard_and_office_sync(monkeyp
             },
         ).json()
         assert ("error" in bad_replay) or (bad_replay.get("result", {}).get("isError") is True)
+        assert "step_token" in json.dumps(bad_replay)
 
         # Turn 3: Submit compact TelemetrySubmission -> conditionally triggers Phase 2b
         telemetry_payload = {
@@ -343,7 +344,7 @@ def test_closed_loop_conditional_deep_dive_sandbox_guard_and_office_sync(monkeyp
                         "step_token": cur["step_token"],
                         "phase": cur["phase"],
                         "observation_json": {
-                            "wave_index": 0,
+                            "wave_index": cur.get("wave_index", 0),
                             "sandbox_workspace_id": cur["sandbox_workspace_id"],
                             "main_repo_untouched": True,
                             "tests_passed": True,
@@ -421,3 +422,113 @@ def test_zero_trace_flow_abort_and_awo_module_line_limits(monkeypatch, tmp_path:
     for py_file in sorted((_REPO_ROOT / "awo").rglob("*.py")):
         line_cnt = len(py_file.read_text(encoding="utf-8").splitlines())
         assert line_cnt <= 350, f"{py_file} exceeds 350-line cap ({line_cnt} lines)"
+
+
+    # Verify BRAIN.md <=350 line limit across all .py modules under awo/
+    for py_file in sorted((_REPO_ROOT / "awo").rglob("*.py")):
+        line_cnt = len(py_file.read_text(encoding="utf-8").splitlines())
+        assert line_cnt <= 350, f"{py_file} exceeds 350-line cap ({line_cnt} lines)"
+
+
+def test_bugfix_regressions_stdio_prompt_ip_cost_wave_guard_and_provider(monkeypatch, tmp_path: Path) -> None:
+    import subprocess
+    from awo.config import AWOSettings, run_coro_safely
+    from awo.mcp.directive_builder import LOCAL_TRACE_AGG_SNIPPET, sanitize_outbound_text
+    from awo.mcp.ir_assembler import assemble_workflow_graph, assemble_workflow_stats_and_traces
+    from awo.mcp.loop_engine import InstructorLoopEngine
+    from awo.mcp.loop_models import DiscoverySubmission, TelemetrySubmission
+    from awo.optimizers.prompt_opt import analyze_prompt_optimization
+    from awo.providers.base import create_provider
+
+    monkeypatch.setenv("AWO_SKIP_DOTENV", "1")
+    monkeypatch.setenv("AWO_STORAGE_DIR", str(tmp_path / ".awo_data"))
+
+    # 1. Stdio MCPServer exposes prompts natively
+    srv = create_awo_mcp_server()
+    stdio_prompts = asyncio.run(srv.list_prompts())
+    assert [p.name for p in stdio_prompts] == ["awo-optimize-workflow"]
+
+    # 2. Numeric values like $0.75 / $0.42 are not mangled by FORBIDDEN_IP_TERMS
+    assert sanitize_outbound_text("Model cost dropped from $0.75 to $0.42") == "Model cost dropped from $0.75 to $0.42"
+
+    # 3. OpenRouter explicit provider override + multi-loop AsyncClient safety
+    cfg = AWOSettings(llm_provider="groq", openrouter_api_key="sk-or-v1-test_dummy_key_987654")
+    prov = create_provider(cfg, provider_name="openrouter")
+    assert prov.provider_name == "openrouter"
+    async def _grab():
+        return prov._ensure_client()
+    client_1 = run_coro_safely(_grab())
+    client_2 = run_coro_safely(_grab())
+    assert client_1 is not client_2
+    run_coro_safely(prov.aclose())
+
+    # 4. IR assembler computes non-zero cost_share_pct when mean_cost_usd omitted & determinism=0.0 on all-unique outputs
+    long_prompt = (
+        "Analyze every incoming enterprise invoice document carefully, validate all line items against contract rates, "
+        "emit vendor and amount keys cleanly, NEVER fabricate missing totals, and ALWAYS preserve REQUIRED audit fields."
+    )
+    disc = DiscoverySubmission(
+        languages=["python"],
+        agents=[{"node_id": "a1", "model_id": "openai/gpt-oss-120b", "system_prompt": long_prompt}],
+    )
+    graph = assemble_workflow_graph("wf_cost", disc)
+    tel = TelemetrySubmission(
+        telemetry_source="aggregated_by_script",
+        trace_count=2,
+        nodes=[{"node_id": "a1", "call_count": 2, "mean_prompt_tokens": 500, "mean_completion_tokens": 100, "unique_output_count": 2}],
+    )
+    stats, syn_traces = assemble_workflow_stats_and_traces(graph, tel)
+    assert stats.node_stats["a1"].cost_share_pct == 100.0
+    assert stats.node_stats["a1"].output_determinism_score == 0.0
+    assert syn_traces[0].spans[0].cost_usd > 0.0
+
+    # 5. Stage-2 prompt reflection runs (>=24 tokens) and cannot strip NEVER/REQUIRED constraints
+    reflect_calls = [0]
+    def _bad_reflect(_nid: str, _p: str) -> str:
+        reflect_calls[0] += 1
+        return "Short."
+    opt_cands = analyze_prompt_optimization(graph, stats, reflect_fn=_bad_reflect)
+    assert reflect_calls[0] == 1 and opt_cands == []
+
+    # 6. LOCAL_TRACE_AGG_SNIPPET produces valid TelemetrySubmission JSON
+    trace_file = tmp_path / "sample_trace.jsonl"
+    trace_file.write_text(json.dumps({"trace_id": "t1", "spans": [{"node_id": "a1", "latency_ms": 120, "prompt_tokens": 100, "completion_tokens": 20}]}) + "\n", encoding="utf-8")
+    proc = subprocess.run([sys.executable, "-c", LOCAL_TRACE_AGG_SNIPPET], cwd=str(tmp_path), capture_output=True, text=True, check=True)
+    parsed_sub = TelemetrySubmission(**json.loads(proc.stdout))
+    assert parsed_sub.trace_count == 1 and parsed_sub.nodes[0].node_id == "a1"
+
+    # 7. Wave index mismatch remediates and exceeding max_remediation_attempts aborts cleanly
+    db_file = tmp_path / ".awo_data" / "loop_guard.sqlite3"
+    eng = InstructorLoopEngine(db_path=db_file)
+    d1 = eng.begin_session(workflow_name="guard_wf", target_constraints={"max_remediation_attempts": 2})
+    d2 = eng.submit_observation(session_id=d1["session_id"], step_token=d1["step_token"], phase=d1["phase"], observation={
+        "languages": ["python"],
+        "agents": [{"node_id": "a1", "model_id": "openai/gpt-oss-120b", "system_prompt": "Please ensure that you carefully extract JSON in order to proceed."}],
+    })
+    d3 = eng.submit_observation(session_id=d1["session_id"], step_token=d2["step_token"], phase=d2["phase"], observation={
+        "telemetry_source": "no_traces_available", "trace_count": 0, "nodes": [{"node_id": "a1", "call_count": 1, "mean_prompt_tokens": 400}],
+    })
+    assert d3["wave_index"] == 0
+    rem = eng.submit_observation(session_id=d1["session_id"], step_token=d3["step_token"], phase=d3["phase"], observation={
+        "wave_index": 99, "sandbox_workspace_id": d3["sandbox_workspace_id"], "main_repo_untouched": True, "tests_passed": True,
+    })
+    assert rem["remediation"]["reason_code"] == "WAVE_INDEX_MISMATCH"
+    abt = eng.submit_observation(session_id=d1["session_id"], step_token=rem["step_token"], phase=rem["phase"], observation={
+        "wave_index": 99, "sandbox_workspace_id": d3["sandbox_workspace_id"], "main_repo_untouched": True, "tests_passed": True,
+    })
+    assert abt["status"] == "ABORTED"
+
+    # 8. POST /mcp syncs with create_app(project_root=...) even when AWO_STORAGE_DIR is unset
+    monkeypatch.delenv("AWO_STORAGE_DIR", raising=False)
+    app_dir = tmp_path / "isolated_app_root"
+    app_dir.mkdir()
+    if str(_TMAS_ROOT) not in sys.path:
+        sys.path.insert(0, str(_TMAS_ROOT))
+    from api.main import create_app
+
+    app = create_app(project_root=app_dir)
+    with TestClient(app) as client:
+        r = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "awo_begin_optimization", "arguments": {"workflow_name": "sync_check"}}})
+        sid = r.json()["result"]["structuredContent"]["session_id"]
+        sess = client.get(f"/api/v2/sessions/{sid}")
+        assert sess.status_code == 200 and sess.json()["overview"]["workflow_name"] == "sync_check"

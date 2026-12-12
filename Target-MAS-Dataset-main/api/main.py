@@ -92,7 +92,12 @@ def create_app(
             body = await request.json()
         except Exception:
             body = {}
-        status, rpc_resp = await handle_mcp_jsonrpc(body)
+        mcp_db = (
+            AWOSettings.from_env(storage_dir=Path(artifact_service.project_root) / ".awo_data").resolved_db_path()
+            if getattr(app.state, "explicit_project_root", False)
+            else None
+        )
+        status, rpc_resp = await handle_mcp_jsonrpc(body, default_db_path=mcp_db)
         if rpc_resp is None:
             return Response(status_code=status)
         return Response(content=_json.dumps(rpc_resp), status_code=status, media_type="application/json")

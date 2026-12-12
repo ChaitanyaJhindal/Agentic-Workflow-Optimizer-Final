@@ -161,7 +161,18 @@ def assemble_workflow_stats_and_traces(
     """Build `WorkflowStats` + minimal synthetic `ExecutionTrace` stubs from compact telemetry summaries."""
     nmap = graph.node_map()
     tel_map = {n.node_id: n for n in telemetry.nodes}
-    total_node_cost = sum(max(0.0, n.mean_cost_usd) for n in telemetry.nodes)
+    resolved_costs: Dict[str, float] = {}
+    for nid, node in nmap.items():
+        nt = tel_map.get(nid)
+        if nt is None:
+            continue
+        c_val = nt.mean_cost_usd
+        if c_val <= 0 and (nt.mean_prompt_tokens > 0 or nt.mean_completion_tokens > 0):
+            m_id = (nt.observed_models[0] if nt.observed_models else None) or node.model.model_id
+            c_val = estimate_cost_usd(m_id, int(nt.mean_prompt_tokens), int(nt.mean_completion_tokens))
+        resolved_costs[nid] = max(0.0, float(c_val))
+
+    total_node_cost = sum(resolved_costs.values())
     node_stats: Dict[str, NodeTelemetryStats] = {}
     lat_for_cpm: Dict[str, float] = {}
     weighted_pref_sum = 0.0
@@ -185,13 +196,9 @@ def assemble_workflow_stats_and_traces(
 
         det_score = 0.0
         if nt.call_count >= 2 and nt.unique_output_count is not None and nt.unique_output_count >= 1:
-            det_score = round(max(0.0, 1.0 - (nt.unique_output_count - 1) / nt.call_count), 3)
+            det_score = round(max(0.0, min(1.0, 1.0 - (nt.unique_output_count - 1) / max(1, nt.call_count - 1))), 3)
 
-        mean_cost = nt.mean_cost_usd
-        if mean_cost <= 0 and (nt.mean_prompt_tokens > 0 or nt.mean_completion_tokens > 0):
-            m_id = (nt.observed_models[0] if nt.observed_models else None) or node.model.model_id
-            mean_cost = estimate_cost_usd(m_id, int(nt.mean_prompt_tokens), int(nt.mean_completion_tokens))
-
+        mean_cost = resolved_costs.get(nid, 0.0)
         share = round((mean_cost / max(1e-9, total_node_cost)) * 100.0, 2) if total_node_cost > 0 else 0.0
         mean_tot = round(nt.mean_prompt_tokens + nt.mean_completion_tokens, 2)
         node_stats[nid] = NodeTelemetryStats(
@@ -232,14 +239,20 @@ def assemble_workflow_stats_and_traces(
         node_stats=node_stats,
     )
 
-    synthetic_traces = _synthesize_stat_traces(telemetry, graph)
+    synthetic_traces = _synthesize_stat_traces(telemetry, graph, resolved_costs=resolved_costs)
     return stats, synthetic_traces
 
 
-def _synthesize_stat_traces(telemetry: TelemetrySubmission, graph: WorkflowGraph) -> List[ExecutionTrace]:
+def _synthesize_stat_traces(
+    telemetry: TelemetrySubmission,
+    graph: WorkflowGraph,
+    *,
+    resolved_costs: Optional[Dict[str, float]] = None,
+) -> List[ExecutionTrace]:
     """Synthesize tiny compact `SpanRecord` stubs purely from aggregate stats (zero raw traces over MCP)."""
     if not telemetry.nodes and not telemetry.field_stats:
         return []
+    nmap = graph.node_map()
     oversized_by_node: Dict[str, Dict[str, str]] = {}
     for fs in telemetry.field_stats:
         if fs.max_bytes >= 1024:
@@ -253,7 +266,7 @@ def _synthesize_stat_traces(telemetry: TelemetrySubmission, graph: WorkflowGraph
             uniq = max(1, min(rep_count, nt.unique_prompt_count or rep_count))
             bucket = idx if idx < uniq else 0
             sig = hashlib.sha1(f"{nt.node_id}:{bucket}".encode("utf-8")).hexdigest()[:12]
-            node = graph.node_map().get(nt.node_id)
+            node = nmap.get(nt.node_id)
             spans.append(
                 SpanRecord(
                     span_id=f"syn_{idx}_{nt.node_id}",
@@ -264,7 +277,7 @@ def _synthesize_stat_traces(telemetry: TelemetrySubmission, graph: WorkflowGraph
                     completion_tokens=int(nt.mean_completion_tokens),
                     total_tokens=int(nt.mean_prompt_tokens + nt.mean_completion_tokens),
                     cached_tokens=int(nt.cached_tokens_avg),
-                    cost_usd=nt.mean_cost_usd,
+                    cost_usd=resolved_costs.get(nt.node_id, nt.mean_cost_usd) if resolved_costs else nt.mean_cost_usd,
                     prompt_text=f"prompt_cluster_{nt.node_id}_{sig}",
                     output_payload=oversized_by_node.get(nt.node_id) if idx == 0 else None,
                     status="ok",

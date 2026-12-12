@@ -21,7 +21,7 @@ from mcp.server.mcpserver import MCPServer
 from awo.analyst.trace_analyst import TraceAnalyst
 from awo.billing.savings_ledger import SavingsLedger
 from awo.codemods.python_codemod import apply_codemods_to_repo
-from awo.config import AWOSettings
+from awo.config import AWOSettings, run_coro_safely
 from awo.drop_in import _is_safe_rel_path, optimize_anything
 from awo.engine.activity_log import emit_activity
 from awo.engine.session_store import attach_verification_to_session, compact_traces_for_session, save_dynamic_session
@@ -169,7 +169,7 @@ def tool_awo_query_traces(
         counts = idx.index_workflow(graph, traces)
         analyst = TraceAnalyst(idx, graph.workflow_id)
         if question:
-            res = asyncio.run(analyst.ask(question, provider=None))
+            res = run_coro_safely(analyst.ask(question, provider=None))
             emit_activity(session_id=sid, source="mcp_agent", stage="analyst", status="completed", title="MCP: awo_query_traces Q&A completed", detail=question[:80], metrics=counts)
             return {"workflow_id": graph.workflow_id, "index_counts": counts, "schema_profile": idx.schema_and_profile(graph.workflow_id), **res}
         res = analyst.run_recipe(recipe, top_k=top_k)
@@ -269,20 +269,18 @@ def create_awo_mcp_server(
     name: str = "awo-enterprise-optimizer",
     *,
     enable_legacy_tools: Optional[bool] = None,
+    default_db_path: Optional[Path] = None,
 ) -> MCPServer:
     """Build the AWO Enterprise MCP Server in Instructor-Executor mode (optional legacy uploader gating)."""
     server = MCPServer(name=name, version="2.1.0")
-    register_instructor_loop_tools(server)
+    register_instructor_loop_tools(server, default_db_path=default_db_path)
 
     @server.tool(name="awo_get_savings_report", description="Retrieve SHA-256 verified savings ledger totals and gain-share invoice.")
     async def awo_get_savings_report(tenant_id: str = "default", db_path: Optional[str] = None, gain_share_pct: float = 20.0) -> str:
-        return minified_json(await asyncio.to_thread(tool_awo_get_savings_report, tenant_id=tenant_id, db_path=db_path, gain_share_pct=gain_share_pct))
+        eff_db = db_path or (str(default_db_path) if default_db_path is not None else None)
+        return minified_json(await asyncio.to_thread(tool_awo_get_savings_report, tenant_id=tenant_id, db_path=eff_db, gain_share_pct=gain_share_pct))
 
-    include_legacy = (
-        enable_legacy_tools
-        if enable_legacy_tools is not None
-        else os.getenv("AWO_ENABLE_LEGACY_MCP_TOOLS", "0").strip() == "1"
-    )
+    include_legacy = enable_legacy_tools if enable_legacy_tools is not None else os.getenv("AWO_ENABLE_LEGACY_MCP_TOOLS", "0").strip() == "1"
     if not include_legacy:
         return server
 

@@ -31,6 +31,8 @@ FORBIDDEN_IP_TERMS = (
     "amdahl",
     "artifactstore",
     "jsonpath",
+    "complexity <=",
+    "0.65 context",
     "tier-0",
     "tier-1",
     "tier-2",
@@ -39,33 +41,52 @@ FORBIDDEN_IP_TERMS = (
     "tier1",
     "tier2",
     "tier3",
-    "0.42",
-    "0.65",
-    "0.88",
-    "0.92",
-    "0.75",
-    "0.80",
 )
 
 LOCAL_TRACE_AGG_SNIPPET = """import glob, json, statistics
 from collections import defaultdict
-# Point TRACE_GLOB at local trace files (.jsonl / .json) excluding .env or secrets
+_num = lambda v: float(v) if isinstance(v, (int, float)) else 0.0
 files = sorted(glob.glob("**/*trace*.jsonl", recursive=True) + glob.glob("**/*trace*.json", recursive=True))[:100]
-stats = defaultdict(lambda: {"lat": [], "pt": [], "ct": [], "cost": [], "errs": 0, "prompts": set(), "outs": set()})
+stats = defaultdict(lambda: {"lat": [], "pt": [], "ct": [], "cost": [], "cache": [], "errs": 0, "prompts": set(), "outs": set(), "models": set()})
+fstats = defaultdict(list)
+t_cnt, ok_cnt = 0, 0
 for fp in files:
-    raw = open(fp, encoding="utf-8", errors="replace").read().strip()
-    docs = [json.loads(l) for l in raw.splitlines() if l.strip()] if fp.endswith(".jsonl") else ([json.loads(raw)] if raw.startswith("{") else json.loads(raw))
+    try:
+        with open(fp, encoding="utf-8", errors="replace") as fh:
+            raw = fh.read().strip()
+        docs = [json.loads(l) for l in raw.splitlines() if l.strip()] if fp.endswith(".jsonl") else ([json.loads(raw)] if raw.startswith("{") else json.loads(raw))
+    except Exception:
+        continue
     for d in (docs if isinstance(docs, list) else [docs]):
-        for sp in d.get("agent_executions") or d.get("spans") or [d]:
+        if not isinstance(d, dict):
+            continue
+        t_cnt += 1
+        if str(d.get("status", "ok")).lower() in ("ok", "success", "completed"):
+            ok_cnt += 1
+        for sp in (d.get("agent_executions") or d.get("spans") or [d]):
+            if not isinstance(sp, dict):
+                continue
             nid = str(sp.get("agent_id") or sp.get("node_id") or "step")
             b = stats[nid]
-            b["lat"].append(float(sp.get("latency_ms") or (sp.get("duration_seconds") or 0) * 1000))
-            b["pt"].append(float(sp.get("prompt_tokens") or sp.get("input_tokens") or 0))
-            b["ct"].append(float(sp.get("completion_tokens") or sp.get("output_tokens") or 0))
-            b["cost"].append(float(sp.get("estimated_cost_usd") or sp.get("cost_usd") or 0))
+            b["lat"].append(_num(sp.get("latency_ms")) or _num(sp.get("duration_seconds")) * 1000.0)
+            b["pt"].append(_num(sp.get("prompt_tokens") or sp.get("input_tokens")))
+            b["ct"].append(_num(sp.get("completion_tokens") or sp.get("output_tokens")))
+            b["cost"].append(_num(sp.get("estimated_cost_usd") or sp.get("cost_usd")))
+            b["cache"].append(_num(sp.get("cached_tokens")))
+            if sp.get("error") or str(sp.get("status", "")).lower() == "error":
+                b["errs"] += 1
             b["prompts"].add(str(sp.get("prompt_text") or sp.get("input") or "")[:300])
-            b["outs"].add(str(sp.get("output") or sp.get("output_payload") or "")[:300])
-print(json.dumps({k: {"calls": len(v["lat"]), "mean_ms": statistics.mean(v["lat"]) if v["lat"] else 0, "p95_ms": sorted(v["lat"])[int(0.95*(len(v["lat"])-1))] if v["lat"] else 0, "mean_pt": statistics.mean(v["pt"]) if v["pt"] else 0, "mean_ct": statistics.mean(v["ct"]) if v["ct"] else 0, "unique_prompts": len(v["prompts"]), "unique_outputs": len(v["outs"])} for k, v in stats.items()}, indent=2))"""
+            out_v = sp.get("output") if sp.get("output") is not None else sp.get("output_payload")
+            b["outs"].add(str(out_v or "")[:300])
+            if sp.get("model") or sp.get("model_id"):
+                b["models"].add(str(sp.get("model") or sp.get("model_id")))
+            if isinstance(out_v, dict):
+                for fk, fv in out_v.items():
+                    fstats[(nid, str(fk))].append(len(json.dumps(fv, default=str).encode("utf-8")))
+_pct = lambda arr, q: sorted(arr)[int(q * (len(arr) - 1))] if arr else 0.0
+nodes = [{"node_id": k, "call_count": len(v["lat"]), "mean_latency_ms": statistics.mean(v["lat"]) if v["lat"] else 0.0, "p50_latency_ms": _pct(v["lat"], 0.5), "p95_latency_ms": _pct(v["lat"], 0.95), "mean_prompt_tokens": statistics.mean(v["pt"]) if v["pt"] else 0.0, "mean_completion_tokens": statistics.mean(v["ct"]) if v["ct"] else 0.0, "mean_cost_usd": statistics.mean(v["cost"]) if v["cost"] else 0.0, "cached_tokens_avg": statistics.mean(v["cache"]) if v["cache"] else 0.0, "error_count": v["errs"], "unique_prompt_count": len(v["prompts"]), "unique_output_count": len(v["outs"]), "observed_models": sorted(v["models"])} for k, v in stats.items()]
+field_stats = [{"node_id": nid, "field_name": fn, "avg_bytes": round(statistics.mean(sz), 1), "max_bytes": max(sz)} for (nid, fn), sz in fstats.items() if max(sz) >= 512]
+print(json.dumps({"telemetry_source": "aggregated_by_script" if t_cnt else "no_traces_available", "trace_count": t_cnt, "successful_traces": ok_cnt, "nodes": nodes, "field_stats": field_stats}, indent=2))"""
 
 
 def new_step_token() -> str:
@@ -166,6 +187,7 @@ def translate_candidate_to_directive(cand: OptimizationCandidate) -> Dict[str, A
             "action_type": "enable_response_cache_lookup",
             "instruction": f"Add deterministic input-keyed response caching around {cand.target_nodes} for low-temperature repeated requests.",
         })
+    base["instruction"] = sanitize_outbound_text(str(base.get("instruction") or ""))
     return base
 
 
@@ -270,6 +292,7 @@ def build_wave_apply_directive(
         execution_target="client_sandbox",
         sandbox_workspace_id=sandbox_id,
         promotion_mode=promotion_mode,  # type: ignore[arg-type]
+        wave_index=wave_idx,
         change_specs=change_specs,
         instruction=(
             f"Wave {wave_idx + 1}/{total_waves} — STRICT SANDBOX ISOLATION REQUIRED: "

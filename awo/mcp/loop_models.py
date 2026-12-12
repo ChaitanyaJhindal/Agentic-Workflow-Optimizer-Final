@@ -177,3 +177,4 @@ class DirectiveEnvelope(BaseModel):
     change_specs: List[Dict[str, Any]] = Field(default_factory=list)
     remediation: Optional[Dict[str, Any]] = None
     summary: Optional[Dict[str, Any]] = None
+    wave_index: Optional[int] = None

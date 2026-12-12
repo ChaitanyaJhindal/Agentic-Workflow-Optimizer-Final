@@ -56,11 +56,25 @@ class OpenRouterProvider(BaseLLMProvider):
         self.total_calls = 0
         self.total_errors = 0
 
+        self._transport = transport
+        self._client_loop: Optional[asyncio.AbstractEventLoop] = None
         self._client = httpx.AsyncClient(
             base_url=self.settings.openrouter_base_url.rstrip("/"),
             timeout=self.settings.request_timeout_seconds,
             transport=transport,
         )
+
+    def _ensure_client(self) -> httpx.AsyncClient:
+        """Bind AsyncClient safely to the active running event loop when no custom transport is fixed."""
+        if self._transport is None:
+            cur_loop = asyncio.get_running_loop()
+            if self._client_loop is not None and (self._client_loop is not cur_loop or self._client_loop.is_closed()):
+                self._client = httpx.AsyncClient(
+                    base_url=self.settings.openrouter_base_url.rstrip("/"),
+                    timeout=self.settings.request_timeout_seconds,
+                )
+            self._client_loop = cur_loop
+        return self._client
 
     async def complete(self, request: LLMRequest) -> LLMResponse:
         model_id = request.model or self.settings.default_openrouter_model
@@ -92,12 +106,13 @@ class OpenRouterProvider(BaseLLMProvider):
             "X-Title": self.settings.openrouter_app_name,
         }
 
+        client = self._ensure_client()
         last_err = ""
         for attempt in range(self.max_retries):
             self.total_calls += 1
             t0 = time.monotonic()
             try:
-                resp = await self._client.post(
+                resp = await client.post(
                     "/chat/completions",
                     json=payload,
                     headers=headers,
@@ -195,11 +210,14 @@ class OpenRouterProvider(BaseLLMProvider):
             "HTTP-Referer": self.settings.openrouter_site_url,
             "X-Title": self.settings.openrouter_app_name,
         }
-        resp = await self._client.post(target_url, json=payload, headers=headers, timeout=timeout)
+        resp = await self._ensure_client().post(target_url, json=payload, headers=headers, timeout=timeout)
         if not resp.is_success:
             err = scrub_secrets(resp.text[:300], (self._api_key,))
             raise ProviderError(f"OpenRouter JEV failed ({resp.status_code}): {err}")
         return resp.json()
 
     async def aclose(self) -> None:
-        await self._client.aclose()
+        try:
+            await self._client.aclose()
+        except RuntimeError:
+            pass

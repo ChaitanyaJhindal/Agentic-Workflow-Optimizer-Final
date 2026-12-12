@@ -40,10 +40,12 @@ from awo.mcp.loop_models import (
 )
 from awo.mcp.loop_store import LoopStateRecord, LoopStore
 from awo.mcp.loop_verifier import (
+    build_aborted_directive,
     build_completed_directive,
     build_remediate_directive,
     build_verify_directive,
     evaluate_wave_samples,
+    merge_wave_diffs,
     record_verified_wave,
 )
 from awo.optimizers.orchestrator import OptimizationOrchestrator
@@ -52,26 +54,31 @@ from awo.providers.base import OpenRouterConfigError, create_provider
 from awo.sandbox.shadow_runner import ShadowSamplePair
 
 _WAVE_1_DIMS = frozenset({"data_handoff", "parallelization", "topology"})
-_WAVE_2_DIMS = frozenset({"model_routing", "prompt_optimization", "caching"})
+DEFAULT_MAX_REMEDIATION_ATTEMPTS = 5
 
 
 def _resolve_optimizer_provider(cfg: AWOSettings) -> str:
     or_key = cfg.openrouter_api_key.get_secret_value().strip() if cfg.openrouter_api_key else ""
-    if cfg.llm_provider == "openrouter" or (or_key and not or_key.startswith("your_") and not or_key.startswith("sk-or-v1-test")):
+    has_or = bool(or_key and not or_key.startswith("your_") and not or_key.startswith("sk-or-v1-test"))
+    if cfg.llm_provider == "openrouter":
+        return "openrouter"
+    if cfg.llm_provider == "auto" and has_or:
         return "openrouter"
     return "groq"
 
 
-def _partition_waves(plan: OptimizationPlan) -> List[List[Dict[str, Any]]]:
+def _partition_waves(plan: OptimizationPlan, constraints: Optional[Dict[str, Any]] = None) -> List[List[Dict[str, Any]]]:
+    excl_nodes = {str(n) for n in ((constraints or {}).get("exclude_nodes") or [])}
+    excl_dims = {str(d) for d in ((constraints or {}).get("excluded_dimensions") or [])}
     blocked: set[str] = set()
     chosen: List[OptimizationCandidate] = []
     for c in plan.candidates:
-        if c.candidate_id in blocked:
+        if c.candidate_id in blocked or c.dimension in excl_dims or any(n in excl_nodes for n in c.target_nodes):
             continue
         chosen.append(c)
         blocked.update(c.conflicts_with)
     w1 = [c.model_dump() for c in chosen if c.dimension in _WAVE_1_DIMS]
-    w2 = [c.model_dump() for c in chosen if c.dimension in _WAVE_2_DIMS]
+    w2 = [c.model_dump() for c in chosen if c.dimension not in _WAVE_1_DIMS]
     return [w for w in (w1, w2) if w]
 
 
@@ -122,6 +129,7 @@ class InstructorLoopEngine:
         promo = "promote_after_gate" if promotion_mode == "promote_after_gate" else "sandbox_only"
 
         directive = build_discovery_directive(sid, token, workflow_name, sandbox_id, promo)
+        directive_dict = directive.model_dump(mode="json")
         rec = LoopStateRecord(
             session_id=sid,
             workflow_id=workflow_name or sid,
@@ -131,7 +139,7 @@ class InstructorLoopEngine:
             current_phase=LoopPhase.PHASE_1_DISCOVERY.value,
             active_step_token=token,
             sandbox_workspace_id=sandbox_id,
-            last_directive=directive.model_dump(),
+            last_directive=directive_dict,
             metadata={"workspace_type": workspace_type, "constraints": target_constraints or {}},
         )
         store = LoopStore(db)
@@ -142,7 +150,7 @@ class InstructorLoopEngine:
 
         emit_activity(db_path=db, session_id=sid, source="mcp_agent", stage="ingest", status="started", title=f"Instructor Loop Started: {workflow_name}", detail=f"mode={promo} sandbox={sandbox_id}")
         save_dynamic_session(db_path=db, session_id=sid, workflow_id=workflow_name or sid, source="mcp_agent", provider=prov, metadata={"loop_phase": rec.current_phase, "sandbox_workspace_id": sandbox_id})
-        return directive.model_dump()
+        return directive_dict
 
     def get_status(self, session_id: str) -> Dict[str, Any]:
         store = LoopStore(self._db_path())
@@ -172,19 +180,8 @@ class InstructorLoopEngine:
                 raise ValueError(f"Unknown optimization session '{session_id}'.")
             rec.current_phase = LoopPhase.ABORTED.value
             rec.active_step_token = new_step_token()
-            env = DirectiveEnvelope(
-                session_id=rec.session_id,
-                step_token=rec.active_step_token,
-                phase=LoopPhase.ABORTED,
-                status="ABORTED",
-                execution_target="none",
-                sandbox_workspace_id=rec.sandbox_workspace_id,
-                promotion_mode=rec.promotion_mode,  # type: ignore[arg-type]
-                instruction=f"Session aborted. Clean up temporary sandbox '{rec.sandbox_workspace_id}'; main codebase remains untouched.",
-                next_tool="none",
-                summary={"reason": sanitize_outbound_text(reason or "aborted_by_caller")},
-            )
-            rec.last_directive = env.model_dump()
+            env = build_aborted_directive(rec, rec.active_step_token, reason=reason)
+            rec.last_directive = env.model_dump(mode="json")
             store.save(rec)
         finally:
             store.close()
@@ -194,6 +191,7 @@ class InstructorLoopEngine:
     def submit_observation(self, *, session_id: str, step_token: str, phase: str, observation: Dict[str, Any]) -> Dict[str, Any]:
         db = self._db_path()
         cfg = AWOSettings.from_env()
+        phase_val = phase.value if isinstance(phase, LoopPhase) else str(phase)
         store = LoopStore(db)
         try:
             rec = store.get(session_id)
@@ -203,22 +201,21 @@ class InstructorLoopEngine:
                 return rec.last_directive
             if not hmac.compare_digest(str(step_token or ""), rec.active_step_token):
                 raise ValueError("Invalid or expired step_token; call `awo_get_session_status` to resume cleanly.")
-            eff_phase = phase.value if isinstance(phase, LoopPhase) else str(phase)
-            if eff_phase != rec.current_phase:
+            if phase_val != rec.current_phase:
                 return rec.last_directive
 
-            if eff_phase == LoopPhase.PHASE_1_DISCOVERY.value:
+            if phase_val == LoopPhase.PHASE_1_DISCOVERY.value:
                 env = self._handle_discovery(rec, DiscoverySubmission(**observation), db)
-            elif eff_phase == LoopPhase.PHASE_2_TELEMETRY.value:
+            elif phase_val == LoopPhase.PHASE_2_TELEMETRY.value:
                 env = self._handle_telemetry(rec, TelemetrySubmission(**observation), db, cfg)
-            elif eff_phase == LoopPhase.PHASE_2B_TARGETED_FETCH.value:
+            elif phase_val == LoopPhase.PHASE_2B_TARGETED_FETCH.value:
                 env = self._handle_targeted(rec, TargetedDetailsSubmission(**observation), db, cfg)
-            elif eff_phase in (LoopPhase.PHASE_3_WAVE_APPLY.value, LoopPhase.PHASE_3_REMEDIATE.value, LoopPhase.PHASE_4_VERIFY.value):
+            elif phase_val in (LoopPhase.PHASE_3_WAVE_APPLY.value, LoopPhase.PHASE_3_REMEDIATE.value, LoopPhase.PHASE_4_VERIFY.value):
                 env = self._handle_wave_execution(rec, ExecutionVerificationSubmission(**observation), db, cfg)
             else:
-                raise ValueError(f"Unsupported loop phase '{eff_phase}'.")
+                raise ValueError(f"Unsupported loop phase '{phase_val}'.")
 
-            rec.last_directive = env.model_dump()
+            rec.last_directive = env.model_dump(mode="json")
             store.save(rec)
             return rec.last_directive
         finally:
@@ -260,7 +257,7 @@ class InstructorLoopEngine:
 
     def _plan_and_emit_wave(self, rec: LoopStateRecord, graph: WorkflowGraph, stats: WorkflowStats, traces: List[ExecutionTrace], db: Path, cfg: AWOSettings) -> DirectiveEnvelope:
         plan = self._run_plan(graph, stats, traces, rec.provider, rec.monthly_run_volume, cfg)
-        waves = _partition_waves(plan)
+        waves = _partition_waves(plan, constraints=rec.metadata.get("constraints"))
         rec.plan = plan.model_dump()
         rec.waves = waves
         rec.current_wave_idx = 0
@@ -276,21 +273,30 @@ class InstructorLoopEngine:
         specs = [translate_candidate_to_directive(OptimizationCandidate(**c)) for c in waves[0]]
         return build_wave_apply_directive(rec.session_id, rec.active_step_token, 0, len(waves), specs, rec.sandbox_workspace_id, rec.promotion_mode)
 
+    def _remediate_or_abort(self, rec: LoopStateRecord, db: Path, code: str, instruction: str, steps: str, payload: Optional[Dict[str, Any]] = None) -> DirectiveEnvelope:
+        rec.remediation_attempts += 1
+        max_att = int((rec.metadata.get("constraints") or {}).get("max_remediation_attempts") or DEFAULT_MAX_REMEDIATION_ATTEMPTS)
+        rec.active_step_token = new_step_token()
+        if rec.remediation_attempts >= max_att:
+            rec.current_phase = LoopPhase.ABORTED.value
+            reason = f"MAX_REMEDIATION_EXCEEDED: {code}"
+            emit_activity(db_path=db, session_id=rec.session_id, source="mcp_agent", stage="abort", status="failed", title="Loop Aborted (Max Remediation Attempts)", detail=reason)
+            return build_aborted_directive(rec, rec.active_step_token, reason=reason)
+        rec.current_phase = LoopPhase.PHASE_3_REMEDIATE.value
+        return build_remediate_directive(rec, rec.active_step_token, code, instruction, steps, payload)
+
     def _handle_wave_execution(self, rec: LoopStateRecord, sub: ExecutionVerificationSubmission, db: Path, cfg: AWOSettings) -> DirectiveEnvelope:
         if not sub.main_repo_untouched:
-            rec.remediation_attempts += 1
-            rec.current_phase = LoopPhase.PHASE_3_REMEDIATE.value
-            rec.active_step_token = new_step_token()
-            return build_remediate_directive(rec, rec.active_step_token, "SANDBOX_VIOLATION", f"SAFETY BLOCK: `main_repo_untouched` was false. Restore the main codebase cleanly and work exclusively in sandbox '{rec.sandbox_workspace_id}', then resubmit.", "Revert main tree changes and re-apply strictly inside sandbox.")
+            return self._remediate_or_abort(rec, db, "SANDBOX_VIOLATION", f"SAFETY BLOCK: `main_repo_untouched` was false. Restore the main codebase cleanly and work exclusively in sandbox '{rec.sandbox_workspace_id}', then resubmit.", "Revert main tree changes and re-apply strictly inside sandbox.")
+
+        if rec.waves and sub.wave_index != rec.current_wave_idx:
+            return self._remediate_or_abort(rec, db, "WAVE_INDEX_MISMATCH", f"Expected wave_index={rec.current_wave_idx}, received wave_index={sub.wave_index}. Submit verification results for the active wave in sandbox '{rec.sandbox_workspace_id}'.", f"Resubmit with wave_index={rec.current_wave_idx}.")
 
         if sub.sandbox_diff_summary:
-            rec.metadata["collected_diffs"] = list(rec.metadata.get("collected_diffs") or []) + list(sub.sandbox_diff_summary)
+            rec.metadata["pending_wave_diffs"] = merge_wave_diffs(rec.metadata.get("pending_wave_diffs") or [], sub.sandbox_diff_summary)
 
         if not sub.tests_passed:
-            rec.remediation_attempts += 1
-            rec.current_phase = LoopPhase.PHASE_3_REMEDIATE.value
-            rec.active_step_token = new_step_token()
-            return build_remediate_directive(rec, rec.active_step_token, "SANDBOX_TEST_FAILURE", f"Sandbox tests failed ({sanitize_outbound_text(sub.failure_summary[:200])}). Fix or revert inside sandbox '{rec.sandbox_workspace_id}', confirm tests pass, and resubmit with samples.", "Fix failing test inside isolated sandbox only.")
+            return self._remediate_or_abort(rec, db, "SANDBOX_TEST_FAILURE", f"Sandbox tests failed ({sanitize_outbound_text(sub.failure_summary[:200])}). Fix or revert inside sandbox '{rec.sandbox_workspace_id}', confirm tests pass, and resubmit with samples.", "Fix failing test inside isolated sandbox only.")
 
         if not sub.samples:
             rec.current_phase = LoopPhase.PHASE_4_VERIFY.value
@@ -301,17 +307,18 @@ class InstructorLoopEngine:
         cids = [str(c.get("candidate_id")) for c in wave_cands]
         pairs = [ShadowSamplePair(**s.model_dump()) for s in sub.samples]
         rep = evaluate_wave_samples(rec, cids, pairs, cfg, judge_callable=self._judge_callable)
+        if rep.passed:
+            pending = rec.metadata.pop("pending_wave_diffs", []) or []
+            rec.metadata["collected_diffs"] = merge_wave_diffs(rec.metadata.get("collected_diffs") or [], pending)
         record_verified_wave(db, rec, pairs, rep, list(rec.metadata.get("collected_diffs") or []))
 
         if not rep.passed:
             emit_activity(db_path=db, session_id=rec.session_id, source="mcp_agent", stage="verify", status="failed", title=f"Wave {rec.current_wave_idx + 1} Verification Rejected", detail="Behavioral discrepancy detected")
             rej = format_verification_rejection(rep, sandbox_id=rec.sandbox_workspace_id)
-            rec.remediation_attempts += 1
-            rec.current_phase = LoopPhase.PHASE_3_REMEDIATE.value
-            rec.active_step_token = new_step_token()
-            return build_remediate_directive(rec, rec.active_step_token, rej["reason_code"], f"{rej['remediation_steps']} Make fixes strictly inside sandbox '{rec.sandbox_workspace_id}' and resubmit.", rej["remediation_steps"], rej)
+            return self._remediate_or_abort(rec, db, rej["reason_code"], f"{rej['remediation_steps']} Make fixes strictly inside sandbox '{rec.sandbox_workspace_id}' and resubmit.", rej["remediation_steps"], rej)
 
         emit_activity(db_path=db, session_id=rec.session_id, source="mcp_agent", stage="verify", status="completed", title=f"Wave {rec.current_wave_idx + 1} Verified", detail=f"{len(pairs)} samples verified in sandbox")
+        rec.remediation_attempts = 0
         rec.current_wave_idx += 1
         if rec.current_wave_idx < len(rec.waves):
             rec.current_phase = LoopPhase.PHASE_3_WAVE_APPLY.value

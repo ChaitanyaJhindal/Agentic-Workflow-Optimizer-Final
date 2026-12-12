@@ -48,6 +48,7 @@ pytest-of-*/
 .coverage.*
 htmlcov/
 coverage/
+worklow_traces_csv/
 
 # Arize Phoenix and local databases
 .phoenix/

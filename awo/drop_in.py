@@ -7,7 +7,6 @@ traces — emitting live ActivityLog steps for the UI plus diffs, indexed diagno
 
 from __future__ import annotations
 
-import asyncio
 import tempfile
 import time
 import uuid
@@ -17,7 +16,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from awo.analyst.trace_analyst import TraceAnalyst
 from awo.codemods.python_codemod import apply_codemods_to_repo
-from awo.config import AWOSettings
+from awo.config import AWOSettings, run_coro_safely
 from awo.engine.activity_log import emit_activity
 from awo.engine.session_store import compact_traces_for_session, save_dynamic_session
 from awo.indexing.search_index import HybridSearchIndex
@@ -290,7 +289,7 @@ class AWOOptimizer:
 
     def optimize(self, inputs: DropInputs = None, **kwargs: Any) -> Dict[str, Any]:
         """Synchronous convenience wrapper around `optimize_async`."""
-        return asyncio.run(self.optimize_async(inputs, **kwargs))
+        return run_coro_safely(self.optimize_async(inputs, **kwargs))
 
 
 def optimize_anything(inputs: DropInputs = None, **kwargs: Any) -> Dict[str, Any]:

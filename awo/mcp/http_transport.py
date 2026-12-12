@@ -7,6 +7,7 @@ stateful Instructor-Executor loop over HTTPS with prompt discovery and structure
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
 from mcp.server.mcpserver import MCPServer
@@ -29,6 +30,8 @@ def _rpc_error(req_id: Any, code: int, message: str) -> Dict[str, Any]:
 async def handle_mcp_jsonrpc(
     payload: Dict[str, Any],
     server: Optional[MCPServer] = None,
+    *,
+    default_db_path: Optional[Path] = None,
 ) -> Tuple[int, Optional[Dict[str, Any]]]:
     """Dispatch a single MCP JSON-RPC 2.0 request and return `(http_status, response_dict)`."""
     if not isinstance(payload, dict) or payload.get("jsonrpc") != "2.0":
@@ -67,7 +70,7 @@ async def handle_mcp_jsonrpc(
         except KeyError as exc:
             return 200, _rpc_error(req_id, -32602, str(exc))
 
-    srv = server or create_awo_mcp_server()
+    srv = server or create_awo_mcp_server(default_db_path=default_db_path)
     if method == "tools/list":
         tools = await srv.list_tools()
         return 200, _rpc_result(req_id, {
@@ -107,7 +110,8 @@ async def handle_mcp_jsonrpc(
                     pass
             return 200, _rpc_result(req_id, out_res)
         except Exception as exc:
-            return 200, _rpc_error(req_id, -32603, f"Tool '{name}' failed: {exc}")
+            cause = exc.__cause__ or exc
+            return 200, _rpc_error(req_id, -32603, f"Tool '{name}' failed: {cause}")
 
     return 200, _rpc_error(req_id, -32601, f"Unsupported MCP method '{method}'")
 

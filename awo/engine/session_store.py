@@ -213,7 +213,12 @@ class SessionStore:
             "mean_cost_usd": round((ns["mean_cost_usd"] * n_prev + optimized_cost_usd) / n_new, 6),
         })
         ns_map[aid] = ns
-        stats.update({"node_stats": ns_map, "trace_count": int(stats.get("trace_count") or 0) + 1, "successful_traces": int(stats.get("trace_count") or 0) + 1, "mean_latency_ms": ns["mean_latency_ms"], "mean_tokens": ns["mean_total_tokens"], "mean_cost_usd": ns["mean_cost_usd"]})
+        tot_calls = max(1, sum(int(v.get("call_count") or 0) for v in ns_map.values()))
+        wf_lat = round(sum(float(v.get("mean_latency_ms") or 0.0) * int(v.get("call_count") or 0) for v in ns_map.values()) / tot_calls, 2)
+        wf_tok = round(sum(float(v.get("mean_total_tokens") or 0.0) * int(v.get("call_count") or 0) for v in ns_map.values()) / tot_calls, 1)
+        wf_cost = round(sum(float(v.get("mean_cost_usd") or 0.0) * int(v.get("call_count") or 0) for v in ns_map.values()) / tot_calls, 6)
+        new_tc = int(stats.get("trace_count") or 0) + 1
+        stats.update({"node_stats": ns_map, "trace_count": new_tc, "successful_traces": new_tc, "mean_latency_ms": wf_lat, "mean_tokens": wf_tok, "mean_cost_usd": wf_cost})
 
         traces = (list(cur.get("traces") or []) + [{"run_id": f"proxy_{stats['trace_count']}", "duration_seconds": round(latency_ms / 1000.0, 3), "total_tokens": tot_tok, "total_cost_usd": round(optimized_cost_usd, 6), "agent_executions": [{"agent_id": aid, "model": routed_model, "duration_seconds": round(latency_ms / 1000.0, 3), "tokens": tot_tok, "output": scrub_secrets(response_preview[:300])}]}])[-15:]
         plan = dict(cur.get("plan") or {"plan_id": f"plan_{sid}", "workflow_id": wf, "provider_mode": provider, "candidates": [], "pareto_candidate_ids": [], "estimated_total_monthly_savings_usd": 0.0})

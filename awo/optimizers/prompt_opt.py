@@ -46,14 +46,18 @@ def count_tokens(text: str) -> int:
     return max(1, len(text) // 4)
 
 
+def _preserves_invariants(raw_text: str, cand_text: str, required_fields: Optional[List[str]] = None) -> bool:
+    if not set(_SLOT_RE.findall(raw_text)).issubset(set(_SLOT_RE.findall(cand_text))):
+        return False
+    if not set(_CONSTRAINT_TOKENS_RE.findall(raw_text)).issubset(set(_CONSTRAINT_TOKENS_RE.findall(cand_text))):
+        return False
+    return not any(f not in cand_text for f in set(required_fields or []) if f in raw_text)
+
+
 def compress_prompt_preserving_invariants(text: str, required_fields: Optional[List[str]] = None) -> str:
     """Apply lossless/structural prompt compression while keeping all slots, fields, and constraints."""
     if not text or not text.strip():
         return text
-
-    orig_slots = set(_SLOT_RE.findall(text))
-    orig_constraints = set(_CONSTRAINT_TOKENS_RE.findall(text))
-    fields = set(required_fields or [])
 
     compressed = text
     for pat, repl in _FILLER_PHRASES:
@@ -74,13 +78,7 @@ def compress_prompt_preserving_invariants(text: str, required_fields: Optional[L
     compressed = "\n".join(clean_lines).strip()
 
     # Invariant safety check: revert if any dynamic slot, constraint keyword, or field was dropped
-    if not orig_slots.issubset(set(_SLOT_RE.findall(compressed))):
-        return text
-    if not orig_constraints.issubset(set(_CONSTRAINT_TOKENS_RE.findall(compressed))):
-        return text
-    if any(f not in compressed for f in fields if f in text):
-        return text
-    return compressed
+    return compressed if _preserves_invariants(text, compressed, required_fields) else text
 
 
 def analyze_prompt_optimization(
@@ -108,10 +106,13 @@ def analyze_prompt_optimization(
             skip_thresh = getattr(reflect_fn, "_skip_if_stage1_ratio", None)
             if skip_thresh is None or stage1_ratio < float(skip_thresh):
                 try:
-                    reflected = reflect_fn(node.node_id, opt_prompt)
-                    if reflected and count_tokens(reflected) < count_tokens(opt_prompt):
-                        if set(_SLOT_RE.findall(raw_prompt)).issubset(set(_SLOT_RE.findall(reflected))):
-                            opt_prompt = reflected.strip()
+                    reflected = (reflect_fn(node.node_id, opt_prompt) or "").strip()
+                    if (
+                        reflected
+                        and count_tokens(reflected) < count_tokens(opt_prompt)
+                        and _preserves_invariants(raw_prompt, reflected, req_fields)
+                    ):
+                        opt_prompt = reflected
                 except Exception:
                     pass
 

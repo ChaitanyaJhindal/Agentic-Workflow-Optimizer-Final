@@ -11,7 +11,10 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
 from mcp.server.mcpserver import MCPServer
+from mcp.types import CallToolResult, TextContent
+from pydantic import ValidationError
 
+from awo.config import scrub_secrets
 from awo.indexing.budget_packer import minified_json
 from awo.mcp.loop_engine import InstructorLoopEngine
 
@@ -111,8 +114,33 @@ def render_mcp_prompt(name: str, arguments: Optional[Dict[str, Any]] = None) -> 
     }
 
 
-def register_instructor_loop_tools(server: MCPServer) -> None:
-    """Register AWO's opaque Instructor-Executor loop tools on an `MCPServer` instance."""
+async def _run_loop_tool(fn: Any, *args: Any, **kwargs: Any) -> CallToolResult:
+    try:
+        res = await asyncio.to_thread(fn, *args, **kwargs)
+        payload = res if isinstance(res, dict) else {"result": res}
+        return CallToolResult(
+            content=[TextContent(type="text", text=minified_json(payload))],
+            structuredContent=payload,
+            isError=False,
+        )
+    except (ValueError, ValidationError, json.JSONDecodeError) as exc:
+        return CallToolResult(
+            content=[TextContent(type="text", text=scrub_secrets(str(exc)))],
+            isError=True,
+        )
+
+
+def register_instructor_loop_tools(server: MCPServer, *, default_db_path: Optional[Path] = None) -> None:
+    """Register AWO's opaque Instructor-Executor loop tools and prompts on an `MCPServer` instance."""
+    db_str = str(default_db_path) if default_db_path is not None else None
+
+    @server.prompt(
+        name=INSTRUCTOR_PROMPT_NAME,
+        description="Bootstrap prompt turning the coding agent into an isolated sandbox executor following AWO directives.",
+    )
+    def awo_optimize_workflow(workflow_name: str = "target_workflow", promotion_mode: str = "sandbox_only") -> str:
+        rendered = render_mcp_prompt(INSTRUCTOR_PROMPT_NAME, {"workflow_name": workflow_name, "promotion_mode": promotion_mode})
+        return str(rendered["messages"][0]["content"]["text"])
 
     @server.tool(
         name="awo_begin_optimization",
@@ -124,17 +152,19 @@ def register_instructor_loop_tools(server: MCPServer) -> None:
         monthly_run_volume: int = 100_000,
         promotion_mode: str = "sandbox_only",
         target_constraints_json: Union[Dict[str, Any], str, None] = None,
-    ) -> str:
-        constraints = _coerce_json(target_constraints_json) if target_constraints_json is not None else None
-        res = await asyncio.to_thread(
-            tool_awo_begin_optimization,
-            workflow_name,
-            workspace_type=workspace_type,
-            monthly_run_volume=monthly_run_volume,
-            promotion_mode=promotion_mode,
-            target_constraints=constraints if isinstance(constraints, dict) else None,
-        )
-        return minified_json(res)
+    ) -> CallToolResult:
+        def _exec() -> Dict[str, Any]:
+            constraints = _coerce_json(target_constraints_json) if target_constraints_json is not None else None
+            return tool_awo_begin_optimization(
+                workflow_name,
+                workspace_type=workspace_type,
+                monthly_run_volume=monthly_run_volume,
+                promotion_mode=promotion_mode,
+                target_constraints=constraints if isinstance(constraints, dict) else None,
+                db_path=db_str,
+            )
+
+        return await _run_loop_tool(_exec)
 
     @server.tool(
         name="awo_submit_observation",
@@ -145,26 +175,26 @@ def register_instructor_loop_tools(server: MCPServer) -> None:
         step_token: str,
         phase: str,
         observation_json: Union[Dict[str, Any], str],
-    ) -> str:
-        res = await asyncio.to_thread(
+    ) -> CallToolResult:
+        return await _run_loop_tool(
             tool_awo_submit_observation,
             session_id,
             step_token,
             phase,
             observation_json,
+            db_path=db_str,
         )
-        return minified_json(res)
 
     @server.tool(
         name="awo_get_session_status",
         description="Retrieve the current loop phase and active pending directive for an optimization session.",
     )
-    async def awo_get_session_status(session_id: str) -> str:
-        return minified_json(await asyncio.to_thread(tool_awo_get_session_status, session_id))
+    async def awo_get_session_status(session_id: str) -> CallToolResult:
+        return await _run_loop_tool(tool_awo_get_session_status, session_id, db_path=db_str)
 
     @server.tool(
         name="awo_abort_session",
         description="Abort an active optimization session and return sandbox cleanup guidance.",
     )
-    async def awo_abort_session(session_id: str, reason: str = "") -> str:
-        return minified_json(await asyncio.to_thread(tool_awo_abort_session, session_id, reason=reason))
+    async def awo_abort_session(session_id: str, reason: str = "") -> CallToolResult:
+        return await _run_loop_tool(tool_awo_abort_session, session_id, reason=reason, db_path=db_str)

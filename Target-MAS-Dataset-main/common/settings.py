@@ -43,10 +43,12 @@ RUNS_DIR = PROJECT_ROOT / "runs"
 
 RUNS_DIR.mkdir(parents=True, exist_ok=True)
 
-# Load .env file
+# Load .env file (skip during isolated tests when AWO_SKIP_DOTENV=1)
 ENV_PATH = PROJECT_ROOT / ".env"
-raw_env = dotenv_values(ENV_PATH) if ENV_PATH.exists() else {}
-load_dotenv(dotenv_path=ENV_PATH)
+_skip_dotenv = os.getenv("AWO_SKIP_DOTENV", "").strip().lower() in ("1", "true", "yes")
+raw_env = dotenv_values(ENV_PATH) if (not _skip_dotenv and ENV_PATH.exists()) else {}
+if not _skip_dotenv:
+    load_dotenv(dotenv_path=ENV_PATH)
 
 # Supported key pool: Keys 1 through 20
 ALLOWED_KEY_NAMES = [f"GROQ_API_KEY_{i}" for i in range(1, 21)]

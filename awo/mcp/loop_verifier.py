@@ -13,10 +13,25 @@ from awo.config import AWOSettings, run_coro_safely
 from awo.engine.session_store import SessionStore, attach_verification_to_session, save_dynamic_session
 from awo.evaluation.gate import VerificationGate, build_openrouter_judge_callable
 from awo.ir.models import VerificationReport
+from awo.mcp.directive_builder import sanitize_outbound_text
 from awo.mcp.loop_models import DirectiveEnvelope, ExecutionVerificationSubmission, LoopPhase
 from awo.mcp.loop_store import LoopStateRecord
 from awo.providers.base import OpenRouterConfigError, create_provider
 from awo.sandbox.shadow_runner import ShadowSamplePair
+
+
+def merge_wave_diffs(existing: List[Dict[str, Any]], incoming: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Merge diff entries cleanly, deduplicating by `file_path` so retries never leave stale duplicates."""
+    merged: Dict[str, Dict[str, Any]] = {}
+    order: List[str] = []
+    for item in [*existing, *incoming]:
+        if not isinstance(item, dict):
+            continue
+        key = str(item.get("file_path") or f"_idx_{len(order)}")
+        if key not in merged:
+            order.append(key)
+        merged[key] = dict(item)
+    return [merged[k] for k in order]
 
 
 def evaluate_wave_samples(
@@ -32,26 +47,35 @@ def evaluate_wave_samples(
     eff_judge = judge_callable
     if eff_judge is None:
         or_key = cfg.openrouter_api_key.get_secret_value().strip() if cfg.openrouter_api_key else ""
-        if or_key and not or_key.startswith("your_") and not or_key.startswith("sk-or-v1-test"):
+        use_or = (rec.provider == "openrouter" or cfg.llm_provider == "openrouter")
+        if use_or and or_key and not or_key.startswith("your_") and not or_key.startswith("sk-or-v1-test"):
             try:
                 prov = create_provider(cfg, provider_name="openrouter")
                 eff_judge = build_openrouter_judge_callable(prov)
             except OpenRouterConfigError:
                 prov = None
 
+    exp_fields = (rec.metadata.get("constraints") or {}).get("explicit_decision_fields")
     try:
         try:
             return VerificationGate().evaluate(
                 rec.workflow_id,
                 candidate_ids,
                 pairs,
+                explicit_decision_fields=exp_fields,
                 judge_callable=eff_judge,
                 grey_zone_only=True,
             )
         except Exception:
             if eff_judge is None:
                 raise
-            return VerificationGate().evaluate(rec.workflow_id, candidate_ids, pairs, judge_callable=None)
+            return VerificationGate().evaluate(
+                rec.workflow_id,
+                candidate_ids,
+                pairs,
+                explicit_decision_fields=exp_fields,
+                judge_callable=None,
+            )
     finally:
         if prov is not None:
             try:
@@ -77,6 +101,16 @@ def record_verified_wave(
     )
     if not rep.passed:
         return
+
+    rec.metadata.setdefault("wave_verifications", []).append(
+        {
+            "wave_index": rec.current_wave_idx,
+            "passed": rep.passed,
+            "sample_count": rep.sample_count,
+            "flips": rep.tier1_decision_flips,
+            "cost_delta_pct": rep.cost_delta_pct,
+        }
+    )
 
     base_c = sum(p.baseline_cost_usd for p in pairs)
     opt_c = sum(p.optimized_cost_usd for p in pairs)
@@ -128,6 +162,7 @@ def build_verify_directive(rec: LoopStateRecord, token: str) -> DirectiveEnvelop
         execution_target="client_sandbox",
         sandbox_workspace_id=rec.sandbox_workspace_id,
         promotion_mode=rec.promotion_mode,  # type: ignore[arg-type]
+        wave_index=rec.current_wave_idx,
         instruction=(
             f"Tests passed in '{rec.sandbox_workspace_id}'. Now execute 5-10 representative inputs side-by-side "
             "against the untouched main codebase (`baseline_output`) vs sandbox (`optimized_output`) and submit `samples` via `awo_submit_observation`."
@@ -153,6 +188,7 @@ def build_remediate_directive(
         execution_target="client_sandbox",
         sandbox_workspace_id=rec.sandbox_workspace_id,
         promotion_mode=rec.promotion_mode,  # type: ignore[arg-type]
+        wave_index=rec.current_wave_idx,
         instruction=instruction,
         required_fields=["wave_index", "sandbox_workspace_id", "main_repo_untouched", "tests_passed", "samples"],
         submission_schema=ExecutionVerificationSubmission.model_json_schema(),
@@ -182,8 +218,23 @@ def build_completed_directive(rec: LoopStateRecord, token: str, note: str = "") 
             "sandbox_workspace_id": rec.sandbox_workspace_id,
             "main_repo_untouched": True,
             "promotion_mode": rec.promotion_mode,
-            "waves_verified": len(rec.waves),
+            "waves_verified": rec.current_wave_idx,
             "estimated_monthly_savings_usd": plan.get("estimated_total_monthly_savings_usd", 0.0),
             "promotion_note": promo_msg,
         },
+    )
+
+
+def build_aborted_directive(rec: LoopStateRecord, token: str, reason: str = "") -> DirectiveEnvelope:
+    return DirectiveEnvelope(
+        session_id=rec.session_id,
+        step_token=token,
+        phase=LoopPhase.ABORTED,
+        status="ABORTED",
+        execution_target="none",
+        sandbox_workspace_id=rec.sandbox_workspace_id,
+        promotion_mode=rec.promotion_mode,  # type: ignore[arg-type]
+        instruction=f"Session aborted. Clean up temporary sandbox '{rec.sandbox_workspace_id}'; main codebase remains untouched.",
+        next_tool="none",
+        summary={"reason": sanitize_outbound_text(reason or "aborted_by_caller")},
     )

@@ -283,6 +283,7 @@ class BaseLLMProvider(ABC):
 def create_provider(
     settings: "AWOSettings",
     *,
+    provider_name: Optional[Literal["groq", "openrouter"]] = None,
     groq_transport: Any = None,
     openrouter_transport: Any = None,
 ) -> BaseLLMProvider:
@@ -290,7 +291,7 @@ def create_provider(
     from awo.providers.groq_pool import GroqPoolProvider
     from awo.providers.openrouter import OpenRouterProvider
 
-    choice = settings.llm_provider
+    choice = provider_name or settings.llm_provider
     or_key = settings.openrouter_api_key.get_secret_value() if settings.openrouter_api_key else ""
     has_or = bool(or_key and not or_key.startswith("your_"))
     groq_entries = settings.groq_key_entries()
