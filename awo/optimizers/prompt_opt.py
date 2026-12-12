@@ -11,6 +11,7 @@ from typing import Any, Callable, List, Optional, Tuple
 
 import tiktoken
 
+from awo.config import run_coro_safely
 from awo.indexing.budget_packer import minified_json
 from awo.ir.models import OptimizationCandidate, WorkflowGraph, WorkflowStats
 from awo.providers.base import BaseLLMProvider, LLMRequest, estimate_cost_usd
@@ -102,13 +103,17 @@ def analyze_prompt_optimization(
         req_fields = list(node.output_fields) + list(node.prompt.output_schema_fields)
         opt_prompt = compress_prompt_preserving_invariants(raw_prompt, required_fields=req_fields)
         if reflect_fn is not None:
-            try:
-                reflected = reflect_fn(node.node_id, opt_prompt)
-                if reflected and count_tokens(reflected) < count_tokens(opt_prompt):
-                    if set(_SLOT_RE.findall(raw_prompt)).issubset(set(_SLOT_RE.findall(reflected))):
-                        opt_prompt = reflected.strip()
-            except Exception:
-                pass
+            pre_tokens = count_tokens(opt_prompt)
+            stage1_ratio = (orig_tokens - pre_tokens) / max(1, orig_tokens)
+            skip_thresh = getattr(reflect_fn, "_skip_if_stage1_ratio", None)
+            if skip_thresh is None or stage1_ratio < float(skip_thresh):
+                try:
+                    reflected = reflect_fn(node.node_id, opt_prompt)
+                    if reflected and count_tokens(reflected) < count_tokens(opt_prompt):
+                        if set(_SLOT_RE.findall(raw_prompt)).issubset(set(_SLOT_RE.findall(reflected))):
+                            opt_prompt = reflected.strip()
+                except Exception:
+                    pass
 
         new_tokens = count_tokens(opt_prompt)
         saved_tokens = orig_tokens - new_tokens
@@ -176,11 +181,10 @@ def build_openrouter_reflect_fn(
     2-Stage GEPA-Lite reflector: skips LLM call completely when Stage-1 deterministic
     compression already saved `>= skip_if_stage1_ratio`, else sends minified compact payload.
     """
-    import asyncio
 
     def _reflect(node_id: str, precompressed_prompt: str) -> str:
         tok_est = count_tokens(precompressed_prompt)
-        if tok_est < 60 or tok_est / max(1, tok_est + 1) < (1.0 - skip_if_stage1_ratio):
+        if tok_est < 60:
             return precompressed_prompt
 
         async def _call() -> str:
@@ -202,8 +206,9 @@ def build_openrouter_reflect_fn(
             return str(parsed.get("prompt") or precompressed_prompt)
 
         try:
-            return asyncio.run(_call())
+            return str(run_coro_safely(_call()))
         except Exception:
             return precompressed_prompt
 
+    setattr(_reflect, "_skip_if_stage1_ratio", float(skip_if_stage1_ratio))
     return _reflect

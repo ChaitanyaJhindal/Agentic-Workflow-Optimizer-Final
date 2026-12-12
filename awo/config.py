@@ -213,3 +213,16 @@ class AWOSettings(BaseSettings):
             "cache_enabled": self.cache_enabled,
             "awo_api_key_configured": bool(self.awo_api_key and self.awo_api_key.get_secret_value().strip()),
         }
+
+
+def run_coro_safely(coro: Any) -> Any:
+    """Execute an async coroutine safely whether or not an event loop is already running."""
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()

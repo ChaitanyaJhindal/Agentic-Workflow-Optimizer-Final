@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import tempfile
 import uuid
 from contextlib import contextmanager
@@ -32,6 +33,7 @@ from awo.ingestion.correlator import correlate_static_and_runtime
 from awo.ingestion.generic_traces import synthesize_graph_from_traces
 from awo.ingestion.runtime_collector import ingest_traces
 from awo.ir.models import WorkflowGraph
+from awo.mcp.loop_tools import register_instructor_loop_tools
 from awo.optimizers.orchestrator import OptimizationOrchestrator
 from awo.sandbox.shadow_runner import ShadowSamplePair
 
@@ -263,11 +265,28 @@ def tool_awo_get_savings_report(tenant_id: str = "default", db_path: Optional[st
         ledger.close()
 
 
-def create_awo_mcp_server(name: str = "awo-enterprise-optimizer") -> MCPServer:
-    """Build the AWO Enterprise MCP Server supporting both local paths and remote inline payloads."""
+def create_awo_mcp_server(
+    name: str = "awo-enterprise-optimizer",
+    *,
+    enable_legacy_tools: Optional[bool] = None,
+) -> MCPServer:
+    """Build the AWO Enterprise MCP Server in Instructor-Executor mode (optional legacy uploader gating)."""
     server = MCPServer(name=name, version="2.1.0")
+    register_instructor_loop_tools(server)
 
-    @server.tool(name="awo_scan_repo", description="Scan local repo or remote source_files_json into compact WorkflowGraph IR.")
+    @server.tool(name="awo_get_savings_report", description="Retrieve SHA-256 verified savings ledger totals and gain-share invoice.")
+    async def awo_get_savings_report(tenant_id: str = "default", db_path: Optional[str] = None, gain_share_pct: float = 20.0) -> str:
+        return minified_json(await asyncio.to_thread(tool_awo_get_savings_report, tenant_id=tenant_id, db_path=db_path, gain_share_pct=gain_share_pct))
+
+    include_legacy = (
+        enable_legacy_tools
+        if enable_legacy_tools is not None
+        else os.getenv("AWO_ENABLE_LEGACY_MCP_TOOLS", "0").strip() == "1"
+    )
+    if not include_legacy:
+        return server
+
+    @server.tool(name="awo_scan_repo", description="[Legacy Upload Mode] Scan local repo or remote source_files_json into WorkflowGraph IR.")
     async def awo_scan_repo(
         repo_path: Optional[str] = None,
         source_files_json: Union[Dict[str, str], str, None] = None,
@@ -278,11 +297,11 @@ def create_awo_mcp_server(name: str = "awo-enterprise-optimizer") -> MCPServer:
         res = await asyncio.to_thread(tool_awo_scan_repo, repo_path, workflow_id=workflow_id, summary_only=summary_only, source_files=sf)
         return minified_json(res)
 
-    @server.tool(name="awo_analyze_traces", description="Correlate code IR with OTel/Proxy/CSV/JSONL traces into compact stats.")
+    @server.tool(name="awo_analyze_traces", description="[Legacy Upload Mode] Correlate code IR with runtime traces into stats.")
     async def awo_analyze_traces(repo_path: str, traces_path: Optional[str] = None, workflow_id: Optional[str] = None, summary_only: bool = True) -> str:
         return minified_json(await asyncio.to_thread(tool_awo_analyze_traces, repo_path, traces_path=traces_path, workflow_id=workflow_id, summary_only=summary_only))
 
-    @server.tool(name="awo_query_traces", description="Run Data-Analyst SQL/Pandas telemetry recipes without dumping raw traces.")
+    @server.tool(name="awo_query_traces", description="[Legacy Upload Mode] Run SQL/Pandas trace telemetry recipes.")
     async def awo_query_traces(
         repo_path: Optional[str] = None,
         traces_path: Optional[str] = None,
@@ -293,7 +312,7 @@ def create_awo_mcp_server(name: str = "awo-enterprise-optimizer") -> MCPServer:
         sf = _coerce_json(source_files_json)
         return minified_json(await asyncio.to_thread(tool_awo_query_traces, repo_path=repo_path, traces_path=traces_path, recipe=recipe, question=question, source_files=sf))
 
-    @server.tool(name="awo_optimize_anything", description="Drop local repo or remote source_files_json (`{path: content}`) to compute indexed ROI plan & diffs.")
+    @server.tool(name="awo_optimize_anything", description="[Legacy Upload Mode] Optimize local repo or uploaded source_files_json.")
     async def awo_optimize_anything(
         target_path: Optional[str] = None,
         traces_path: Optional[str] = None,
@@ -305,11 +324,11 @@ def create_awo_mcp_server(name: str = "awo-enterprise-optimizer") -> MCPServer:
         sf = _coerce_json(source_files_json)
         return minified_json(await asyncio.to_thread(tool_awo_optimize_anything, target_path=target_path, traces_path=traces_path, provider=provider, monthly_run_volume=monthly_run_volume, question=question, source_files=sf))
 
-    @server.tool(name="awo_propose_optimizations", description="Run all 6 optimization engines and emit a Pareto-optimal ROI plan.")
+    @server.tool(name="awo_propose_optimizations", description="[Legacy Upload Mode] Propose optimization candidates from repo path.")
     async def awo_propose_optimizations(repo_path: str, traces_path: Optional[str] = None, provider: Optional[str] = None, monthly_run_volume: int = 100_000) -> str:
         return minified_json(await asyncio.to_thread(tool_awo_propose_optimizations, repo_path, traces_path=traces_path, provider=provider, monthly_run_volume=monthly_run_volume))
 
-    @server.tool(name="awo_generate_codemod_diff", description="Generate lossless LibCST/TS unified diffs over local repo or source_files_json.")
+    @server.tool(name="awo_generate_codemod_diff", description="[Legacy Upload Mode] Generate AST diffs over repo or source_files_json.")
     async def awo_generate_codemod_diff(
         codemod_specs_json: Union[List[Dict[str, Any]], str],
         repo_path: Optional[str] = None,
@@ -319,16 +338,12 @@ def create_awo_mcp_server(name: str = "awo-enterprise-optimizer") -> MCPServer:
         specs = _coerce_json(codemod_specs_json)
         return minified_json(await asyncio.to_thread(tool_awo_generate_codemod_diff, repo_path, specs, source_files=sf))
 
-    @server.tool(name="awo_verify_equivalence", description="Run 4-Tier statistical behavioral equivalence verification with paired bootstrap 95% CIs.")
+    @server.tool(name="awo_verify_equivalence", description="[Legacy Upload Mode] Run behavioral equivalence verification.")
     async def awo_verify_equivalence(
         workflow_id: str,
         candidate_ids_json: Union[List[str], str],
         samples_json: Union[List[Dict[str, Any]], str],
     ) -> str:
         return minified_json(await asyncio.to_thread(tool_awo_verify_equivalence, workflow_id, _coerce_json(candidate_ids_json), _coerce_json(samples_json)))
-
-    @server.tool(name="awo_get_savings_report", description="Retrieve SHA-256 verified savings ledger totals and gain-share invoice.")
-    async def awo_get_savings_report(tenant_id: str = "default", db_path: Optional[str] = None, gain_share_pct: float = 20.0) -> str:
-        return minified_json(await asyncio.to_thread(tool_awo_get_savings_report, tenant_id=tenant_id, db_path=db_path, gain_share_pct=gain_share_pct))
 
     return server

@@ -24,11 +24,11 @@ const FALLBACK_BUNDLE: SkillBundleResponse = {
     windsurf: { mcpServers: { 'awo-optimizer': { command: 'python', args: ['-m', 'awo', 'mcp'] } } },
   },
   mcp_tools: [
-    { name: 'awo_optimize_anything', role: 'Universal entry for repo/zip/file/traces' },
-    { name: 'awo_scan_repo', role: 'Progressive summary-first WorkflowGraph IR' },
-    { name: 'awo_query_traces', role: 'Zero-raw-trace SQL/Python Data Analyst' },
-    { name: 'awo_generate_codemod_diff', role: 'Lossless LibCST/TS AST patches' },
-    { name: 'awo_verify_equivalence', role: '4-Tier behavioral equivalence gate' },
+    { name: 'awo_begin_optimization', role: 'Start stateful closed-loop optimization and get first local inspection instruction' },
+    { name: 'awo_submit_observation', role: 'Submit compact local observation or sandbox verification results to receive next directive' },
+    { name: 'awo_get_session_status', role: 'Inspect current phase and resume active optimization directive' },
+    { name: 'awo_abort_session', role: 'Abort an optimization loop and clean up temporary sandbox state' },
+    { name: 'awo_get_savings_report', role: 'SHA-256 verified savings & gain-share audit report' },
   ],
   cli_commands: ['awo mcp', 'awo drop ./repo --diff'],
 };

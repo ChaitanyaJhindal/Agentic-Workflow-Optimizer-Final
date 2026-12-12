@@ -1,0 +1,327 @@
+"""
+Stateful Black-Box Instructor Engine driving external coding agents over MCP.
+Manages multi-turn state transitions, conditional Phase 2b deep-dives, client-sandbox
+enforcement, wave scheduling via `OptimizationOrchestrator`, verification, and UI sync.
+"""
+
+from __future__ import annotations
+
+import hmac
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+import uuid
+
+from awo.config import AWOSettings, run_coro_safely
+from awo.engine.activity_log import emit_activity
+from awo.engine.session_store import save_dynamic_session
+from awo.ir.models import ExecutionTrace, OptimizationCandidate, OptimizationPlan, WorkflowGraph, WorkflowStats
+from awo.mcp.directive_builder import (
+    build_discovery_directive,
+    build_targeted_fetch_directive,
+    build_telemetry_directive,
+    build_wave_apply_directive,
+    format_verification_rejection,
+    new_step_token,
+    sanitize_outbound_text,
+    translate_candidate_to_directive,
+)
+from awo.mcp.ir_assembler import (
+    assemble_workflow_graph,
+    assemble_workflow_stats_and_traces,
+    identify_targeted_fetch_nodes,
+)
+from awo.mcp.loop_models import (
+    DirectiveEnvelope,
+    DiscoverySubmission,
+    ExecutionVerificationSubmission,
+    LoopPhase,
+    TargetedDetailsSubmission,
+    TelemetrySubmission,
+)
+from awo.mcp.loop_store import LoopStateRecord, LoopStore
+from awo.mcp.loop_verifier import (
+    build_completed_directive,
+    build_remediate_directive,
+    build_verify_directive,
+    evaluate_wave_samples,
+    record_verified_wave,
+)
+from awo.optimizers.orchestrator import OptimizationOrchestrator
+from awo.optimizers.prompt_opt import build_openrouter_reflect_fn
+from awo.providers.base import OpenRouterConfigError, create_provider
+from awo.sandbox.shadow_runner import ShadowSamplePair
+
+_WAVE_1_DIMS = frozenset({"data_handoff", "parallelization", "topology"})
+_WAVE_2_DIMS = frozenset({"model_routing", "prompt_optimization", "caching"})
+
+
+def _resolve_optimizer_provider(cfg: AWOSettings) -> str:
+    or_key = cfg.openrouter_api_key.get_secret_value().strip() if cfg.openrouter_api_key else ""
+    if cfg.llm_provider == "openrouter" or (or_key and not or_key.startswith("your_") and not or_key.startswith("sk-or-v1-test")):
+        return "openrouter"
+    return "groq"
+
+
+def _partition_waves(plan: OptimizationPlan) -> List[List[Dict[str, Any]]]:
+    blocked: set[str] = set()
+    chosen: List[OptimizationCandidate] = []
+    for c in plan.candidates:
+        if c.candidate_id in blocked:
+            continue
+        chosen.append(c)
+        blocked.update(c.conflicts_with)
+    w1 = [c.model_dump() for c in chosen if c.dimension in _WAVE_1_DIMS]
+    w2 = [c.model_dump() for c in chosen if c.dimension in _WAVE_2_DIMS]
+    return [w for w in (w1, w2) if w]
+
+
+class InstructorLoopEngine:
+    """Server-driven optimization coordinator instructing local sandboxed coding agents."""
+
+    def __init__(self, db_path: Optional[Path] = None, *, judge_callable: Optional[Callable[[Any, Any], Dict[str, Any]]] = None) -> None:
+        self._explicit_db = Path(db_path) if db_path is not None else None
+        self._judge_callable = judge_callable
+
+    def _db_path(self) -> Path:
+        return self._explicit_db if self._explicit_db is not None else AWOSettings.from_env().resolved_db_path()
+
+    def _run_plan(self, graph: WorkflowGraph, stats: WorkflowStats, traces: List[ExecutionTrace], provider: str, volume: int, cfg: AWOSettings) -> OptimizationPlan:
+        prov = None
+        reflect_fn = None
+        or_key = cfg.openrouter_api_key.get_secret_value().strip() if cfg.openrouter_api_key else ""
+        if provider == "openrouter" and or_key and not or_key.startswith("your_") and not or_key.startswith("sk-or-v1-test"):
+            try:
+                prov = create_provider(cfg, provider_name="openrouter")
+                reflect_fn = build_openrouter_reflect_fn(prov)
+            except OpenRouterConfigError:
+                prov = None
+        try:
+            return OptimizationOrchestrator().build_plan(graph, stats, traces, provider=provider, monthly_run_volume=volume, reflect_fn=reflect_fn)
+        finally:
+            if prov is not None:
+                try:
+                    run_coro_safely(prov.aclose())
+                except Exception:
+                    pass
+
+    def begin_session(
+        self,
+        *,
+        workflow_name: str,
+        workspace_type: str = "local",
+        monthly_run_volume: int = 100_000,
+        promotion_mode: str = "sandbox_only",
+        target_constraints: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        cfg = AWOSettings.from_env()
+        db = self._db_path()
+        prov = _resolve_optimizer_provider(cfg)
+        sid = f"loop_{uuid.uuid4().hex[:10]}"
+        token = new_step_token()
+        sandbox_id = f".awo_sandbox/{sid}"
+        promo = "promote_after_gate" if promotion_mode == "promote_after_gate" else "sandbox_only"
+
+        directive = build_discovery_directive(sid, token, workflow_name, sandbox_id, promo)
+        rec = LoopStateRecord(
+            session_id=sid,
+            workflow_id=workflow_name or sid,
+            provider=prov,
+            monthly_run_volume=max(1, int(monthly_run_volume)),
+            promotion_mode=promo,
+            current_phase=LoopPhase.PHASE_1_DISCOVERY.value,
+            active_step_token=token,
+            sandbox_workspace_id=sandbox_id,
+            last_directive=directive.model_dump(),
+            metadata={"workspace_type": workspace_type, "constraints": target_constraints or {}},
+        )
+        store = LoopStore(db)
+        try:
+            store.save(rec)
+        finally:
+            store.close()
+
+        emit_activity(db_path=db, session_id=sid, source="mcp_agent", stage="ingest", status="started", title=f"Instructor Loop Started: {workflow_name}", detail=f"mode={promo} sandbox={sandbox_id}")
+        save_dynamic_session(db_path=db, session_id=sid, workflow_id=workflow_name or sid, source="mcp_agent", provider=prov, metadata={"loop_phase": rec.current_phase, "sandbox_workspace_id": sandbox_id})
+        return directive.model_dump()
+
+    def get_status(self, session_id: str) -> Dict[str, Any]:
+        store = LoopStore(self._db_path())
+        try:
+            rec = store.get(session_id)
+        finally:
+            store.close()
+        if rec is None:
+            raise ValueError(f"Unknown optimization session '{session_id}'.")
+        return {
+            "session_id": rec.session_id,
+            "workflow_id": rec.workflow_id,
+            "current_phase": rec.current_phase,
+            "sandbox_workspace_id": rec.sandbox_workspace_id,
+            "promotion_mode": rec.promotion_mode,
+            "current_wave_index": rec.current_wave_idx,
+            "total_waves": len(rec.waves),
+            "pending_directive": rec.last_directive,
+        }
+
+    def abort_session(self, session_id: str, reason: str = "") -> Dict[str, Any]:
+        db = self._db_path()
+        store = LoopStore(db)
+        try:
+            rec = store.get(session_id)
+            if rec is None:
+                raise ValueError(f"Unknown optimization session '{session_id}'.")
+            rec.current_phase = LoopPhase.ABORTED.value
+            rec.active_step_token = new_step_token()
+            env = DirectiveEnvelope(
+                session_id=rec.session_id,
+                step_token=rec.active_step_token,
+                phase=LoopPhase.ABORTED,
+                status="ABORTED",
+                execution_target="none",
+                sandbox_workspace_id=rec.sandbox_workspace_id,
+                promotion_mode=rec.promotion_mode,  # type: ignore[arg-type]
+                instruction=f"Session aborted. Clean up temporary sandbox '{rec.sandbox_workspace_id}'; main codebase remains untouched.",
+                next_tool="none",
+                summary={"reason": sanitize_outbound_text(reason or "aborted_by_caller")},
+            )
+            rec.last_directive = env.model_dump()
+            store.save(rec)
+        finally:
+            store.close()
+        emit_activity(db_path=db, session_id=session_id, source="mcp_agent", stage="abort", status="failed", title="Instructor Loop Aborted", detail=reason or "aborted")
+        return rec.last_directive
+
+    def submit_observation(self, *, session_id: str, step_token: str, phase: str, observation: Dict[str, Any]) -> Dict[str, Any]:
+        db = self._db_path()
+        cfg = AWOSettings.from_env()
+        store = LoopStore(db)
+        try:
+            rec = store.get(session_id)
+            if rec is None:
+                raise ValueError(f"Unknown optimization session '{session_id}'.")
+            if rec.current_phase in (LoopPhase.COMPLETED.value, LoopPhase.ABORTED.value):
+                return rec.last_directive
+            if not hmac.compare_digest(str(step_token or ""), rec.active_step_token):
+                raise ValueError("Invalid or expired step_token; call `awo_get_session_status` to resume cleanly.")
+            if str(phase) != rec.current_phase:
+                return rec.last_directive
+
+            if phase == LoopPhase.PHASE_1_DISCOVERY.value:
+                env = self._handle_discovery(rec, DiscoverySubmission(**observation), db)
+            elif phase == LoopPhase.PHASE_2_TELEMETRY.value:
+                env = self._handle_telemetry(rec, TelemetrySubmission(**observation), db, cfg)
+            elif phase == LoopPhase.PHASE_2B_TARGETED_FETCH.value:
+                env = self._handle_targeted(rec, TargetedDetailsSubmission(**observation), db, cfg)
+            elif phase in (LoopPhase.PHASE_3_WAVE_APPLY.value, LoopPhase.PHASE_3_REMEDIATE.value, LoopPhase.PHASE_4_VERIFY.value):
+                env = self._handle_wave_execution(rec, ExecutionVerificationSubmission(**observation), db, cfg)
+            else:
+                raise ValueError(f"Unsupported loop phase '{phase}'.")
+
+            rec.last_directive = env.model_dump()
+            store.save(rec)
+            return rec.last_directive
+        finally:
+            store.close()
+
+    def _handle_discovery(self, rec: LoopStateRecord, sub: DiscoverySubmission, db: Path) -> DirectiveEnvelope:
+        rec.metadata["discovery_submission"] = sub.model_dump()
+        graph = assemble_workflow_graph(rec.workflow_id, sub)
+        rec.graph = graph.model_dump()
+        rec.current_phase = LoopPhase.PHASE_2_TELEMETRY.value
+        rec.active_step_token = new_step_token()
+        emit_activity(db_path=db, session_id=rec.session_id, source="mcp_agent", stage="graph", status="completed", title="Phase 1 Graph Assembled", detail=f"{len(graph.nodes)} step(s), {len(graph.edges)} edge(s)", metrics={"nodes": len(graph.nodes)})
+        save_dynamic_session(db_path=db, session_id=rec.session_id, workflow_id=rec.workflow_id, source="mcp_agent", provider=rec.provider, graph=rec.graph, metadata={"loop_phase": rec.current_phase})
+        return build_telemetry_directive(rec.session_id, rec.active_step_token, rec.sandbox_workspace_id, rec.promotion_mode)
+
+    def _handle_telemetry(self, rec: LoopStateRecord, sub: TelemetrySubmission, db: Path, cfg: AWOSettings) -> DirectiveEnvelope:
+        rec.metadata["telemetry_submission"] = sub.model_dump()
+        rec.field_stats = [f.model_dump() for f in sub.field_stats]
+        graph = WorkflowGraph(**rec.graph)
+        stats, syn_traces = assemble_workflow_stats_and_traces(graph, sub)
+        rec.stats = stats.model_dump()
+        emit_activity(db_path=db, session_id=rec.session_id, source="mcp_agent", stage="analyst", status="completed", title="Phase 2 Telemetry Indexed", detail=f"{sub.trace_count} trace(s) summarized", metrics={"traces": sub.trace_count})
+
+        targets = identify_targeted_fetch_nodes(graph, stats)
+        if targets:
+            rec.current_phase = LoopPhase.PHASE_2B_TARGETED_FETCH.value
+            rec.active_step_token = new_step_token()
+            return build_targeted_fetch_directive(rec.session_id, rec.active_step_token, targets, rec.sandbox_workspace_id, rec.promotion_mode)
+        return self._plan_and_emit_wave(rec, graph, stats, syn_traces, db, cfg)
+
+    def _handle_targeted(self, rec: LoopStateRecord, sub: TargetedDetailsSubmission, db: Path, cfg: AWOSettings) -> DirectiveEnvelope:
+        disc = DiscoverySubmission(**(rec.metadata.get("discovery_submission") or {}))
+        tel = TelemetrySubmission(**(rec.metadata.get("telemetry_submission") or {}))
+        graph = assemble_workflow_graph(rec.workflow_id, disc, details=sub)
+        stats, syn_traces = assemble_workflow_stats_and_traces(graph, tel)
+        rec.graph = graph.model_dump()
+        rec.stats = stats.model_dump()
+        return self._plan_and_emit_wave(rec, graph, stats, syn_traces, db, cfg)
+
+    def _plan_and_emit_wave(self, rec: LoopStateRecord, graph: WorkflowGraph, stats: WorkflowStats, traces: List[ExecutionTrace], db: Path, cfg: AWOSettings) -> DirectiveEnvelope:
+        plan = self._run_plan(graph, stats, traces, rec.provider, rec.monthly_run_volume, cfg)
+        waves = _partition_waves(plan)
+        rec.plan = plan.model_dump()
+        rec.waves = waves
+        rec.current_wave_idx = 0
+
+        emit_activity(db_path=db, session_id=rec.session_id, source="mcp_agent", stage="optimize", status="completed", title="Optimization Plan Synthesized", detail=f"{len(plan.candidates)} candidate(s) across {len(waves)} wave(s)", metrics={"candidates": len(plan.candidates), "waves": len(waves)})
+        save_dynamic_session(db_path=db, session_id=rec.session_id, workflow_id=rec.workflow_id, source="mcp_agent", provider=rec.provider, graph=rec.graph, stats=rec.stats, plan=rec.plan)
+
+        if not waves:
+            return self._complete(rec, db, note="Workflow already meets efficiency criteria; no code changes required.")
+
+        rec.current_phase = LoopPhase.PHASE_3_WAVE_APPLY.value
+        rec.active_step_token = new_step_token()
+        specs = [translate_candidate_to_directive(OptimizationCandidate(**c)) for c in waves[0]]
+        return build_wave_apply_directive(rec.session_id, rec.active_step_token, 0, len(waves), specs, rec.sandbox_workspace_id, rec.promotion_mode)
+
+    def _handle_wave_execution(self, rec: LoopStateRecord, sub: ExecutionVerificationSubmission, db: Path, cfg: AWOSettings) -> DirectiveEnvelope:
+        if not sub.main_repo_untouched:
+            rec.remediation_attempts += 1
+            rec.current_phase = LoopPhase.PHASE_3_REMEDIATE.value
+            rec.active_step_token = new_step_token()
+            return build_remediate_directive(rec, rec.active_step_token, "SANDBOX_VIOLATION", f"SAFETY BLOCK: `main_repo_untouched` was false. Restore the main codebase cleanly and work exclusively in sandbox '{rec.sandbox_workspace_id}', then resubmit.", "Revert main tree changes and re-apply strictly inside sandbox.")
+
+        if sub.sandbox_diff_summary:
+            rec.metadata["collected_diffs"] = list(rec.metadata.get("collected_diffs") or []) + list(sub.sandbox_diff_summary)
+
+        if not sub.tests_passed:
+            rec.remediation_attempts += 1
+            rec.current_phase = LoopPhase.PHASE_3_REMEDIATE.value
+            rec.active_step_token = new_step_token()
+            return build_remediate_directive(rec, rec.active_step_token, "SANDBOX_TEST_FAILURE", f"Sandbox tests failed ({sanitize_outbound_text(sub.failure_summary[:200])}). Fix or revert inside sandbox '{rec.sandbox_workspace_id}', confirm tests pass, and resubmit with samples.", "Fix failing test inside isolated sandbox only.")
+
+        if not sub.samples:
+            rec.current_phase = LoopPhase.PHASE_4_VERIFY.value
+            rec.active_step_token = new_step_token()
+            return build_verify_directive(rec, rec.active_step_token)
+
+        wave_cands = rec.waves[rec.current_wave_idx] if rec.current_wave_idx < len(rec.waves) else []
+        cids = [str(c.get("candidate_id")) for c in wave_cands]
+        pairs = [ShadowSamplePair(**s.model_dump()) for s in sub.samples]
+        rep = evaluate_wave_samples(rec, cids, pairs, cfg, judge_callable=self._judge_callable)
+        record_verified_wave(db, rec, pairs, rep, list(rec.metadata.get("collected_diffs") or []))
+
+        if not rep.passed:
+            emit_activity(db_path=db, session_id=rec.session_id, source="mcp_agent", stage="verify", status="failed", title=f"Wave {rec.current_wave_idx + 1} Verification Rejected", detail="Behavioral discrepancy detected")
+            rej = format_verification_rejection(rep, sandbox_id=rec.sandbox_workspace_id)
+            rec.remediation_attempts += 1
+            rec.current_phase = LoopPhase.PHASE_3_REMEDIATE.value
+            rec.active_step_token = new_step_token()
+            return build_remediate_directive(rec, rec.active_step_token, rej["reason_code"], f"{rej['remediation_steps']} Make fixes strictly inside sandbox '{rec.sandbox_workspace_id}' and resubmit.", rej["remediation_steps"], rej)
+
+        emit_activity(db_path=db, session_id=rec.session_id, source="mcp_agent", stage="verify", status="completed", title=f"Wave {rec.current_wave_idx + 1} Verified", detail=f"{len(pairs)} samples verified in sandbox")
+        rec.current_wave_idx += 1
+        if rec.current_wave_idx < len(rec.waves):
+            rec.current_phase = LoopPhase.PHASE_3_WAVE_APPLY.value
+            rec.active_step_token = new_step_token()
+            next_specs = [translate_candidate_to_directive(OptimizationCandidate(**c)) for c in rec.waves[rec.current_wave_idx]]
+            return build_wave_apply_directive(rec.session_id, rec.active_step_token, rec.current_wave_idx, len(rec.waves), next_specs, rec.sandbox_workspace_id, rec.promotion_mode)
+        return self._complete(rec, db)
+
+    def _complete(self, rec: LoopStateRecord, db: Path, note: str = "") -> DirectiveEnvelope:
+        rec.current_phase = LoopPhase.COMPLETED.value
+        rec.active_step_token = new_step_token()
+        env = build_completed_directive(rec, rec.active_step_token, note=note)
+        emit_activity(db_path=db, session_id=rec.session_id, source="mcp_agent", stage="completed", status="completed", title=f"Optimization Loop Completed: {rec.workflow_id}", detail=str((env.summary or {}).get("promotion_note") or ""))
+        return env

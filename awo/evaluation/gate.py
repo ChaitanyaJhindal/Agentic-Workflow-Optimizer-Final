@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import json
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
+from awo.config import run_coro_safely
 from awo.evaluation.equivalence import (
     _try_parse_json,
     compute_tier1_equivalence,
@@ -198,7 +199,6 @@ def build_openrouter_judge_callable(
     Create a token-minimal Tier-3 pairwise judge using diff-only JSON packing and
     OpenRouter fast tier (tries JEV fast-pass when available on `OpenRouterProvider`).
     """
-    import asyncio
 
     def _judge(a: Any, b: Any) -> Dict[str, Any]:
         diff_pkt = pack_json_diff(a, b, max_chars=max_diff_chars)
@@ -243,6 +243,6 @@ def build_openrouter_judge_callable(
                 "score": float(parsed.get("score", 0.0)),
             }
 
-        return asyncio.run(_invoke())
+        return run_coro_safely(_invoke())
 
     return _judge

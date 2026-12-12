@@ -141,7 +141,8 @@ def test_enterprise_v2_upload_skill_verify_prlint_proxy_and_ws(monkeypatch, tmp_
     sk = client.get("/api/v2/skill")
     assert sk.status_code == 200
     sk_body = sk.json()
-    assert "awo_optimize_anything" in json.dumps(sk_body["mcp_tools"])
+    tools_blob = json.dumps(sk_body["mcp_tools"])
+    assert "awo_begin_optimization" in tools_blob and "awo_submit_observation" in tools_blob
     assert "remote_mcp_configs" in sk_body and sk_body["remote_mcp_url"].endswith("/mcp")
     for ide in ("antigravity", "cursor", "claude_code", "windsurf"):
         assert ide in sk_body["mcp_configs"]
@@ -201,6 +202,7 @@ def test_enterprise_v2_upload_skill_verify_prlint_proxy_and_ws(monkeypatch, tmp_
 
 def test_remote_http_mcp_and_render_api_key_auth(monkeypatch, tmp_path: Path):
     monkeypatch.setenv("AWO_SKIP_DOTENV", "1")
+    monkeypatch.setenv("AWO_ENABLE_LEGACY_MCP_TOOLS", "1")
     monkeypatch.setenv("AWO_STORAGE_DIR", str(tmp_path / ".awo_data"))
     monkeypatch.setenv("AWO_API_KEY", "render_secret_token_987")
     monkeypatch.setenv("LLM_PROVIDER", "openrouter")

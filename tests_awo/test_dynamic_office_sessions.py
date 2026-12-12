@@ -82,7 +82,8 @@ def test_dynamic_sessions_empty_by_default_and_drop_upload_populates_office(tmp_
         assert client.get("/api/v2/sessions").json() == []
 
 
-def test_remote_mcp_and_verify_sync_to_office_and_websocket(tmp_path: Path) -> None:
+def test_remote_mcp_and_verify_sync_to_office_and_websocket(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("AWO_ENABLE_LEGACY_MCP_TOOLS", "1")
     app = create_app(project_root=tmp_path)
     with TestClient(app) as client:
         with client.websocket_connect("/ws/enterprise") as ws:
