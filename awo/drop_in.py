@@ -27,9 +27,11 @@ from awo.ingestion.generic_traces import synthesize_graph_from_traces
 from awo.ingestion.runtime_collector import ingest_traces
 from awo.ingestion.shared import SKIP_DIRS
 from awo.integrations.github_app.pr_linter import PRLinter
+from awo.ir.context_models import DeepContextAuditReport
 from awo.ir.models import ExecutionTrace, WorkflowGraph
 from awo.optimizers.orchestrator import OptimizationOrchestrator
 from awo.providers.base import BaseLLMProvider
+from awo.reports.context_audit import render_context_audit_markdown
 
 DropInputs = Union[str, Path, Sequence[Union[str, Path]], Dict[str, str], None]
 
@@ -243,8 +245,17 @@ class AWOOptimizer:
                 idx.close()
 
             t4 = time.perf_counter()
-            plan = OptimizationOrchestrator().build_plan(graph, stats, all_traces, provider=eff_provider, monthly_run_volume=monthly_run_volume)
-            _record_step(steps, sid=sid, source=source, act_db=act_db, stage="optimize", label="6-Engine Pareto Optimizer", detail=f"{len(plan.candidates)} candidates (~${plan.estimated_total_monthly_savings_usd:.2f}/mo savings)", started=t4, metrics={"candidates": len(plan.candidates), "monthly_savings_usd": round(plan.estimated_total_monthly_savings_usd, 4)})
+            plan = OptimizationOrchestrator().build_plan(
+                graph,
+                stats,
+                all_traces,
+                provider=eff_provider,
+                monthly_run_volume=monthly_run_volume,
+                llm_provider=llm_provider,
+                use_llm_reasoning=llm_provider is not None,
+            )
+            ctx_md = render_context_audit_markdown(DeepContextAuditReport(**plan.context_audit)) if plan.context_audit else ""
+            _record_step(steps, sid=sid, source=source, act_db=act_db, stage="optimize", label="7-Engine Pareto Optimizer", detail=f"{len(plan.candidates)} candidates (~${plan.estimated_total_monthly_savings_usd:.2f}/mo savings)", started=t4, metrics={"candidates": len(plan.candidates), "monthly_savings_usd": round(plan.estimated_total_monthly_savings_usd, 4)})
 
             t5 = time.perf_counter()
             diffs: List[Dict[str, Any]] = []
@@ -269,7 +280,13 @@ class AWOOptimizer:
                 db_path=act_db, session_id=sid, workflow_id=wf_id, source=source, provider=eff_provider,
                 graph=graph_d, stats=stats_d, plan=plan_d, diffs=diffs, diagnostics=diagnostics,
                 traces=compact_traces_for_session(all_traces), pr_markdown=pr_markdown,
-                metadata={"detected_files": detected_files, "index_counts": index_counts, "question_answer": question_answer},
+                metadata={
+                    "detected_files": detected_files,
+                    "index_counts": index_counts,
+                    "question_answer": question_answer,
+                    "context_audit": plan.context_audit,
+                    "context_audit_markdown": ctx_md,
+                },
             )
             return {
                 "session_id": sid,
@@ -285,6 +302,8 @@ class AWOOptimizer:
                 "question_answer": question_answer,
                 "plan": plan_d,
                 "diffs": diffs,
+                "context_audit": plan.context_audit,
+                "context_audit_markdown": ctx_md,
             }
 
     def optimize(self, inputs: DropInputs = None, **kwargs: Any) -> Dict[str, Any]:

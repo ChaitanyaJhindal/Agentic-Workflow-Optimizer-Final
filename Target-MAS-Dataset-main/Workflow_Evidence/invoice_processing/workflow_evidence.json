@@ -3,14 +3,14 @@
     "workflow_id": "invoice_processing",
     "workflow_name": "invoice_processing",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-12-12T20:05:44.710820+00:00",
+    "generated_at": "2026-12-14T19:53:45.921356+00:00",
     "traces_discovered": 30,
     "traces_processed": 30,
     "traces_failed": 0,
     "input_files": {
-      "workflow_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\invoice_processing\\workflow.json",
-      "workflow_context_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\invoice_processing\\workflow_context.json",
-      "traces_directory": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Ingestion_Traces_final\\Ingestion_Traces\\invoice_processing",
+      "workflow_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\invoice_processing\\workflow.json",
+      "workflow_context_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\invoice_processing\\workflow_context.json",
+      "traces_directory": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Ingestion_Traces_final\\Ingestion_Traces\\invoice_processing",
       "trace_files": [
         "live_20261031_130455_trace01.json",
         "live_20261031_130649_trace02.json",
@@ -1937,14 +1937,7 @@
       },
       {
         "source": "workflow:invoice_processing",
-        "target": "agent:approval_recommendation_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:invoice_processing",
-        "target": "agent:policy_compliance_agent",
+        "target": "agent:exception_analysis_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -1958,7 +1951,28 @@
       },
       {
         "source": "workflow:invoice_processing",
+        "target": "agent:final_review_agent_invoice",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:invoice_processing",
         "target": "agent:invoice_validation_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:invoice_processing",
+        "target": "agent:policy_compliance_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:invoice_processing",
+        "target": "agent:approval_recommendation_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -1972,21 +1986,7 @@
       },
       {
         "source": "workflow:invoice_processing",
-        "target": "agent:final_review_agent_invoice",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:invoice_processing",
         "target": "agent:invoice_extraction_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:invoice_processing",
-        "target": "agent:exception_analysis_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"

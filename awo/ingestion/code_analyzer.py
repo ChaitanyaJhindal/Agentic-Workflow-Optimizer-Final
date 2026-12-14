@@ -10,6 +10,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
+from awo.ingestion.ast_forensics import enrich_graph_with_ast_forensics
 from awo.ingestion.prompt_scanner import scan_prompt_file
 from awo.ingestion.python_parser import scan_python_file
 from awo.ingestion.shared import SKIP_DIRS
@@ -143,6 +144,7 @@ class PolyglotCodeAnalyzer:
         if isinstance(manifest_meta, dict):
             self._merge_manifest_metadata(manifest_meta, all_nodes, all_edges)
 
+        enrich_graph_with_ast_forensics(py_files, ts_files, all_nodes, all_edges, base_dir)
         final_edges = self._dedupe_edges(all_edges, set(all_nodes))
         for n in all_nodes.values():
             n.dependencies = sorted({e.source_node for e in final_edges if e.target_node == n.node_id})
@@ -204,6 +206,9 @@ class PolyglotCodeAnalyzer:
             if key not in seen:
                 seen[key] = edge
             else:
+                if edge.condition_expr and not seen[key].condition_expr:
+                    seen[key].condition_expr = edge.condition_expr
+                seen[key].conditional = seen[key].conditional or edge.conditional
                 for f in edge.fields_consumed:
                     if f not in seen[key].fields_consumed:
                         seen[key].fields_consumed.append(f)

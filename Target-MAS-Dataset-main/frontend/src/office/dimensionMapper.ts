@@ -14,6 +14,7 @@ export interface DerivedDimensionVisuals {
   showParallel: boolean;
   showConsolidation: boolean;
   showCaching: boolean;
+  showContextBloat: boolean;
   handoffEdges: HandoffEdgeVisual[];
   parallelGroupByAgent: Map<string, number>;
   assignedModels: Map<string, string>;
@@ -21,6 +22,7 @@ export interface DerivedDimensionVisuals {
   absorbedByMap: Map<string, string[]>;
   promptPctMap: Map<string, number>;
   cacheBadgeMap: Map<string, string>;
+  contextBloatBadgeMap: Map<string, string>;
 }
 
 export function classifyModelTier(modelName: string): 'heavy' | 'medium' | 'light' {
@@ -113,6 +115,7 @@ export function resolveDimensionVisuals(params: {
   const hasConsCands = getDimensionCandidateList(overview, results, 'agent_consolidation').length > 0;
   const hasPromptCands = getDimensionCandidateList(overview, results, 'prompt_optimization').length > 0;
   const hasCacheCands = getDimensionCandidateList(overview, results, 'caching').length > 0;
+  const hasBloatCands = getDimensionCandidateList(overview, results, 'context_bloat').length > 0;
 
   const showHandoff =
     !isBaseline &&
@@ -150,6 +153,12 @@ export function resolveDimensionVisuals(params: {
     hasCacheCands &&
     ((activeDimension === 'caching') ||
       (activeDimension === 'all_combined' && isDimensionAcceptedOrActive(results, 'caching')));
+
+  const showContextBloat =
+    !isBaseline &&
+    hasBloatCands &&
+    ((activeDimension === 'context_bloat') ||
+      (activeDimension === 'all_combined' && isDimensionAcceptedOrActive(results, 'context_bloat')));
 
   const handoffEdges: HandoffEdgeVisual[] = [];
   const handoffCands = getDimensionCandidateList(overview, results, 'communication_data_handoff');
@@ -255,11 +264,21 @@ export function resolveDimensionVisuals(params: {
     }
   }
 
+  const contextBloatBadgeMap = new Map<string, string>();
+  if (showContextBloat) {
+    for (const cand of getDimensionCandidateList(overview, results, 'context_bloat')) {
+      const pct = Math.round(Number(cand.estimated_token_reduction_pct ?? cand.estimated_cost_reduction_pct ?? 0));
+      const label = `BLOAT${pct > 0 ? ` -${pct}%` : ''}`;
+      for (const tid of cand.target_agents || []) contextBloatBadgeMap.set(tid, label);
+    }
+  }
+
   return {
     showHandoff,
     showParallel,
     showConsolidation,
     showCaching,
+    showContextBloat,
     handoffEdges,
     parallelGroupByAgent,
     assignedModels,
@@ -267,5 +286,6 @@ export function resolveDimensionVisuals(params: {
     absorbedByMap,
     promptPctMap,
     cacheBadgeMap,
+    contextBloatBadgeMap,
   };
 }

@@ -1,8 +1,8 @@
 # AWO (Agentic Workflow Optimizer) v2.1 — SYSTEM BRAIN & SINGLE SOURCE OF TRUTH
 
-> **LAST UPDATED**: 2026-12-10
-> **VERSION**: `2.1.0` (Dynamic Zero-Hardcode 2D Pixel Office + Universal Drop-Anything + 3-Option Enterprise Control Plane)
-> **VERIFIED STATUS**: `tests_awo`: **32 passed** | `Target-MAS-Dataset-main/tests -m "not smoke"`: **229 passed (3 smoke deselected)** | Frontend (`tsc`, `vitest`, `vite build`): **5 test files / 14 tests passed**
+> **LAST UPDATED**: 2026-12-15
+> **VERSION**: `2.1.1` (Engine 7 Deep Context-Bloat & Control-Flow Forensics + Fixed-Point Pruning + Dynamic 7-Lens Office)
+> **VERIFIED STATUS**: `tests_awo`: **43 passed** | `Target-MAS-Dataset-main/tests -m "not smoke"`: **229 passed (3 smoke deselected)** | Frontend (`tsc`, `vitest`, `vite build`): **5 test files / 14 tests passed**
 > **MAINTAINER PROTOCOL**: Mandatory session onboarding & auto-update register for every AI coding agent working on this repository.
 
 ---
@@ -31,7 +31,7 @@
 - [4. Core Algorithms, Formulas & Guardrails (Plain-English Deep Dive)](#4-core-algorithms-formulas--guardrails-plain-english-deep-dive)
   - [4.1 Universal Ingestion, Framework Compatibility Matrix & Trace Synthesis](#41-universal-ingestion-framework-compatibility-matrix--trace-synthesis)
   - [4.2 Token-Minimal Indexing, Budget Packing & Sandboxed Data Analyst](#42-token-minimal-indexing-budget-packing--sandboxed-data-analyst)
-  - [4.3 The 6 Optimization Engines (How Every Parameter Is Optimized)](#43-the-6-optimization-engines-how-every-parameter-is-optimized)
+  - [4.3 The 7 Optimization Engines (How Every Parameter Is Optimized)](#43-the-6-optimization-engines-how-every-parameter-is-optimized)
   - [4.4 Cross-Engine Conflict Resolution & Pareto Frontier](#44-cross-engine-conflict-resolution--pareto-frontier)
   - [4.5 Lossless AST Codemods (How Code Edits Happen Safely)](#45-lossless-ast-codemods-how-code-edits-happen-safely)
   - [4.6 4-Tier Behavioral Equivalence Gate & Paired Bootstrap 95% CI](#46-4-tier-behavioral-equivalence-gate--paired-bootstrap-95-ci)
@@ -77,10 +77,11 @@ The repository unites two tightly decoupled layers:
                                        |
                                        v
    +-----------------------------------------------------------------------+
-   |         6-ENGINE PARETO OPTIMIZER, CODEMODS & EQUIVALENCE GATE        |
-   |  1. Caching (prefix + semantic cluster)  4. Prompt Opt (GEPA-lite)    |
-   |  2. Model Routing (FrugalGPT cascade)    5. Topology (DP + rule->code)|
-   |  3. Parallelization (purity + CPM)       6. Handoff (JSONPath + Store)|
+   |         7-ENGINE PARETO OPTIMIZER, CODEMODS & EQUIVALENCE GATE        |
+   |  1. Caching (prefix + semantic cluster)  5. Topology (DP + rule->code)|
+   |  2. Model Routing (FrugalGPT cascade)    6. Handoff (JSONPath + Store)|
+   |  3. Parallelization (purity + CPM)       7. Deep Context-Bloat (6-lens|
+   |  4. Prompt Opt (GEPA-lite)                  fixed-point + JEV/Gemini) |
    |  -> OptimizationOrchestrator (conflict resolution + Pareto frontier)  |
    |  -> LibCST / TS Lossless Codemods -> IsolatedCodeSandbox ->           |
    |     VerificationGate (T0 Syntax -> T1 0 Decision Flips -> T2 Cos ->   |
@@ -144,12 +145,12 @@ To see how every piece connects in production, follow a customer bringing a real
 #### What Each Frontend Tab Renders Dynamically
 | Tab | Dynamic Behavior Powered by `dynamic_workplace_service.py` |
 | :--- | :--- |
-| **Office** (`OfficePage.tsx`) | Header dropdown selects any `[DROP]`, `[MCP]`, `[PROXY]`, or `[GITHUB_PR]` session + delete button; 4 KPI cards; **6 Interactive Lenses** (`All Optimized`, `Baseline Graph`, `1. Data Handoff`, `2. Parallelization`, `3. Model Routing`, `4. Topology / Merge`, `5. Prompt Opt.`, `6. Caching / KV`); Split Before/After canvas; Trace Simulation bar (uses recorded traces or synthesized static walkthrough with `0 Extra LLM Calls`); clickable `AgentInspector` showing roles, I/O, prompt, targeted candidates, and unified diffs; `ActivityFeed`. |
+| **Office** (`OfficePage.tsx`) | Header dropdown selects any `[DROP]`, `[MCP]`, `[PROXY]`, or `[GITHUB_PR]` session + delete button; 4 KPI cards; **7 Interactive Lenses** (`All Optimized`, `Baseline Graph`, `1. Data Handoff`, `2. Parallelization`, `3. Model Routing`, `4. Topology / Merge`, `5. Prompt Opt.`, `6. Caching / KV`, `7. Context Bloat`); Split Before/After canvas; Trace Simulation bar; clickable `AgentInspector`; `ActivityFeed`. |
 | **Enterprise AWO v2** (`EnterprisePage.tsx`) | Live OpenRouter vs. isolated Groq pool status, immutable SHA-256 `SavingsLedger` + 20% gain-share invoice, interactive controls for all 3 Options, and 6-stage `LivePipelineStream`. |
 | **Experiments** (`ExperimentsPage.tsx`) | **Human Gate Approval** (`POST /api/v2/sessions/{id}/approve`) to toggle approved candidates live in the Office + full unified codemod diff viewer. |
 | **Quality Lab** (`QualityLabPage.tsx`) | 3/4-Layer Equivalence table (`L1 Struct/Decision`, `L2 Semantic Cosine`, `L3 LLM Judge`, `Decision Flips`), separate judge cost tracking, and Before vs. After sample inspection. |
 | **Performance Review** (`PerformanceReviewPage.tsx`) | Non-dominated Pareto frontier (`weighted_scoring_used: false`) + Latency, Token, and USD Cost comparison charts and matrix. |
-| **Reports** (`ReportsPage.tsx`) | Auto-generated Markdown optimization audit report, full Raw JSON artifact bundle, and 1-click Copy. |
+| **Reports** (`ReportsPage.tsx`) | Auto-generated Markdown optimization audit report, 8-section **Deep Context Audit** viewer tab (Engine 7 JSON + Markdown), full Raw JSON bundle, and 1-click Copy. |
 
 ---
 
@@ -195,17 +196,19 @@ To see how every piece connects in production, follow a customer bringing a real
 | `JEV_testing/run_jev_workflow.py` | 218L | Standalone benchmark/verification harness for testing TypeSafe JEV model-selection calls. |
 | `Ingestion_Traces_final/Ingestion_Traces/` | Dir | Recorded runtime execution traces across all 11 workflows (`contract_review`, `customer_support`, `expense_reimbursement`, `incident_triage`, `inventory_replenishment`, `invoice_processing`, `market_research`, `order_fulfillment_synthetic`, `procurement_supplier_selection`, `recruitment_screening`, `sales_lead_qualification`). |
 
-### 3.2 Core Platform Package (`awo/` — 69 Python Files, All `<= 350` Lines)
+### 3.2 Core Platform Package (`awo/` — 80 Python Files, All `<= 350` Lines)
 
 #### Entrypoints, Configuration, IR & Engine
 | File | Lines | Key Classes / Functions & Responsibilities |
 | :--- | ---: | :--- |
 | `awo/__init__.py` | 32L | Public SDK facade (`__version__ = "2.1.0"`): exports `AWOSettings`, `AWOOptimizer`, `optimize_anything`, `create_provider`, `create_target_agent_provider`, `AsyncDAGEngine`. |
 | `awo/config.py` | 241L | `AWOSettings`, `mask_secret`, `scrub_secrets`, `discover_groq_key_entries`, `run_coro_safely`; Pydantic settings loading `.env`, honoring `AWO_SKIP_DOTENV=1`, Groq/Gemini/OpenRouter/JEV config. |
-| `awo/drop_in.py` | 297L | `AWOOptimizer`, `optimize_anything`, `_extract_zip_safely`, `_looks_like_trace_json`; universal orchestrator running 6 visual pipeline stages + `PRLinter` + `ActivityLog` + `SessionStore` sync. |
+| `awo/drop_in.py` | 316L | `AWOOptimizer`, `optimize_anything`, `_extract_zip_safely`, `_looks_like_trace_json`; universal orchestrator running 6 visual pipeline stages + Engine 7 `context_audit` + `PRLinter` + `ActivityLog` + `SessionStore` sync. |
 | `awo/cli.py` | 175L | `main`; 8 CLI subcommands: `scan`, `analyze`, `optimize`, `drop`, `query`, `proxy`, `savings`, `mcp`. |
 | `awo/ir/__init__.py` | 33L | Exports canonical IR Pydantic models. |
-| `awo/ir/models.py` | 210L | `ModelConfig`, `PromptTemplate`, `ToolSpec`, `AgentNode`, `DataEdge`, `WorkflowGraph`, `SpanRecord`, `ExecutionTrace`, `NodeTelemetryStats`, `WorkflowStats`, `OptimizationCandidate`, `OptimizationPlan`, `VerificationReport`. |
+| `awo/ir/models.py` | 223L | `ModelConfig`, `PromptTemplate`, `ToolSpec`, `AgentNode`, `DataEdge`, `WorkflowGraph`, `SpanRecord`, `ExecutionTrace`, `NodeTelemetryStats`, `WorkflowStats`, `OptimizationCandidate` (incl. `"context_bloat"`), `OptimizationPlan`, `VerificationReport`. |
+| `awo/ir/context_models.py` | 226L | `TopologyFingerprint`, `PromptBucketBreakdown`, `PrefixCacheFinding`, `DeadContextFinding`, `TurnDecayFinding`, `RetryBlastFinding`, `BranchEntropyFinding`, `CodeGuardRecord`, `PromptRuleRecord`, `SemanticRuleVerdict`, `SemanticDeadContextVerdict`, `RemediationPrescription`, `CausalPinEntry`, `ConvergencePassSummary`, `DeepContextAuditReport`. |
+| `awo/reports/context_audit.py` | 120L | `render_context_audit_markdown`, `build_context_audit_bundle`; secret-scrubbed 8-section Deep Context-Bloat Audit Report renderer. |
 | `awo/engine/__init__.py` | 18L | Re-exports DAG engine, checkpoints, event bus, and activity telemetry. |
 | `awo/engine/activity_log.py` | 201L | `ActivityLog`, `emit_activity`; cross-process SQLite WAL telemetry table `awo_activity_events` with automatic secret scrubbing & `since_id` tailing. |
 | `awo/engine/session_store.py` | 301L | `SessionStore`, `compact_traces_for_session`, `save_dynamic_session`, `record_proxy_session_call`, `attach_verification_to_session`; WAL SQLite store (`awo_sessions`) persisting latest analyzed codebases across Drop, MCP, Proxy & PR Bot and emitting `"session_updated"` WS sync events. |
@@ -217,20 +220,23 @@ To see how every piece connects in production, follow a customer bringing a real
 | File | Lines | Key Classes / Functions & Responsibilities |
 | :--- | ---: | :--- |
 | `awo/ingestion/__init__.py` | 24L | Exports polyglot analyzer, trace collectors, generic synthesis, and correlator. |
-| `awo/ingestion/code_analyzer.py` | 210L | `PolyglotCodeAnalyzer`, `_scan_ipynb_file`; coordinates `.py`, `.ipynb` (notebook cell extraction), `.ts/.tsx/.js/.mjs/.jsx/.cjs`, prompts, and polyglot code. |
+| `awo/ingestion/code_analyzer.py` | 215L | `PolyglotCodeAnalyzer`, `_scan_ipynb_file`; coordinates `.py`, `.ipynb`, `.ts/.js`, prompts, polyglot code, and `enrich_graph_with_ast_forensics`. |
+| `awo/ingestion/ast_forensics.py` | 323L | Polyglot Py/TS AST forensics: extracts Pydantic/Zod/`try-except` code guards, memory compactor bounds (`max_turns`, `trigger_tokens`), cache wiring, dynamic-before-static prefix breakpoints, retry loops, blind validators, brittle exhaustion fallbacks, and imperative prompt rules. |
 | `awo/ingestion/python_parser.py` | 346L | `scan_python_file`; Python AST extractor detecting CrewAI, LangGraph, PydanticAI, OpenAI, Anthropic, Groq, Google SDK, and `requests`/`httpx` calls, tool purity, and prompt slots. |
 | `awo/ingestion/ts_parser.py` | 91L | `scan_ts_file`; regex/structural extractor for TypeScript/JavaScript AI SDK (`ai`, `@ai-sdk/*`, `openai`, `anthropic`, `fetch` to OpenRouter/OpenAI). |
 | `awo/ingestion/prompt_scanner.py` | 226L | `scan_prompt_file`, `_scan_generic_code_file`; parses `.yaml/.yml`, `.json`, `.toml`, `.md/.txt/.prompt/.jinja/.j2`, plus polyglot HTTP/model calls in `.go/.java/.rb/.rs/.cs/.php/.swift/.kt`. |
 | `awo/ingestion/shared.py` | 283L | `SKIP_DIRS`, `is_validation_name`, `build_prompt_template`, AST/tool purity helpers shared across parsers. |
-| `awo/ingestion/runtime_collector.py` | 333L | `ingest_traces`; normalizes OTel `resourceSpans`, AWO Proxy spans, single/multi Target-MAS legacy JSON traces, or unknown formats into `ExecutionTrace`. |
-| `awo/ingestion/generic_traces.py` | 271L | `import_generic_traces`, `synthesize_graph_from_traces`; flexible alias mapping for arbitrary CSV/JSONL/NDJSON trace files and trace-only DAG graph construction. |
+| `awo/ingestion/runtime_collector.py` | 336L | `ingest_traces`; normalizes OTel `resourceSpans`, AWO Proxy spans, single/multi Target-MAS legacy JSON traces, and Engine 7 message/session/turn/branch fields into `ExecutionTrace`. |
+| `awo/ingestion/generic_traces.py` | 277L | `import_generic_traces`, `synthesize_graph_from_traces`; flexible alias mapping for arbitrary CSV/JSONL/NDJSON trace files preserving structured messages/tool schemas/turns and trace-only DAG construction. |
 | `awo/ingestion/correlator.py` | 244L | `correlate_static_and_runtime`; joins `WorkflowGraph` nodes with `ExecutionTrace` spans, calculates cost shares, prefix cacheability, determinism scores, and CPM critical path. |
 | `awo/indexing/__init__.py` | 27L | Exports `TraceIndex`, `HybridSearchIndex`, and all budget packers. |
-| `awo/indexing/trace_index.py` | 339L | `TraceIndex`; SQLite WAL 5-table relational index (`traces`, `spans`, `nodes`, `edges`, `field_stats`), DataFrame extraction, schema profiling, stratified trace sampling. |
+| `awo/indexing/trace_index.py` | 345L | `TraceIndex`; SQLite WAL 6-table relational index (`traces`, `spans`, `nodes`, `edges`, `field_stats`, `span_context_stats`), DataFrame extraction, schema profiling, stratified trace sampling. |
+| `awo/indexing/context_index.py` | 282L | `extract_span_context_fields`, `segment_span_into_buckets`, `render_span_wire_prompt`, `compute_structural_noise_ratio`, `index_span_context_stats`; 6-bucket attribution and additive `span_context_stats` SQLite indexer. |
 | `awo/indexing/search_index.py` | 121L | `HybridSearchIndex`; 70% TF-IDF cosine + 30% symbol overlap index returning strict Top-K relevant workflow nodes/files/spans. |
 | `awo/indexing/budget_packer.py` | 343L | `minified_json`, `clip_on_line_boundary`, `summarize_value`, `pack_field_profiles`, `pack_json_diff`, `pack_agent_evidence_card`, `dedupe_prompt_group`, `pack_trace_summary`. |
 | `awo/analyst/__init__.py` | 5L | Exports `TraceAnalyst`, `validate_ast_safety`. |
-| `awo/analyst/trace_analyst.py` | 346L | `TraceAnalyst`, `validate_ast_safety`; runs 6 zero-token SQL/Pandas telemetry recipes (`cost_pareto`, `latency_bottlenecks`, `handoff_bloat`, `error_clusters`, `cache_opportunities`, `retry_loops`) and AST-whitelisted LLM Pandas Q&A. |
+| `awo/analyst/context_recipes.py` | 142L | Zero-token SQL/Pandas Engine 7 recipes: `context_bucket_attribution`, `prefix_cache_audit`, `turn_decay_audit`, `retry_blast_radius`, `branch_context_entropy`. |
+| `awo/analyst/trace_analyst.py` | 346L | `TraceAnalyst`, `validate_ast_safety`; runs 11 zero-token SQL/Pandas telemetry recipes (6 core + 5 context recipes) and AST-whitelisted LLM Pandas Q&A. |
 
 #### Optimization Engines, Codemods, Evaluation, Sandbox & Enterprise Surfaces
 | File | Lines | Key Classes / Functions & Responsibilities |
@@ -242,7 +248,12 @@ To see how every piece connects in production, follow a customer bringing a real
 | `awo/optimizers/prompt_opt.py` | 215L | `count_tokens`, `compress_prompt_preserving_invariants`, `analyze_prompt_optimization`, `build_openrouter_reflect_fn`; `tiktoken` compression guarding JSON keys/slots/MUST-NEVER invariants across Stage-1 & Stage-2. |
 | `awo/optimizers/topology.py` | 220L | `analyze_topology`; pass-through node pruning, regex/schema rule-to-code compilation, and DP adjacent-chain consolidation blocking validation-gate merges. |
 | `awo/optimizers/handoff.py` | 174L | `ArtifactStore`, `analyze_data_handoffs`; recursive JSONPath def-use field projection & artifact pointer substitution for oversized blobs. |
-| `awo/optimizers/orchestrator.py` | 183L | `detect_plan_conflicts`, `select_pareto_candidates`, `OptimizationOrchestrator`; synthesizes 6 engines, resolves topology vs routing conflicts, computes Non-Dominated Pareto Frontier. |
+| `awo/optimizers/context_lenses_a.py` | 304L | `infer_topology_fingerprint`, `evaluate_cache_vs_prune`, `lcp_prefix_audit`, `dead_context_audit`; Layer A Lens 1 (byte-0 LCP & canonical JSON serialization check) + Lens 2 (`<2%` utilization) + KV break-even guard. |
+| `awo/optimizers/context_lenses_b.py` | 337L | `turn_decay_audit`, `retry_blast_radius`, `branch_variance_audit`, `extract_guard_and_rule_pairs`; Layer A Lenses 3–6 (turn growth slope, noise ratio, dead compactor, cross-turn leakage, cycle blast radius, idempotent retries, blind validator, branch matrix, code-vs-prompt rules). |
+| `awo/optimizers/context_reasoner.py` | 268L | `deduplicate_code_vs_prompt_rules`, `verify_dead_context_blocks`, `synthesize_architectural_remediations`; Layer B selective hybrid (`GeminiProvider`/OpenRouter + `typesafe/jev-1.14` fast-pass) over `<= 2,400`-char compressed cards with offline deterministic fallback. |
+| `awo/optimizers/context_candidates.py` | 300L | `project_virtual_fixes`, `build_candidates_and_roadmap`, `verify_context_candidates_counterfactually`; virtual fixed-point IR projection & Layer C counterfactual 4-Tier auto-revert + Causal Pin Ledger. |
+| `awo/optimizers/context_bloat.py` | 212L | `DeepContextBloatEngine`, `analyze_context_bloat`; bounded 3-pass fixed-point Engine 7 coordinator + mathematical idempotence check (`remaining_findings == 0`). |
+| `awo/optimizers/orchestrator.py` | 218L | `detect_plan_conflicts`, `select_pareto_candidates`, `OptimizationOrchestrator`; synthesizes all 7 engines, prevents double-counting across overlapping caching/prompt/handoff/topology rules, and computes Non-Dominated Pareto Frontier. |
 | `awo/codemods/__init__.py` | 11L | Exports Python & TS codemod functions. |
 | `awo/codemods/python_codemod.py` | 267L | `CodemodResult`, `build_unified_diff`, `apply_python_codemods`, `apply_codemods_to_repo`; LibCST lossless AST transformer (`leave_Call`, `leave_DictElement`, `leave_SimpleString`, single-file support). |
 | `awo/codemods/ts_codemod.py` | 120L | `apply_ts_codemods`; comment-preserving JS/TS model swap, Vercel/OpenAI SDK `baseURL` injection, and prompt diff emission. |
@@ -264,12 +275,13 @@ To see how every piece connects in production, follow a customer bringing a real
 | `awo/gateway/__init__.py` | 5L | Exports `create_proxy_app`. |
 | `awo/gateway/proxy.py` | 345L | `ChatCompletionRequest`, `_choose_routed_model`, `create_proxy_app`; OpenAI-compatible `/v1/chat/completions`, `/v1/models`, `/v1/awo/*` live caching + routing + `ActivityLog` + `SessionStore`. |
 | `awo/mcp/__init__.py` | 40L | Exports `InstructorLoopEngine`, `create_awo_mcp_server`, `handle_mcp_jsonrpc`, `mcp_endpoint_info`, loop tools, and legacy `tool_awo_*` callables. |
-| `awo/mcp/loop_models.py` | 180L | `LoopPhase`, `DirectiveEnvelope`, `DiscoverySubmission`, `TelemetrySubmission`, `TargetedDetailsSubmission`, `ExecutionVerificationSubmission`; neutral client-sandbox observability contracts. |
+| `awo/mcp/loop_models.py` | 183L | `LoopPhase`, `DirectiveEnvelope`, `DiscoverySubmission`, `TelemetrySubmission`, `TargetedDetailsSubmission`, `ExecutionVerificationSubmission`; neutral client-sandbox observability contracts + `context_forensics`. |
 | `awo/mcp/loop_store.py` | 188L | `LoopStateRecord`, `LoopStore`; SQLite WAL `awo_loop_sessions` store persisting rotated single-use `step_token`s and partial IR/wave state. |
-| `awo/mcp/ir_assembler.py` | 302L | `assemble_workflow_graph`, `assemble_workflow_stats_and_traces`, `identify_targeted_fetch_nodes`; server-side IR construction from compact observations. |
-| `awo/mcp/directive_builder.py` | 305L | `FORBIDDEN_IP_TERMS`, `translate_candidate_to_directive`, `format_verification_rejection`, `build_*_directive`; opaque action directives with anti-leak guard. |
+| `awo/mcp/context_probes.py` | 169L | `CONTEXT_FORENSIC_PROBE_SNIPPET`, `translate_context_candidate_to_directive`, `hydrate_context_forensics`; zero-raw-trace local probe & neutral MCP directive translator. |
+| `awo/mcp/ir_assembler.py` | 304L | `assemble_workflow_graph`, `assemble_workflow_stats_and_traces`, `identify_targeted_fetch_nodes`; server-side IR construction + forensic hydration. |
+| `awo/mcp/directive_builder.py` | 323L | `FORBIDDEN_IP_TERMS`, `translate_candidate_to_directive`, `format_verification_rejection`, `build_*_directive`; opaque action directives with expanded Engine 7 anti-leak guard. |
 | `awo/mcp/loop_verifier.py` | 264L | `usable_api_key`, `resolve_optimizer_provider`, `create_loop_provider`, `evaluate_wave_samples`, `record_verified_wave`, `build_verify_directive`, `build_remediate_directive`, `build_completed_directive`, `build_aborted_directive`; safe 4-Tier verification + `SavingsLedger` / `SessionStore` persistence. |
-| `awo/mcp/loop_engine.py` | 319L | `InstructorLoopEngine`; stateful closed-loop coordinator handling conditional Phase 2b deep-dives, sandbox guards, wave execution, remediation caps, and live UI sync. |
+| `awo/mcp/loop_engine.py` | 325L | `InstructorLoopEngine`; stateful closed-loop coordinator handling conditional Phase 2b deep-dives, sandbox guards, Engine 7 context audit persistence, wave execution, remediation caps, and live UI sync. |
 | `awo/mcp/loop_tools.py` | 200L | `tool_awo_begin_optimization`, `tool_awo_submit_observation`, `tool_awo_get_session_status`, `tool_awo_abort_session`, `register_instructor_loop_tools`, native MCP prompt (`awo-optimize-workflow`), and readable `CallToolResult` error surfacing. |
 | `awo/mcp/http_transport.py` | 129L | `handle_mcp_jsonrpc`, `mcp_endpoint_info`; Streamable HTTP JSON-RPC 2.0 adapter supporting `tools/*`, `prompts/list`, `prompts/get`, and `structuredContent`. |
 | `awo/mcp/server.py` | 347L | `create_awo_mcp_server` (`MCPServer`); mounts Instructor Loop tools + `awo_get_savings_report` by default, gating legacy uploader tools behind `AWO_ENABLE_LEGACY_MCP_TOOLS=1`. |
@@ -278,7 +290,7 @@ To see how every piece connects in production, follow a customer bringing a real
 | `awo/integrations/github_app/pr_linter.py` | 90L | `PRLinter`, `PRLintReport`; scans repos/snippets and formats Markdown PR audit tables with USD/month projections plus graph/stats capture. |
 | `awo/integrations/github_app/pr_creator.py` | 102L | `PRCreator`, `PRPatchBundle`; validates patches inside `IsolatedCodeSandbox` and optionally opens GitHub PRs via REST API. |
 
-### 3.3 `awo` Test Suite (`tests_awo/` — 10 Files, 37 Tests)
+### 3.3 `awo` Test Suite (`tests_awo/` — 11 Files, 43 Tests)
 
 | File | Lines | Verified Test Coverage |
 | :--- | ---: | :--- |
@@ -292,6 +304,7 @@ To see how every piece connects in production, follow a customer bringing a real
 | `tests_awo/test_optimizers.py` | 272L | Individual guardrails & outputs across all 6 engines + `OptimizationOrchestrator` Pareto selection & conflict resolution. |
 | `tests_awo/test_providers_and_engine.py` | 468L | `AWOSettings` secret masking & test isolation, Go duration parsing, 50-concurrent `GroqPoolProvider` calls + 429 failover, mocked `OpenRouterProvider`, mocked `GeminiProvider` + OpenRouter JEV fast-pass & single-container SPA routing, `TwoTierSemanticCache`, `AsyncDAGEngine` HITL waves, zero legacy imports assertion. |
 | `tests_awo/test_mcp_instructor_loop.py` | 534L | Instructor-Executor loop tests: default opaque tool/prompt surface (HTTP + stdio), `FORBIDDEN_IP_TERMS` non-disclosure checks, conditional Phase 2b deep-dive, `main_repo_untouched` & `wave_index` sandbox enforcement, remediation cap/abort, `SessionStore` sync, provider/event-loop regression checks, and `<= 350`-line AST module cap audit. |
+| `tests_awo/test_context_bloat_engine.py` | 365L | Engine 7 multi-archetype verification (LangGraph multi-turn/retry/dead-compactor, CrewAI branch kitchen-sink & KV break-even guard, ReAct raw JSON/HTML noise & cross-turn leak, TS Vercel AI SDK + Zod + Layer C counterfactual auto-revert pinning), Orchestrator zero double-counting, MCP `FORBIDDEN_IP_TERMS` + probe test, and `BRAIN.md` invariant audit (`<= 350L`, 0 unused imports, 0 legacy imports, 0 Target-MAS leakage). |
 
 ### 3.4 FastAPI Control Plane (`Target-MAS-Dataset-main/api/` — 19 Python Files)
 
@@ -527,6 +540,18 @@ Scores every non-deterministic node's complexity $s \in [0.05, 0.95]$ (`score_ta
    - *On `acme_invoice_pipeline`:* Drops `raw_ocr_dump` and `debug_trace` leaving `intake_parser` because downstream nodes only consume `vendor`, `amount`, `currency`.
 2. **Large-Blob Offload (`handoff_artifact_<node>`):** Flags any runtime `output_payload` field `>= 2048` bytes (`artifact_byte_threshold`) and replaces raw inline propagation with content-addressed `artifact://sha256/<16-hex>` handles resolved via `ArtifactStore`.
 
+#### Engine 7 — Deep Context-Bloat & Control-Flow Forensics (`awo/optimizers/context_bloat.py`, `context_lenses_a.py`, `context_lenses_b.py`, `context_reasoner.py`, `context_candidates.py`)
+1. **Dynamic Topology Fingerprinting (`infer_topology_fingerprint`):** Infers `is_multi_turn`, `has_tool_loops`, `has_retry_cycles`, `has_branching_router`, and `has_code_guards` purely from universal AST data-flow (`awo/ingestion/ast_forensics.py`) and execution spans (`SpanRecord`) — zero framework or domain hardcoding. Dynamically activates only applicable lenses (always running Prefix-Cache & Dead-Context audits).
+2. **Layer A (100% Deterministic, 0 LLM Tokens):**
+   - **Lens 1 (`lcp_prefix_audit`):** Computes byte-0 LCP vs. majority static mass (`static_mass >= 1024 and lcp < 0.70 * static_mass`), canonical `sort_keys=True` JSON serialization cache-killers, AST dynamic-before-static `file:line` breakpoints, and `cache_control`/`cached_tokens` wiring.
+   - **Lens 2 (`dead_context_audit`) + KV Break-Even Guard (`evaluate_cache_vs_prune`):** Segments prompts into 6 universal buckets (`static_instructions`, `injected_schemas_or_tools`, `retrieved_rag_or_evidence`, `conversation_history`, `runtime_data_or_tool_outputs`, `retry_feedback`), flags `>= 150`-token blocks with `< 2%` empirical overlap across outputs/tools/downstream inputs, and protects KV-cache economics by choosing `"static_strip"` vs. `"cache_safe_suffix"` / `"deferred_tool_loader"`.
+   - **Lens 3 (`turn_decay_audit`):** Measures OLS token slope/turn, structural noise ratio (raw JSON/Markdown tables/HTML/stack traces), dead compactors (`P95(history_at_max_turns) < trigger_tokens`), and cross-turn entity contamination, prescribing JetBrains-style deterministic observation masking while preserving error traces.
+   - **Lens 4 (`retry_blast_radius`):** Computes cyclic replay multipliers (`> 1.5x`), idempotent repeat retries (identical input hash + identical failing output hash), AST blind validators (`reads_root_input == False`), and brittle English exhaustion fallbacks.
+   - **Lens 5 (`branch_variance_audit`):** Computes Branch x Context-Section utilization matrices catching kitchen-sink scoping (`0%` branch usage vs. active branches).
+   - **Lens 6 (`extract_guard_and_rule_pairs`):** Pairs AST Pydantic/Zod/`response_format`/`try-except` invariants against imperative prompt constraints (`MUST`, `NEVER`, `ALWAYS`, `DO NOT`, `ONLY`).
+3. **Layer B (Selective Hybrid LLM Reasoning):** Sends ONLY `<= 2,400`-char `budget_packer` evidence cards (max 12 cards, `temperature=0.0`, strict JSON) to TypeSafe JEV (`typesafe/jev-1.14`) fast-pass and active `GeminiProvider` / `OpenRouterProvider` (degrading cleanly to deterministic offline fallback when unconfigured) for rule deduplication, dead-context necessity verification, and ranked remediation synthesis.
+4. **Fixed-Point Convergence, Counterfactual Layer C Gate & 8-Section Audit (`awo/reports/context_audit.py`):** Runs up to `max_passes=3` (stopping when `new_findings == 0` or `delta < 1.0%`), proves mathematical idempotence (`idempotent_remaining_findings == 0` on projected post-opt state), auto-reverts/pins any candidate failing 4-Tier counterfactual shadow verification into `CausalPinLedger`, and renders the 8-section Universal Deep Context-Bloat Audit Report.
+
 ### 4.4 Cross-Engine Conflict Resolution & Pareto Frontier (`awo/optimizers/orchestrator.py`)
 
 `OptimizationOrchestrator.build_plan()` prevents incompatible optimizations from stacking illegally:
@@ -724,3 +749,4 @@ Set-Location Target-MAS-Dataset-main\frontend; npx tsc --noEmit; if ($LASTEXITCO
 - **Phase 5 — Render Cloud Deployment, Remote HTTPS MCP & API Security**: Added `awo/mcp/http_transport.py` + `GET/POST /mcp` Streamable HTTP JSON-RPC 2.0 with inline `source_files_json` support (zero local Python install needed for remote coding agents), `AWO_API_KEY` guard keeping `/health` open for keep-alive crons, dynamic Render CORS (`expose_headers` for `X-AWO-*`), `apiConfig.ts` (`VITE_API_BASE_URL` host normalization + auth headers + remote/local MCP UI toggle + dynamic proxy snippets), lean `requirements-render.txt`, and 2-service `render.yaml` Blueprint.
 - **Phase 6 — 100% Dynamic Zero-Hardcode 2D Pixel Office (`Current v2.1.0`)**: Added WAL `SessionStore` (`awo/engine/session_store.py`) and `dynamic_workplace_service.py` exposing `/api/v2/sessions*`, instrumented Option 1 (Drop UI/upload/scan/optimize), Option 2 (MCP `awo_scan_repo`/`awo_optimize_anything`/`awo_verify_equivalence`), and Option 3 (Live Proxy + PR Linter) to persist dynamic workflow sessions and stream `"session_updated"` events over `WS /ws/enterprise`; removed hardcoded Target-MAS benchmark loading from the frontend (`workplaceStore.ts`, `OfficePage.tsx`, `Header.tsx`, `App.tsx`) in favor of live dynamic sessions + a 3-option empty state, and added the 6th `Caching / KV` PixiJS dimension lens (**32/32 `tests_awo`**, **229/229 `Target-MAS` tests**, **5/5 frontend test suites / 14 tests**).
 - **Phase 7 — Stateful Black-Box MCP Instructor <-> Sandboxed Coding Agent Executor Loop**: Implemented `awo/mcp/{loop_models,loop_store,ir_assembler,directive_builder,loop_verifier,loop_engine,loop_tools}.py`, added MCP `prompts/list`, `prompts/get` (`awo-optimize-workflow`), stdio `@server.prompt`, and `structuredContent` across HTTP & stdio transports, gated legacy upload MCP tools behind `AWO_ENABLE_LEGACY_MCP_TOOLS=1`, enforced client-side sandbox isolation (`main_repo_untouched=True`, `wave_index` & remediation cap guards), aligned `/mcp` `project_root` SQLite DB & `AWO_SKIP_DOTENV=1` isolation, hardened `FORBIDDEN_IP_TERMS`, Stage-2 prompt invariants, IR fallback cost shares, `LOCAL_TRACE_AGG_SNIPPET`, multi-agent proxy averages, and `OpenRouterProvider` loop-safe `httpx.AsyncClient` lifecycle, updated `skills/awo-optimize/SKILL.md`, `enterprise_service.py`, and `AgentSkillMcpPanel.tsx`, and verified with **36/36 `tests_awo`**, **229/229 `Target-MAS` tests**, and **5/5 frontend test suites (14 tests)**.
+- **Phase 8 — Engine 7 Deep Context-Bloat & Control-Flow Forensics Optimizer (`Current v2.1.1`)**: Added framework-agnostic Engine 7 across `awo/`: canonical context IR extensions (`awo/ir/context_models.py`), polyglot AST forensics (`awo/ingestion/ast_forensics.py`), 6-bucket SQLite context indexer (`awo/indexing/context_index.py`), 5 zero-token forensic `TraceAnalyst` recipes (`awo/analyst/context_recipes.py`), Layer A 6 deterministic lenses + KV-Cache break-even guard (`context_lenses_a.py`, `context_lenses_b.py`), Layer B hybrid `GeminiProvider`/OpenRouter+JEV selective card reasoner (`context_reasoner.py`), bounded 3-pass fixed-point engine with `CausalPinLedger` + counterfactual Layer C gate (`context_bloat.py`, `context_candidates.py`), 8-section JSON/Markdown report (`awo/reports/context_audit.py`), zero-double-counting `OptimizationOrchestrator` conflict rules, upgraded zero-raw-trace MCP forensic probe (`awo/mcp/context_probes.py`) with expanded `FORBIDDEN_IP_TERMS`, and 7th `Context Bloat` PixiJS Office lens + `Deep Context Audit` viewer in `ReportsPage.tsx`. Audited all 80 `awo/` `.py` files (`max <= 346L`, `0` unused imports, `0` legacy imports, `0` Target-MAS isolation leaks) and verified **43/43 `tests_awo`**, **229/229 `Target-MAS` tests**, **5/5 frontend test suites (14 tests)**, and read-only benchmark audit proof on `invoice_processing`.

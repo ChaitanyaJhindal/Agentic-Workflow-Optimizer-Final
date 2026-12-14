@@ -12,6 +12,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
+from awo.indexing.context_index import extract_span_context_fields
 from awo.ingestion.shared import SKIP_DIRS, build_prompt_template, infer_provider, is_validation_name
 from awo.ir.models import AgentNode, DataEdge, ExecutionTrace, ModelConfig, SpanRecord, WorkflowGraph
 from awo.providers.base import estimate_cost_usd
@@ -87,6 +88,7 @@ def _parse_generic_row(row: Dict[str, Any], idx: int, default_wf: str) -> Tuple[
     in_payload = _pick(row, "input_payload", "input_record", "inputs", "input")
     out_payload = _pick(row, "output_payload", "output", "response", "completion", "answer", "result")
     ts = str(_pick(row, "timestamp", "created_at", "time", default=""))
+    ctx = extract_span_context_fields(row)
 
     sp = SpanRecord(
         span_id=sid,
@@ -106,6 +108,7 @@ def _parse_generic_row(row: Dict[str, Any], idx: int, default_wf: str) -> Tuple[
         prompt_text=prompt_txt,
         status=status,
         error=str(err) if err else None,
+        **ctx,
     )
     return tid, wf, sp, ts, row.get("input_record")
 
@@ -200,6 +203,9 @@ def import_generic_traces(
                 total_cost_usd=round(sum(s.cost_usd for s in spans), 8),
                 spans=spans,
                 input_record=dict(rec["in_rec"]),
+                session_id=next((s.session_id for s in spans if s.session_id), None),
+                turn_index=next((s.turn_index for s in spans if s.turn_index is not None), None),
+                branch_label=next((s.branch_label for s in spans if s.branch_label), None),
             )
         )
     return traces

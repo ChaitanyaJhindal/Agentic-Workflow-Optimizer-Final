@@ -4,7 +4,7 @@ import { useWorkplaceStore } from '../store/workplaceStore';
 
 export const ReportsPage: React.FC = () => {
   const { activeExperimentId, activeReportBundle } = useWorkplaceStore();
-  const [tab, setTab] = useState<'markdown' | 'json'>('markdown');
+  const [tab, setTab] = useState<'markdown' | 'context_audit' | 'json'>('markdown');
   const [copied, setCopied] = useState(false);
 
   if (!activeReportBundle) {
@@ -20,9 +20,15 @@ export const ReportsPage: React.FC = () => {
     );
   }
 
+  const hasContextAudit = Boolean(
+    activeReportBundle.context_audit_markdown || activeReportBundle.json_report?.context_audit
+  );
   const textToCopy =
     tab === 'markdown'
       ? activeReportBundle.markdown_report || ''
+      : tab === 'context_audit'
+      ? activeReportBundle.context_audit_markdown ||
+        JSON.stringify(activeReportBundle.json_report?.context_audit || {}, null, 2)
       : JSON.stringify(activeReportBundle.json_report, null, 2);
 
   const handleCopy = async () => {
@@ -66,6 +72,15 @@ export const ReportsPage: React.FC = () => {
           >
             <FileText size={14} /> Markdown Report
           </button>
+          {hasContextAudit && (
+            <button
+              type="button"
+              onClick={() => setTab('context_audit')}
+              className={`pixel-btn ${tab === 'context_audit' ? 'pixel-btn-primary' : ''}`}
+            >
+              <FileText size={14} /> Deep Context Audit
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setTab('json')}
@@ -110,6 +125,9 @@ export const ReportsPage: React.FC = () => {
         >
           {tab === 'markdown'
             ? activeReportBundle.markdown_report || 'Markdown report not available.'
+            : tab === 'context_audit'
+            ? activeReportBundle.context_audit_markdown ||
+              JSON.stringify(activeReportBundle.json_report?.context_audit || {}, null, 2)
             : JSON.stringify(activeReportBundle.json_report, null, 2)}
         </pre>
       </div>

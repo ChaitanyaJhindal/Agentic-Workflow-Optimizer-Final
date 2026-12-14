@@ -3,14 +3,14 @@
     "workflow_id": "inventory_replenishment",
     "workflow_name": "inventory_replenishment",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-12-12T20:05:44.674059+00:00",
+    "generated_at": "2026-12-14T19:53:45.892387+00:00",
     "traces_discovered": 30,
     "traces_processed": 30,
     "traces_failed": 0,
     "input_files": {
-      "workflow_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\inventory_replenishment\\workflow.json",
-      "workflow_context_json": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Target-MAS-Dataset-main\\Agents\\inventory_replenishment\\workflow_context.json",
-      "traces_directory": "C:\\Users\\radhi\\Desktop\\Target-MAS-Dataset-main\\Ingestion_Traces_final\\Ingestion_Traces\\inventory_replenishment",
+      "workflow_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\inventory_replenishment\\workflow.json",
+      "workflow_context_json": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Target-MAS-Dataset-main\\Agents\\inventory_replenishment\\workflow_context.json",
+      "traces_directory": "C:\\Users\\Chait\\Downloads\\Desktop\\Agentic-Workflow-Optimizer-Final\\Ingestion_Traces_final\\Ingestion_Traces\\inventory_replenishment",
       "trace_files": [
         "live_20261031_165343_trace01.json",
         "live_20261031_165418_trace02.json",
@@ -1538,28 +1538,21 @@
       },
       {
         "source": "workflow:inventory_replenishment",
-        "target": "agent:inventory_review_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:inventory_replenishment",
-        "target": "agent:demand_forecast_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:inventory_replenishment",
-        "target": "agent:supplier_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:inventory_replenishment",
         "target": "agent:inventory_intake_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:inventory_replenishment",
+        "target": "agent:stock_policy_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:inventory_replenishment",
+        "target": "agent:inventory_review_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -1573,7 +1566,14 @@
       },
       {
         "source": "workflow:inventory_replenishment",
-        "target": "agent:stock_policy_agent",
+        "target": "agent:supplier_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:inventory_replenishment",
+        "target": "agent:demand_forecast_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"

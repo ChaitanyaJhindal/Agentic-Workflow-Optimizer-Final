@@ -14,6 +14,7 @@ import uuid
 from awo.config import AWOSettings, run_coro_safely
 from awo.engine.activity_log import emit_activity
 from awo.engine.session_store import save_dynamic_session
+from awo.ir.context_models import DeepContextAuditReport
 from awo.ir.models import ExecutionTrace, OptimizationCandidate, OptimizationPlan, WorkflowGraph, WorkflowStats
 from awo.mcp.directive_builder import (
     build_discovery_directive,
@@ -52,9 +53,10 @@ from awo.mcp.loop_verifier import (
 )
 from awo.optimizers.orchestrator import OptimizationOrchestrator
 from awo.optimizers.prompt_opt import build_openrouter_reflect_fn
+from awo.reports.context_audit import render_context_audit_markdown
 from awo.sandbox.shadow_runner import ShadowSamplePair
 
-_WAVE_1_DIMS = frozenset({"data_handoff", "parallelization", "topology"})
+_WAVE_1_DIMS = frozenset({"data_handoff", "parallelization", "topology", "context_bloat"})
 DEFAULT_MAX_REMEDIATION_ATTEMPTS = 5
 
 
@@ -87,7 +89,10 @@ class InstructorLoopEngine:
         prov = create_loop_provider(provider, cfg)
         reflect_fn = build_openrouter_reflect_fn(prov) if prov is not None else None
         try:
-            return OptimizationOrchestrator().build_plan(graph, stats, traces, provider=provider, monthly_run_volume=volume, reflect_fn=reflect_fn)
+            return OptimizationOrchestrator().build_plan(
+                graph, stats, traces, provider=provider, monthly_run_volume=volume,
+                reflect_fn=reflect_fn, llm_provider=prov, use_llm_reasoning=(prov is not None),
+            )
         finally:
             if prov is not None:
                 try:
@@ -247,7 +252,8 @@ class InstructorLoopEngine:
         rec.current_wave_idx = 0
 
         emit_activity(db_path=db, session_id=rec.session_id, source="mcp_agent", stage="optimize", status="completed", title="Optimization Plan Synthesized", detail=f"{len(plan.candidates)} candidate(s) across {len(waves)} wave(s)", metrics={"candidates": len(plan.candidates), "waves": len(waves)})
-        save_dynamic_session(db_path=db, session_id=rec.session_id, workflow_id=rec.workflow_id, source="mcp_agent", provider=rec.provider, graph=rec.graph, stats=rec.stats, plan=rec.plan)
+        ctx_md = render_context_audit_markdown(DeepContextAuditReport(**plan.context_audit)) if plan.context_audit else ""
+        save_dynamic_session(db_path=db, session_id=rec.session_id, workflow_id=rec.workflow_id, source="mcp_agent", provider=rec.provider, graph=rec.graph, stats=rec.stats, plan=rec.plan, metadata={"context_audit": plan.context_audit, "context_audit_markdown": ctx_md})
 
         if not waves:
             return self._complete(rec, db, note="Workflow already meets efficiency criteria; no code changes required.")

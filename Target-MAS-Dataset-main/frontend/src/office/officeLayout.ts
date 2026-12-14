@@ -30,6 +30,7 @@ export interface DeskPlacement {
   absorbedAgents: string[];
   promptCompressedPct: number | null;
   cacheBadge: string | null;
+  contextBloatBadge: string | null;
   telemetry: AgentRuntimeTelemetry;
 }
 
@@ -184,6 +185,7 @@ export function buildOfficeLayout(params: {
       absorbedAgents: visuals.absorbedByMap.get(agent.agent_id) ?? [],
       promptCompressedPct: visuals.promptPctMap.get(agent.agent_id) ?? null,
       cacheBadge: visuals.cacheBadgeMap.get(agent.agent_id) ?? null,
+      contextBloatBadge: visuals.contextBloatBadgeMap.get(agent.agent_id) ?? null,
       telemetry: {
         ...tel,
         state: isBaseline && !tel.speech_bubble ? 'idle' : tel.state,

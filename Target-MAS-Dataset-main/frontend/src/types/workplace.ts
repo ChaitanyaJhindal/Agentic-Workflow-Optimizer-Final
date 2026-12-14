@@ -6,7 +6,8 @@ export type OptimizationDimension =
   | 'model_selection'
   | 'agent_consolidation'
   | 'prompt_optimization'
-  | 'caching';
+  | 'caching'
+  | 'context_bloat';
 
 export type AgentVisualState =
   | 'idle'
@@ -219,6 +220,8 @@ export interface ReportBundleResponse {
   markdown_report_path?: string | null;
   json_report: Record<string, any>;
   markdown_report: string;
+  context_audit?: Record<string, any> | null;
+  context_audit_markdown?: string;
   sub_reports: Record<string, any>[];
 }
 
@@ -257,5 +260,7 @@ export interface DynamicSessionBundle {
   diagnostics: Record<string, any[]>;
   verification: Record<string, any>;
   pr_markdown: string;
+  context_audit?: Record<string, any> | null;
+  context_audit_markdown?: string;
   detected_files: string[];
 }

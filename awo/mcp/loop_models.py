@@ -61,6 +61,7 @@ class AgentDiscoveryObservation(BaseModel):
     tools: List[AgentToolObservation] = Field(default_factory=list)
     input_fields: List[str] = Field(default_factory=list)
     output_fields: List[str] = Field(default_factory=list)
+    context_forensics: Dict[str, Any] = Field(default_factory=dict)
 
 
 class EdgeDiscoveryObservation(BaseModel):
@@ -103,6 +104,7 @@ class NodeTelemetryObservation(BaseModel):
     unique_prompt_count: Optional[int] = None
     unique_output_count: Optional[int] = None
     observed_models: List[str] = Field(default_factory=list)
+    context_forensics: Dict[str, Any] = Field(default_factory=dict)
 
 
 class TelemetrySubmission(BaseModel):
@@ -117,6 +119,7 @@ class TelemetrySubmission(BaseModel):
     mean_cost_usd: float = 0.0
     nodes: List[NodeTelemetryObservation] = Field(default_factory=list)
     field_stats: List[FieldByteStatObservation] = Field(default_factory=list)
+    context_forensics: Dict[str, Any] = Field(default_factory=dict)
 
 
 class TargetedNodeDetail(BaseModel):

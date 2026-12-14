@@ -244,6 +244,20 @@ export function createDeskContainer(
     container.addChild(absTxt);
   }
 
+  // Deep Context Bloat / Cache badge
+  const pill = desk.contextBloatBadge || desk.cacheBadge;
+  if (pill) {
+    const bg = desk.contextBloatBadge ? 0xb4432c : 0x2f6f8e;
+    g.rect(-46, -34, 62, 12).fill(bg).stroke({ width: 1, color: 0x1f3a2e });
+    const pillTxt = new Text({
+      text: pill.slice(0, 12),
+      style: new TextStyle({ fontFamily: 'IBM Plex Mono', fontSize: 7, fill: 0xffffff, fontWeight: '700' }),
+    });
+    pillTxt.x = -43;
+    pillTxt.y = -32;
+    container.addChild(pillTxt);
+  }
+
   container.addChildAt(g, 0);
 
   // Desk nameplate

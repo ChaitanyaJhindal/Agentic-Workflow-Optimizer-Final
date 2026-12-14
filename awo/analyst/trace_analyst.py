@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
+from awo.analyst.context_recipes import CONTEXT_RECIPES, run_context_recipe
 from awo.indexing.budget_packer import pack_trace_summary
 from awo.indexing.trace_index import TraceIndex
 from awo.providers.base import BaseLLMProvider, LLMRequest
@@ -96,12 +97,9 @@ class TraceAnalyst:
     """Zero-raw-trace SQL + Pandas Data Analyst over indexed workflow telemetry."""
 
     RECIPES = (
-        "cost_pareto",
-        "latency_bottlenecks",
-        "error_clusters",
-        "handoff_bloat",
-        "prompt_duplication_audit",
-        "stratified_samples",
+        "cost_pareto", "latency_bottlenecks", "error_clusters",
+        "handoff_bloat", "prompt_duplication_audit", "stratified_samples",
+        *CONTEXT_RECIPES,
     )
 
     def __init__(self, index: TraceIndex, workflow_id: str) -> None:
@@ -111,6 +109,8 @@ class TraceAnalyst:
     def run_recipe(self, recipe_name: str, *, top_k: int = 15) -> Dict[str, Any]:
         """Run deterministic zero-token Python telemetry recipe directly on indexed DataFrames."""
         dfs = self.index.get_dataframes(self.workflow_id)
+        if recipe_name in CONTEXT_RECIPES:
+            return run_context_recipe(dfs, recipe_name, top_k=top_k)
         df_sp = dfs["df_spans"]
         df_tr = dfs["df_traces"]
         df_nd = dfs["df_nodes"]

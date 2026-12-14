@@ -10,6 +10,7 @@ from typing import Dict, List, Optional, Tuple
 
 from awo.ingestion.correlator import _compute_critical_path
 from awo.ingestion.shared import build_prompt_template, classify_tool_purity, is_validation_name
+from awo.mcp.context_probes import hydrate_context_forensics
 from awo.ir.models import (
     AgentNode,
     DataEdge,
@@ -110,7 +111,7 @@ def assemble_workflow_graph(
             end_line=ag.end_line,
             pure_computation=all_pure,
             is_validation_gate=is_gate,
-            metadata={"has_full_prompt": bool(ag.system_prompt or (det and det.system_prompt))},
+            metadata={"has_full_prompt": bool(ag.system_prompt or (det and det.system_prompt)), "context_forensics": dict(ag.context_forensics or {})},
         )
         for dep in ag.dependencies:
             edges.append(DataEdge(source_node=dep, target_node=ag.node_id, fields_consumed=in_fields))
@@ -240,6 +241,7 @@ def assemble_workflow_stats_and_traces(
     )
 
     synthetic_traces = _synthesize_stat_traces(telemetry, graph, resolved_costs=resolved_costs)
+    hydrate_context_forensics(telemetry, graph, synthetic_traces)
     return stats, synthetic_traces
 
 

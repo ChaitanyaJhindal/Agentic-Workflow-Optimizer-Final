@@ -17,6 +17,7 @@ _DIM_TO_UI: Dict[str, str] = {
     "topology": "agent_consolidation",
     "prompt_optimization": "prompt_optimization",
     "caching": "caching",
+    "context_bloat": "context_bloat",
 }
 
 _UI_DIM_LABELS: Dict[str, str] = {
@@ -26,6 +27,7 @@ _UI_DIM_LABELS: Dict[str, str] = {
     "agent_consolidation": "Topology & Chain Consolidation",
     "prompt_optimization": "Prompt Optimization",
     "caching": "KV Prefix & Semantic Caching",
+    "context_bloat": "Deep Context Bloat & Control Flow",
 }
 
 
@@ -447,15 +449,21 @@ def build_dynamic_workplace_bundle(session: Dict[str, Any]) -> Dict[str, Any]:
         "limitations": [] if traces else ["Static code IR projection: connect live traces or Proxy API for runtime latency/token empirical calibration."],
     }
 
+    sess_meta = session.get("metadata") or {}
+    ctx_audit = sess_meta.get("context_audit") or plan.get("context_audit")
+    ctx_audit_md = str(sess_meta.get("context_audit_markdown") or "")
     md_report = _build_markdown_report(session, agents, candidates, diffs, ver)
+    sub_reports = [{"relative_path": f"deep_context_audit_{sid}.md", "markdown": ctx_audit_md}] if ctx_audit_md else []
     report_bundle = {
         "experiment_id": sid,
         "workflow_id": sid,
         "json_report_path": f"sqlite://awo_sessions/{sid}",
         "markdown_report_path": f"sqlite://awo_sessions/{sid}#markdown",
-        "json_report": {"session": summary, "graph": graph, "stats": stats, "plan": plan, "diagnostics": diagnostics, "verification": ver, "diffs": diffs},
+        "json_report": {"session": summary, "graph": graph, "stats": stats, "plan": plan, "diagnostics": diagnostics, "verification": ver, "diffs": diffs, "context_audit": ctx_audit},
         "markdown_report": md_report,
-        "sub_reports": [],
+        "context_audit": ctx_audit,
+        "context_audit_markdown": ctx_audit_md,
+        "sub_reports": sub_reports,
     }
 
     return {
@@ -475,5 +483,7 @@ def build_dynamic_workplace_bundle(session: Dict[str, Any]) -> Dict[str, Any]:
         "diagnostics": diagnostics,
         "verification": ver,
         "pr_markdown": md_report,
-        "detected_files": list((session.get("metadata") or {}).get("detected_files") or graph.get("source_files") or []),
+        "context_audit": ctx_audit,
+        "context_audit_markdown": ctx_audit_md,
+        "detected_files": list(sess_meta.get("detected_files") or graph.get("source_files") or []),
     }

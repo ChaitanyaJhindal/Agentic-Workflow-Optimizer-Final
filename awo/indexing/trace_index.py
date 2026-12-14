@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Sequence, Tuple, Union
 import pandas as pd
 
 from awo.indexing.budget_packer import minified_json, pack_field_profiles
+from awo.indexing.context_index import get_context_dataframe, index_span_context_stats, init_context_tables
 from awo.ir.models import ExecutionTrace, WorkflowGraph
 
 _DDL = """
@@ -131,6 +132,7 @@ class TraceIndex:
         self._conn = sqlite3.connect(self._db_target, check_same_thread=False)
         self._lock = threading.Lock()
         self._conn.executescript(_DDL)
+        init_context_tables(self._conn)
         self._conn.commit()
 
     def close(self) -> None:
@@ -257,6 +259,8 @@ class TraceIndex:
                         ),
                     )
             self._conn.commit()
+            index_span_context_stats(self._conn, wf_id, graph, traces)
+            self._conn.commit()
 
         return {
             "nodes": len(graph.nodes),
@@ -282,12 +286,14 @@ class TraceIndex:
             df_field_stats = pd.read_sql_query(
                 "SELECT * FROM field_stats WHERE workflow_id=?", self._conn, params=(workflow_id,)
             )
+            df_span_context = get_context_dataframe(self._conn, workflow_id)
         return {
             "df_traces": df_traces,
             "df_spans": df_spans,
             "df_nodes": df_nodes,
             "df_edges": df_edges,
             "df_field_stats": df_field_stats,
+            "df_span_context": df_span_context,
         }
 
     def schema_and_profile(self, workflow_id: str) -> str:

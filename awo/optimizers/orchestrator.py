@@ -17,11 +17,13 @@ from awo.ir.models import (
     WorkflowStats,
 )
 from awo.optimizers.caching import analyze_caching_opportunities
+from awo.optimizers.context_bloat import analyze_context_bloat
 from awo.optimizers.handoff import analyze_data_handoffs
 from awo.optimizers.model_routing import analyze_model_routing
 from awo.optimizers.parallelization import analyze_parallelization
 from awo.optimizers.prompt_opt import analyze_prompt_optimization
 from awo.optimizers.topology import analyze_topology
+from awo.providers.base import BaseLLMProvider
 
 
 def detect_plan_conflicts(candidates: List[OptimizationCandidate]) -> List[Dict[str, Any]]:
@@ -58,7 +60,7 @@ def detect_plan_conflicts(candidates: List[OptimizationCandidate]) -> List[Dict[
                         f"Node '{nid}' compiled/pruned by '{eliminated_nodes[nid]}' cannot also receive '{c.candidate_id}'.",
                         "eliminated_node_conflict",
                     )
-        if sub != "dp_chain_consolidation" and c.dimension in ("model_routing", "parallelization", "data_handoff"):
+        if sub != "dp_chain_consolidation" and c.dimension in ("model_routing", "parallelization", "data_handoff", "context_bloat"):
             seen_cons: set[str] = set()
             for nid in c.target_nodes:
                 if nid in consolidated_nodes:
@@ -71,6 +73,25 @@ def detect_plan_conflicts(candidates: List[OptimizationCandidate]) -> List[Dict[
                             f"Node '{nid}' consolidated by '{cons_id}' conflicts with '{c.candidate_id}'.",
                             "consolidation_overlap",
                         )
+
+    by_id = {c.candidate_id: c for c in candidates}
+    ctx_cands = [c for c in candidates if c.dimension == "context_bloat"]
+    for cc in ctx_cands:
+        csub = (cc.evidence or {}).get("subtype")
+        for nid in cc.target_nodes:
+            if csub == "ctx_prefix_sabotage" and f"cache_prefix_{nid}" in by_id:
+                _link(cc.candidate_id, f"cache_prefix_{nid}", f"Empirical prefix analysis supersedes static prefix heuristic on '{nid}'.", "prefix_overlap")
+            if csub in ("ctx_rule_dedup", "ctx_branch_scope") and f"prompt_opt_{nid}" in by_id:
+                _link(cc.candidate_id, f"prompt_opt_{nid}", f"Rule/branch context pruning overlaps prompt compression on '{nid}'.", "prompt_overlap")
+            if csub in ("ctx_dead_context", "ctx_turn_masking"):
+                overlap_fields = set((cc.evidence or {}).get("overlapping_fields") or [])
+                if f"handoff_artifact_{nid}" in by_id:
+                    _link(cc.candidate_id, f"handoff_artifact_{nid}", f"Dead/masked payload overlaps artifact offload on '{nid}'.", "handoff_overlap")
+                for hc in candidates:
+                    if hc.candidate_id.startswith("handoff_proj_") and nid in hc.target_nodes:
+                        pruned = set((hc.evidence or {}).get("pruned_fields") or [])
+                        if overlap_fields & pruned:
+                            _link(cc.candidate_id, hc.candidate_id, f"Dead context overlaps handoff projection on '{nid}'.", "handoff_field_overlap")
 
     return conflicts
 
@@ -111,7 +132,7 @@ def select_pareto_candidates(candidates: List[OptimizationCandidate]) -> List[st
 
 
 class OptimizationOrchestrator:
-    """Runs all 6 AWO optimization engines and synthesizes a non-dominated ROI plan."""
+    """Runs all 7 AWO optimization engines and synthesizes a non-dominated ROI plan."""
 
     def build_plan(
         self,
@@ -122,6 +143,9 @@ class OptimizationOrchestrator:
         provider: str = "groq",
         monthly_run_volume: int = 100_000,
         reflect_fn: Optional[Callable[[str, str], str]] = None,
+        llm_provider: Optional[BaseLLMProvider] = None,
+        use_llm_reasoning: bool = True,
+        max_context_passes: int = 3,
     ) -> OptimizationPlan:
         tr_list = list(traces or [])
 
@@ -132,6 +156,16 @@ class OptimizationOrchestrator:
         all_cands.extend(analyze_prompt_optimization(graph, stats, reflect_fn=reflect_fn))
         all_cands.extend(analyze_topology(graph, stats))
         all_cands.extend(analyze_data_handoffs(graph, stats, tr_list))
+        ctx_cands, ctx_report = analyze_context_bloat(
+            graph,
+            stats,
+            tr_list,
+            provider=provider,
+            llm_provider=llm_provider,
+            use_llm_reasoning=use_llm_reasoning,
+            max_passes=max_context_passes,
+        )
+        all_cands.extend(ctx_cands)
 
         conflicts = detect_plan_conflicts(all_cands)
 
@@ -172,6 +206,7 @@ class OptimizationOrchestrator:
             pareto_candidate_ids=pareto_ids,
             conflicts=conflicts,
             estimated_total_monthly_savings_usd=monthly_sav,
+            context_audit=ctx_report.model_dump(),
             summary={
                 "total_candidates": len(all_cands),
                 "non_conflicting_candidates": len(non_conflicting),

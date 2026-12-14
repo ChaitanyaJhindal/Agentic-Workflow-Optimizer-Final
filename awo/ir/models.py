@@ -105,6 +105,14 @@ class SpanRecord(BaseModel):
     prompt_text: str = ""
     status: str = "ok"
     error: Optional[str] = None
+    messages: List[Dict[str, Any]] = Field(default_factory=list)
+    tool_schemas: List[Dict[str, Any]] = Field(default_factory=list)
+    tool_calls: List[Dict[str, Any]] = Field(default_factory=list)
+    session_id: Optional[str] = None
+    turn_index: Optional[int] = None
+    attempt_index: int = 0
+    branch_label: Optional[str] = None
+    cache_control_wired: Optional[bool] = None
 
 
 class ExecutionTrace(BaseModel):
@@ -121,6 +129,9 @@ class ExecutionTrace(BaseModel):
     spans: List[SpanRecord] = Field(default_factory=list)
     input_record: Dict[str, Any] = Field(default_factory=dict)
     final_output: Any = None
+    session_id: Optional[str] = None
+    turn_index: Optional[int] = None
+    branch_label: Optional[str] = None
 
 
 class NodeTelemetryStats(BaseModel):
@@ -162,6 +173,7 @@ class OptimizationCandidate(BaseModel):
         "prompt_optimization",
         "topology",
         "data_handoff",
+        "context_bloat",
     ]
     title: str
     description: str
@@ -188,6 +200,7 @@ class OptimizationPlan(BaseModel):
     pareto_candidate_ids: List[str] = Field(default_factory=list)
     conflicts: List[Dict[str, Any]] = Field(default_factory=list)
     estimated_total_monthly_savings_usd: float = 0.0
+    context_audit: Optional[Dict[str, Any]] = None
     summary: Dict[str, Any] = Field(default_factory=dict)
 
 

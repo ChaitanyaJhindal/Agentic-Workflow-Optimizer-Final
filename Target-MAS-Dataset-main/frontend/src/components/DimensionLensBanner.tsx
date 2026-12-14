@@ -41,6 +41,10 @@ export const DimensionLensBanner: React.FC<DimensionLensBannerProps> = ({
         const pct = Math.round(Number(c.estimated_cost_reduction_pct ?? c.estimated_reduction_pct ?? 0));
         return `${c.candidate_id} (${pct}% est. cost saving)`;
       }
+      if (activeDimension === 'context_bloat') {
+        const tok = Number(c.supporting_evidence?.estimated_tokens_saved ?? 0);
+        return `${c.candidate_id} (${tok > 0 ? `-${tok} bloat tok` : c.title})`;
+      }
       if (activeDimension === 'agent_consolidation') {
         return `${c.candidate_id} (merge ${(c.target_agents || []).join(' + ')})`;
       }

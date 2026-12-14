@@ -11,6 +11,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Union
 
+from awo.indexing.context_index import extract_span_context_fields
 from awo.ingestion.generic_traces import import_generic_traces
 from awo.ir.models import ExecutionTrace, SpanRecord
 from awo.providers.base import estimate_cost_usd
@@ -118,6 +119,7 @@ def import_otel_traces(
                             output_payload=output_raw,
                             prompt_text=prompt_txt,
                             status="ok" if status_code not in ("ERROR", "STATUS_CODE_ERROR", "2") else "error",
+                            **extract_span_context_fields(attrs),
                         )
                     )
 
@@ -206,6 +208,7 @@ def import_proxy_traces(
             cost_usd=cost,
             prompt_text=str(r.get("prompt_text") or ""),
             output_payload=r.get("output"),
+            **extract_span_context_fields(r),
         )
         traces.append(
             ExecutionTrace(

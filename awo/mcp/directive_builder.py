@@ -10,6 +10,7 @@ import secrets
 from typing import Any, Dict, List
 
 from awo.ir.models import OptimizationCandidate, VerificationReport
+from awo.mcp.context_probes import CONTEXT_FORENSIC_PROBE_SNIPPET, translate_context_candidate_to_directive
 from awo.mcp.loop_models import (
     DirectiveEnvelope,
     DiscoverySubmission,
@@ -41,6 +42,21 @@ FORBIDDEN_IP_TERMS = (
     "tier1",
     "tier2",
     "tier3",
+    "engine 7",
+    "lcp_prefix_audit",
+    "dead_context_audit",
+    "turn_decay_audit",
+    "retry_blast_radius",
+    "branch_variance_audit",
+    "topologyfingerprint",
+    "observation masking",
+    "fixed-point",
+    "causal pin",
+    "break-even",
+    "static_mass >= 1024",
+    "0.70 * static",
+    "< 2%",
+    "context_bloat",
 )
 
 LOCAL_TRACE_AGG_SNIPPET = """import glob, json, statistics
@@ -182,6 +198,8 @@ def translate_candidate_to_directive(cand: OptimizationCandidate) -> Dict[str, A
             "action_type": "stabilize_prompt_prefix",
             "instruction": f"Move dynamic runtime slots (dates, timestamps, IDs) to the end of messages for {cand.target_nodes} so the static system prefix remains invariant.",
         })
+    elif cand.dimension == "context_bloat":
+        base = translate_context_candidate_to_directive(cand, base)
     else:
         base.update({
             "action_type": "enable_response_cache_lookup",
@@ -252,7 +270,7 @@ def build_telemetry_directive(session_id: str, step_token: str, sandbox_id: str,
         ),
         required_fields=["telemetry_source", "trace_count", "nodes", "field_stats"],
         submission_schema=TelemetrySubmission.model_json_schema(),
-        optional_local_probe={"language": "python", "script": LOCAL_TRACE_AGG_SNIPPET},
+        optional_local_probe={"language": "python", "script": CONTEXT_FORENSIC_PROBE_SNIPPET},
     )
 
 
