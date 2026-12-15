@@ -91,6 +91,9 @@ class TurnDecayFinding(BaseModel):
     compactor_details: Dict[str, Any] = Field(default_factory=dict)
     cross_turn_leaks: List[Dict[str, Any]] = Field(default_factory=list)
     preserves_error_signals: bool = True
+    optimal_window_w: int = 2
+    window_recall_at_w: float = 1.0
+    window_curve: List[Dict[str, Any]] = Field(default_factory=list)
     recommended_action: str = ""
     estimated_tokens_saved_per_session: int = 0
 

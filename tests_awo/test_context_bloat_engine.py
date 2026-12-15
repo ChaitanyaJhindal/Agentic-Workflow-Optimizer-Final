@@ -12,7 +12,6 @@ from awo.analyst.trace_analyst import TraceAnalyst
 from awo.indexing.trace_index import TraceIndex
 from awo.ingestion.code_analyzer import PolyglotCodeAnalyzer
 from awo.ingestion.correlator import correlate_static_and_runtime
-from awo.ir.context_models import DeepContextAuditReport
 from awo.ir.models import ExecutionTrace, SpanRecord
 from awo.mcp.context_probes import CONTEXT_FORENSIC_PROBE_SNIPPET
 from awo.mcp.directive_builder import contains_forbidden_ip_terms

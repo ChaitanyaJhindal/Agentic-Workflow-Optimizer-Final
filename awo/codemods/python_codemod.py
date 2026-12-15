@@ -81,7 +81,7 @@ class _PythonOptimizationTransformer(cst.CSTTransformer):
         for sp in self.model_swaps:
             target_node = sp.get("node_id")
             from_m = sp.get("from_model")
-            to_m = sp.get("to_model")
+            to_m = sp.get("to_model") or sp.get("canonical_slug")
             if not to_m:
                 continue
             node_ok = (target_node is None) or (cur_fn is None) or (cur_fn == target_node)

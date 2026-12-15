@@ -79,9 +79,7 @@ def check_bernstein_pair(
             shared_symbols=war, detail=f"Read-before-write anti-dependency on shared key(s) {war}.",
         ))
 
-    raw_keys = sorted(flow_u & iv) if ordered else sorted((sh_u & iv) | (sh_v & iu))
-    if raw_keys and not ordered and not (has_sh_u and has_sh_v):
-        raw_keys = sorted((iu & sh_v) | (iv & sh_u))
+    raw_keys = sorted(flow_u & iv) if ordered else sorted((flow_u & iv) | (flow_v & iu))
     if raw_keys:
         conflicts.append(BernsteinConflict(
             node_a=u.node_id, node_b=v.node_id, conflict_kind="RAW",

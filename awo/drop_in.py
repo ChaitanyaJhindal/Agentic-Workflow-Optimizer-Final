@@ -253,6 +253,7 @@ class AWOOptimizer:
                 monthly_run_volume=monthly_run_volume,
                 llm_provider=llm_provider,
                 use_llm_reasoning=llm_provider is not None,
+                routing_db_path=act_db,
             )
             ctx_md = render_context_audit_markdown(DeepContextAuditReport(**plan.context_audit)) if plan.context_audit else ""
             _record_step(steps, sid=sid, source=source, act_db=act_db, stage="optimize", label="7-Engine Pareto Optimizer", detail=f"{len(plan.candidates)} candidates (~${plan.estimated_total_monthly_savings_usd:.2f}/mo savings)", started=t4, metrics={"candidates": len(plan.candidates), "monthly_savings_usd": round(plan.estimated_total_monthly_savings_usd, 4)})
@@ -286,6 +287,8 @@ class AWOOptimizer:
                     "question_answer": question_answer,
                     "context_audit": plan.context_audit,
                     "context_audit_markdown": ctx_md,
+                    "parallel_diagnostics": plan.parallel_diagnostics,
+                    "routing_audit": plan.routing_audit,
                 },
             )
             return {
@@ -304,6 +307,8 @@ class AWOOptimizer:
                 "diffs": diffs,
                 "context_audit": plan.context_audit,
                 "context_audit_markdown": ctx_md,
+                "parallel_diagnostics": plan.parallel_diagnostics,
+                "routing_audit": plan.routing_audit,
             }
 
     def optimize(self, inputs: DropInputs = None, **kwargs: Any) -> Dict[str, Any]:

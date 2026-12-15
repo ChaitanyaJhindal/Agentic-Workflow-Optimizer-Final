@@ -139,6 +139,15 @@ class AWOSettings(BaseSettings):
     awo_public_url: str = Field(default="")
     awo_cors_origins: str = Field(default="")
 
+    routing_objective: Literal["cost_first", "balanced_pareto", "latency_first"] = Field(default="cost_first")
+    routing_top_k: int = Field(default=5, ge=2, le=10)
+    routing_sample_count: int = Field(default=15, ge=1, le=50)
+    routing_budget_per_node_usd: float = Field(default=0.15, ge=0.01)
+    routing_hysteresis_margin: float = Field(default=0.15, ge=0.0, le=0.5)
+    routing_catalog_ttl_seconds: int = Field(default=86400, ge=60)
+    routing_latency_ceiling_ratio: float = Field(default=1.15, ge=1.0)
+    routing_require_zdr: bool = Field(default=False)
+
     explicit_groq_keys: Optional[List[str]] = Field(default=None, exclude=True)
 
     @classmethod
@@ -184,6 +193,14 @@ class AWOSettings(BaseSettings):
             "AWO_API_KEY": "awo_api_key",
             "AWO_PUBLIC_URL": "awo_public_url",
             "AWO_CORS_ORIGINS": "awo_cors_origins",
+            "AWO_ROUTING_OBJECTIVE": "routing_objective",
+            "AWO_ROUTING_TOP_K": "routing_top_k",
+            "AWO_ROUTING_SAMPLE_COUNT": "routing_sample_count",
+            "AWO_ROUTING_BUDGET_PER_NODE_USD": "routing_budget_per_node_usd",
+            "AWO_ROUTING_HYSTERESIS_MARGIN": "routing_hysteresis_margin",
+            "AWO_ROUTING_CATALOG_TTL_SECONDS": "routing_catalog_ttl_seconds",
+            "AWO_ROUTING_LATENCY_CEILING_RATIO": "routing_latency_ceiling_ratio",
+            "AWO_ROUTING_REQUIRE_ZDR": "routing_require_zdr",
         }
         for env_key, attr in env_map.items():
             val = merged.get(env_key)

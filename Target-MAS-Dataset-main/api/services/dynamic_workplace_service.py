@@ -48,9 +48,11 @@ def _effective_approved_ids(session: Dict[str, Any]) -> List[str]:
         return explicit
     plan = session.get("plan") or {}
     pareto = [str(x) for x in (plan.get("pareto_candidate_ids") or []) if x]
+    spec_ids = {str(x) for x in ((plan.get("summary") or {}).get("speculative_pareto_candidate_ids") or []) if x}
     if pareto:
-        return pareto
-    return [str(c.get("candidate_id")) for c in (plan.get("candidates") or []) if isinstance(c, dict) and c.get("candidate_id")]
+        non_spec = [cid for cid in pareto if cid not in spec_ids]
+        return non_spec or pareto
+    return [str(c.get("candidate_id")) for c in (plan.get("candidates") or []) if isinstance(c, dict) and c.get("candidate_id") and str(c.get("candidate_id")) not in spec_ids]
 
 
 def _topo_order(nodes: List[Dict[str, Any]], deps_by_id: Dict[str, List[str]]) -> List[str]:
@@ -102,7 +104,10 @@ def _adapt_candidate(cand: Dict[str, Any], approved_set: set[str]) -> Dict[str, 
             sup.setdefault("proposed_candidate_models", [to_m])
             recommended_model = str(to_m)
 
-    red_pct = float(cand.get("estimated_cost_reduction_pct") or cand.get("estimated_token_reduction_pct") or cand.get("estimated_latency_reduction_pct") or 0.0)
+    cost_pct = float(cand.get("estimated_cost_reduction_pct") or 0.0)
+    tok_pct = float(cand.get("estimated_token_reduction_pct") or 0.0)
+    lat_pct = float(cand.get("estimated_latency_reduction_pct") or 0.0)
+    red_pct = next((v for v in (cost_pct, tok_pct, lat_pct) if v > 0.0), cost_pct or tok_pct or lat_pct)
     risk = str(cand.get("risk_level") or "low").lower()
     tier = "Tier 1" if risk == "low" else ("Tier 2" if risk == "medium" else "Tier 3")
     cid = str(cand.get("candidate_id") or "")
@@ -195,7 +200,9 @@ def _build_markdown_report(session: Dict[str, Any], agents: List[Dict[str, Any]]
     if cands:
         lines.extend(["## Proposed Optimization Candidates", "| Dimension | Target Agents | Title | Est. $/1k Runs | Risk |", "| :--- | :--- | :--- | ---: | :--- |"])
         for c in cands[:20]:
-            lines.append(f"| `{c['dimension']}` | `{', '.join(c['target_agents']) or 'workflow'}` | {c['title']} | ${c['estimated_savings_usd_per_1k_runs']:.4f} | `{c['risk_level']}` |")
+            sav_v = float(c["estimated_savings_usd_per_1k_runs"] or 0.0)
+            sav_str = f"+${abs(sav_v):.4f} *(latency trade-off)*" if sav_v < 0 else f"${sav_v:.4f}"
+            lines.append(f"| `{c['dimension']}` | `{', '.join(c['target_agents']) or 'workflow'}` | {c['title']} | {sav_str} | `{c['risk_level']}` |")
     return "\n".join(lines)
 
 

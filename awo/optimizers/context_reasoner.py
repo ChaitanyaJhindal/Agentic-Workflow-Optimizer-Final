@@ -227,12 +227,22 @@ def verify_dead_context_blocks(
                 )
             )
         else:
-            v_str = "SAFE_TO_STRIP" if f.utilization_ratio == 0.0 else "COMPRESS_TO_GLOSSARY"
-            saved = f.tokens if v_str == "SAFE_TO_STRIP" else int(f.tokens * 0.7)
+            lbl_low = f.block_label.lower()
+            is_policy = f.bucket == "static_instructions" or any(
+                h in lbl_low for h in ("policy", "safety", "guard", "rule", "compliance", "constraint")
+            )
+            if is_policy:
+                v_str = "CAUSALLY_REQUIRED"
+                saved = 0
+                conf = 0.78
+            else:
+                v_str = "SAFE_TO_STRIP" if f.utilization_ratio == 0.0 else "COMPRESS_TO_GLOSSARY"
+                saved = f.tokens if v_str == "SAFE_TO_STRIP" else int(f.tokens * 0.7)
+                conf = 0.84 if f.cache_break_even_passed else 0.76
             verdicts.append(
                 SemanticDeadContextVerdict(
                     block_id=f.block_id, node_id=f.node_id, verdict=v_str,  # type: ignore[arg-type]
-                    estimated_tokens_saved=saved, confidence=0.84 if f.cache_break_even_passed else 0.76,
+                    estimated_tokens_saved=saved, confidence=conf,
                     rationale=f.rationale, judged_by="deterministic_fallback",
                 )
             )

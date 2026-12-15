@@ -205,6 +205,7 @@ class OptimizationPlan(BaseModel):
     estimated_total_monthly_savings_usd: float = 0.0
     context_audit: Optional[Dict[str, Any]] = None
     parallel_diagnostics: Optional[Dict[str, Any]] = None
+    routing_audit: Optional[Dict[str, Any]] = None
     summary: Dict[str, Any] = Field(default_factory=dict)
 
 
@@ -223,5 +224,9 @@ class VerificationReport(BaseModel):
     cost_delta_pct: float = 0.0
     cost_ci95: List[float] = Field(default_factory=lambda: [0.0, 0.0])
     token_delta_pct: float = 0.0
+    tier0_pass_ci95_low: float = 0.0
+    decision_flip_rate_ci95_high: float = 1.0
+    clustered_bootstrap_used: bool = False
+    cluster_count: int = 0
     pareto_optimal: bool = False
     failures: List[str] = Field(default_factory=list)

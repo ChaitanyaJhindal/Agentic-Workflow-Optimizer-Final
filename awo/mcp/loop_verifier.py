@@ -14,6 +14,7 @@ from awo.engine.session_store import SessionStore, attach_verification_to_sessio
 from awo.evaluation.gate import VerificationGate, build_openrouter_judge_callable
 from awo.ir.models import VerificationReport
 from awo.mcp.directive_builder import sanitize_outbound_text
+from awo.mcp.routing_probes import confirm_verified_routing_pins
 from awo.mcp.loop_models import DirectiveEnvelope, ExecutionVerificationSubmission, LoopPhase
 from awo.mcp.loop_store import LoopStateRecord
 from awo.providers.base import BaseLLMProvider, GeminiConfigError, OpenRouterConfigError, create_provider
@@ -175,6 +176,7 @@ def record_verified_wave(
         store.update_approved_candidates(rec.session_id, approved)
     finally:
         store.close()
+    confirm_verified_routing_pins(db, rec.workflow_id, rec.waves, rec.current_wave_idx, rep)
 
 
 def build_verify_directive(rec: LoopStateRecord, token: str) -> DirectiveEnvelope:

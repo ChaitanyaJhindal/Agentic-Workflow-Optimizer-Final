@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Dict, List
 
 from awo.ir.models import OptimizationCandidate, WorkflowGraph, WorkflowStats
-from awo.ir.parallel_models import ParallelismDiagnostics
+from awo.ir.parallel_models import IntraNodeParallelOpportunity, ParallelismDiagnostics
 from awo.optimizers.parallel_cpm import evaluate_rate_limit_and_kv_guard
 from awo.optimizers.parallel_graph import resolve_node_purity_status
 
@@ -49,6 +49,24 @@ def build_intra_node_candidates(
             if "kv_cold_start_risk" in rl_warn.warning:
                 diagnostics.kv_cold_start_warnings.append(rl_warn.warning)
             risk = "medium" if (ptype == "nested_pool_explosion" or rl_warn.escalated_risk) else "low"
+            cap_val = min(int(raw.get("bounded_max_concurrency") or max_concurrency), 8)
+            diagnostics.intra_node_findings.append(
+                IntraNodeParallelOpportunity(
+                    finding_id=cid,
+                    node_id=n.node_id,
+                    pattern_type=ptype,  # type: ignore[arg-type]
+                    source_file=str(raw.get("source_file") or n.source_file),
+                    start_line=int(raw.get("start_line") or n.start_line),
+                    end_line=int(raw.get("end_line") or n.end_line),
+                    call_names=list(raw.get("call_names") or []),
+                    loop_var=str(raw.get("loop_var") or ""),
+                    iterable_expr=str(raw.get("iterable_expr") or ""),
+                    bounded_max_concurrency=cap_val,
+                    estimated_saved_ms=round(est_ms, 2),
+                    confidence=float(raw.get("confidence") or 0.82),
+                    rationale=str(raw.get("rationale") or ""),
+                )
+            )
             candidates.append(
                 OptimizationCandidate(
                     candidate_id=cid,

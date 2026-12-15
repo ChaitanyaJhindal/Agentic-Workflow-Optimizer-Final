@@ -96,6 +96,7 @@ class InstructorLoopEngine:
             return OptimizationOrchestrator().build_plan(
                 graph, stats, traces, provider=provider, monthly_run_volume=volume,
                 reflect_fn=reflect_fn, llm_provider=prov, use_llm_reasoning=(prov is not None),
+                routing_db_path=self._db_path(),
             )
         finally:
             if prov is not None:

@@ -19,6 +19,7 @@ from awo.providers.cache import TwoTierSemanticCache
 class ShadowSamplePair(BaseModel):
     sample_id: str
     node_id: str
+    cluster_id: Optional[str] = None
     baseline_output: Any
     optimized_output: Any
     baseline_latency_ms: float = 0.0
@@ -66,6 +67,8 @@ class ShadowReplayRunner:
         async def _run_one(idx: int, item: Dict[str, Any]) -> ShadowSamplePair:
             sid = str(item.get("sample_id") or f"s_{idx}")
             nid = str(item.get("node_id") or "node")
+            cid_raw = item.get("cluster_id") or item.get("session_id") or item.get("trace_id")
+            cid = str(cid_raw) if cid_raw else None
             raw_msgs = list(item.get("messages") or [])
             if not raw_msgs:
                 sys_p = system_prompt_override or str(item.get("system_prompt") or "")
@@ -94,6 +97,7 @@ class ShadowReplayRunner:
                         return ShadowSamplePair(
                             sample_id=sid,
                             node_id=nid,
+                            cluster_id=cid,
                             baseline_output=item.get("baseline_output"),
                             optimized_output=cached_resp.content,
                             baseline_latency_ms=float(item.get("baseline_latency_ms") or 0.0),
@@ -111,6 +115,7 @@ class ShadowReplayRunner:
                     return ShadowSamplePair(
                         sample_id=sid,
                         node_id=nid,
+                        cluster_id=cid,
                         baseline_output=item.get("baseline_output"),
                         optimized_output=resp.content,
                         baseline_latency_ms=float(item.get("baseline_latency_ms") or 0.0),
@@ -125,6 +130,7 @@ class ShadowReplayRunner:
                     return ShadowSamplePair(
                         sample_id=sid,
                         node_id=nid,
+                        cluster_id=cid,
                         baseline_output=item.get("baseline_output"),
                         optimized_output=None,
                         baseline_latency_ms=float(item.get("baseline_latency_ms") or 0.0),

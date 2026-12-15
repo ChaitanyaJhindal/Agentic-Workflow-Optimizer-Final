@@ -9,7 +9,6 @@ savings logged directly into `SavingsLedger`.
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-import re
 import time
 import uuid
 from typing import Any, Dict, List, Optional
@@ -21,6 +20,9 @@ from awo.billing.savings_ledger import SavingsLedger
 from awo.config import AWOSettings
 from awo.engine.activity_log import emit_activity
 from awo.engine.session_store import record_proxy_session_call
+from awo.gateway.runtime_router import RuntimeModelRouter, choose_routed_model as _choose_routed_model
+
+__all__ = ["ChatCompletionRequest", "_choose_routed_model", "create_proxy_app"]
 from awo.providers.base import (
     MODEL_PRICING_CATALOG,
     BaseLLMProvider,
@@ -28,18 +30,8 @@ from awo.providers.base import (
     ProviderError,
     create_provider,
     estimate_cost_usd,
-    estimate_messages_tokens,
 )
 from awo.providers.cache import TwoTierSemanticCache
-
-_SIMPLE_PROXY_RE = re.compile(
-    r"\b(extract|parse|classify|categorize|json|schema|boolean|format|summarize|tag|validate)\b",
-    re.IGNORECASE,
-)
-_HARD_PROXY_RE = re.compile(
-    r"\b(architect|prove|theorem|deep\s+analysis|legal\s+opinion|complex\s+refactor)\b",
-    re.IGNORECASE,
-)
 
 
 class ChatCompletionRequest(BaseModel):
@@ -50,47 +42,6 @@ class ChatCompletionRequest(BaseModel):
     tools: Optional[List[Dict[str, Any]]] = None
     response_format: Optional[Dict[str, Any]] = None
     stream: bool = False
-
-
-def _choose_routed_model(
-    requested_model: str,
-    messages: List[Dict[str, Any]],
-    *,
-    provider_name: str,
-    policy: str,
-    has_tools: bool,
-) -> tuple[str, str]:
-    """Return `(selected_model, reason)` without altering semantics on complex/hard prompts."""
-    if policy == "passthrough" or has_tools:
-        return requested_model, "passthrough"
-
-    joined = " ".join(str(m.get("content") or "") for m in messages)
-    est_tok = estimate_messages_tokens(messages)
-    simple_hits = len(_SIMPLE_PROXY_RE.findall(joined))
-    hard_hits = len(_HARD_PROXY_RE.findall(joined))
-
-    is_simple = (hard_hits == 0 and est_tok <= 1800) and (simple_hits > 0 or policy == "aggressive" or est_tok <= 400)
-    if not is_simple:
-        return requested_model, "keep_requested_complex"
-
-    candidates = sorted(
-        [
-            m
-            for m in MODEL_PRICING_CATALOG.values()
-            if m.provider == provider_name and m.reasoning_tier == "light" and m.actively_hosted
-        ],
-        key=lambda m: m.input_price_per_million_usd + m.output_price_per_million_usd,
-    )
-    if not candidates:
-        return requested_model, "no_light_tier_in_catalog"
-
-    target = candidates[0]
-    cur_spec = MODEL_PRICING_CATALOG.get(requested_model)
-    cur_rate = (cur_spec.input_price_per_million_usd + cur_spec.output_price_per_million_usd) if cur_spec else 0.50
-    tgt_rate = target.input_price_per_million_usd + target.output_price_per_million_usd
-    if target.model_id != requested_model and tgt_rate < cur_rate * 0.85:
-        return target.model_id, f"complexity_routed:{target.model_id}"
-    return requested_model, "already_cost_optimal"
 
 
 def create_proxy_app(
@@ -113,33 +64,31 @@ def create_proxy_app(
         else None
     )
     eff_ledger = ledger or SavingsLedger(db_path=db_path)
+    router = RuntimeModelRouter(db_path=db_path, settings=cfg)
 
     @asynccontextmanager
     async def _lifespan(app_inst: FastAPI):
         try:
             yield
         finally:
+            for res in (app_inst.state.cache, app_inst.state.ledger, app_inst.state.router):
+                if res is not None:
+                    try:
+                        res.close()
+                    except Exception:
+                        pass
             if app_inst.state.provider is not None:
                 try:
                     await app_inst.state.provider.aclose()
                 except Exception:
                     pass
-            if app_inst.state.cache is not None:
-                try:
-                    app_inst.state.cache.close()
-                except Exception:
-                    pass
-            if app_inst.state.ledger is not None:
-                try:
-                    app_inst.state.ledger.close()
-                except Exception:
-                    pass
 
-    app = FastAPI(title="AWO Enterprise AI Optimization Proxy", version="2.0.0", lifespan=_lifespan)
+    app = FastAPI(title="AWO Enterprise AI Optimization Proxy", version="2.1.1", lifespan=_lifespan)
     app.state.settings = cfg
     app.state.provider = provider
     app.state.cache = eff_cache
     app.state.ledger = eff_ledger
+    app.state.router = router
 
     def _get_provider() -> BaseLLMProvider:
         if app.state.provider is None:
@@ -157,16 +106,7 @@ def create_proxy_app(
 
     @app.get("/v1/models")
     def list_models() -> Dict[str, Any]:
-        data = [
-            {
-                "id": m.model_id,
-                "object": "model",
-                "owned_by": m.provider,
-                "context_window": m.context_window,
-            }
-            for m in MODEL_PRICING_CATALOG.values()
-        ]
-        return {"object": "list", "data": data}
+        return {"object": "list", "data": router.list_catalog_dicts(fallback_catalog=MODEL_PRICING_CATALOG)}
 
     @app.get("/v1/awo/stats")
     def gateway_stats() -> Dict[str, Any]:
@@ -198,6 +138,8 @@ def create_proxy_app(
         x_awo_tenant: str = Header(default="default"),
         x_awo_workflow: str = Header(default="proxy_default"),
         x_awo_policy: str = Header(default="balanced"),
+        x_awo_node_id: Optional[str] = Header(default=None),
+        x_awo_zdr: Optional[str] = Header(default=None),
     ) -> Dict[str, Any]:
         if payload.stream:
             raise HTTPException(status_code=400, detail="Streaming SSE not enabled in synchronous JSON proxy mode.")
@@ -264,20 +206,34 @@ def create_proxy_app(
                     },
                 }
 
-        # 2. Dynamic Complexity Model Routing
-        routed_model, route_reason = _choose_routed_model(
-            payload.model,
-            payload.messages,
+        # 2. Arch 5 Pin-Aware Catalog Routing + 1-Hop Cascade Escalation
+        req_zdr = bool((x_awo_zdr or "").strip().lower() in ("1", "true", "yes")) or cfg.routing_require_zdr
+        route = router.resolve(
+            workflow_id=x_awo_workflow,
+            node_id=x_awo_node_id,
+            requested_model=payload.model,
+            messages=payload.messages,
             provider_name=prov.provider_name,
             policy=x_awo_policy,
             has_tools=bool(payload.tools),
+            has_structured_output=bool(payload.response_format),
+            require_zdr=req_zdr,
         )
-        req.model = routed_model
+        routed_model, route_reason = route.selected_model, route.reason
 
         try:
-            upstream_resp = await prov.complete(req)
+            upstream_resp, cascade_escalated, escalation_trigger = await router.complete_with_cascade(
+                prov,
+                req,
+                route,
+                has_tools=bool(payload.tools),
+                has_structured_output=bool(payload.response_format),
+            )
         except ProviderError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
+        if cascade_escalated and route.escalate_model:
+            routed_model = route.escalate_model
+            route_reason = f"{route_reason}|escalated:{escalation_trigger}"
 
         # 3. Store response keyed by BOTH requested model and routed model cleanly
         if eff_cache is not None and x_awo_policy != "passthrough":
@@ -295,7 +251,7 @@ def create_proxy_app(
             eff_ledger.record_saving(
                 tenant_id=x_awo_tenant,
                 workflow_id=x_awo_workflow,
-                mechanism="model_routing" if routed_model != payload.model else "prefix_discount",
+                mechanism="cascade_routing" if cascade_escalated else ("model_routing" if routed_model != payload.model else "prefix_discount"),
                 model_requested=payload.model,
                 model_routed=routed_model,
                 tokens_saved=0,
@@ -306,7 +262,8 @@ def create_proxy_app(
         response.headers["X-AWO-Cache"] = "MISS"
         response.headers["X-AWO-Model-Routed"] = routed_model
         response.headers["X-AWO-Saved-USD"] = f"{saved_usd:.8f}"
-        emit_activity(db_path=db_path, session_id=x_awo_workflow, source="proxy_api", stage="proxy_route", status="completed", title=f"Proxy Route {payload.model} -> {routed_model}", detail=route_reason, metrics={"saved_usd": round(saved_usd, 6)})
+        response.headers["X-AWO-Cascade-Escalated"] = "true" if cascade_escalated else "false"
+        emit_activity(db_path=db_path, session_id=x_awo_workflow, source="proxy_api", stage="proxy_route", status="completed", title=f"Proxy Route {payload.model} -> {routed_model}", detail=route_reason, metrics={"saved_usd": round(saved_usd, 6), "cascade_escalated": cascade_escalated})
         record_proxy_session_call(db_path=db_path, workflow_id=x_awo_workflow, requested_model=payload.model, routed_model=routed_model, cache_status="MISS", latency_ms=upstream_resp.latency_ms, prompt_tokens=upstream_resp.usage.prompt_tokens, completion_tokens=upstream_resp.usage.completion_tokens, baseline_cost_usd=baseline_cost, optimized_cost_usd=opt_cost, saved_usd=saved_usd, provider=prov.provider_name, route_reason=route_reason, response_preview=upstream_resp.content)
 
         return {
@@ -334,6 +291,8 @@ def create_proxy_app(
                 "cached": False,
                 "route_reason": route_reason,
                 "routed_model": routed_model,
+                "cascade_escalated": cascade_escalated,
+                "escalation_trigger": escalation_trigger,
                 "slot_id": upstream_resp.slot_id,
                 "prefix_hit": prefix_hit,
                 "baseline_cost_usd": baseline_cost,

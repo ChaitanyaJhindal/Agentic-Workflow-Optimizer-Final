@@ -26,8 +26,18 @@ from awo.providers.base import (
 from awo.providers.groq_pool import parse_duration_seconds
 
 
+def apply_openrouter_routing_suffix(model_id: str, suffix: str = "") -> str:
+    """Safely append `:nitro` (speed) or `:floor` (price) suffix when not already present."""
+    clean = str(model_id or "").strip()
+    if not suffix or not clean or clean.endswith((":nitro", ":floor", ":free", ":online")):
+        return clean
+    if suffix in (":nitro", ":floor"):
+        return f"{clean}{suffix}"
+    return clean
+
+
 class OpenRouterProvider(BaseLLMProvider):
-    """Async OpenRouter provider supporting model routing prefs, prompt caching headers, and cost accounting."""
+    """Async OpenRouter provider supporting model routing prefs, native fallback arrays, prompt caching, and cost accounting."""
 
     provider_name = "openrouter"
 
@@ -84,6 +94,17 @@ class OpenRouterProvider(BaseLLMProvider):
                 "role": "system",
                 "content": [{"type": "text", "text": msgs[0]["content"], "cache_control": request.cache_control}],
             }
+        extra = dict(request.extra_body or {})
+        routing_suffix = str(extra.pop("awo_routing_suffix", "") or "")
+        model_id = apply_openrouter_routing_suffix(model_id, routing_suffix)
+        req_prov_prefs = extra.pop("provider", None)
+        merged_prov = dict(self.provider_prefs)
+        if isinstance(req_prov_prefs, dict):
+            merged_prov.update(req_prov_prefs)
+        if extra.pop("zdr", False) or merged_prov.get("zdr"):
+            merged_prov["zdr"] = True
+            merged_prov.setdefault("data_collection", "deny")
+
         payload: Dict[str, Any] = {
             "model": model_id,
             "messages": msgs,
@@ -95,10 +116,13 @@ class OpenRouterProvider(BaseLLMProvider):
             payload["tools"] = request.tools
         if request.response_format:
             payload["response_format"] = request.response_format
-        if self.provider_prefs:
-            payload["provider"] = self.provider_prefs
-        if request.extra_body:
-            payload.update(request.extra_body)
+        if merged_prov:
+            payload["provider"] = merged_prov
+        fallback_models = extra.pop("models", None)
+        if isinstance(fallback_models, list) and len(fallback_models) >= 1:
+            payload["models"] = [apply_openrouter_routing_suffix(str(m), routing_suffix) for m in fallback_models[:4]]
+        if extra:
+            payload.update(extra)
 
         headers = {
             "Authorization": f"Bearer {self._api_key}",

@@ -27,8 +27,58 @@ _IO_CALL_HINTS = (
 )
 
 
+_HTTP_CLIENT_HINTS = (
+    "requests", "httpx", "aiohttp", "client", "session", "http", "api",
+    "web", "url", "rest", "fetch", "db", "redis", "cache", "s3", "storage",
+)
+
+
 def _names_in_node(node: ast.AST) -> Set[str]:
     return {s.id for s in ast.walk(node) if isinstance(s, ast.Name)}
+
+
+def _assigned_names_in_stmt(stmt: ast.AST) -> Set[str]:
+    out: Set[str] = set()
+    for sub in ast.walk(stmt):
+        if isinstance(sub, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+            tgts = sub.targets if isinstance(sub, ast.Assign) else [sub.target]
+            for t in tgts:
+                for n in ast.walk(t):
+                    if isinstance(n, ast.Name):
+                        out.add(n.id)
+    return out
+
+
+def _has_loop_carried_dependency(loop_node: ast.For | ast.AsyncFor) -> bool:
+    """Detect variables read before assignment or updated in-place across loop iterations."""
+    target_vars = _names_in_node(loop_node.target)
+    all_assigned: Set[str] = set()
+    for st in loop_node.body:
+        all_assigned.update(_assigned_names_in_stmt(st))
+    all_assigned -= target_vars
+    if not all_assigned:
+        return False
+
+    for inner in ast.walk(loop_node):
+        if isinstance(inner, ast.AugAssign) and isinstance(inner.target, ast.Name):
+            if inner.target.id not in target_vars:
+                return True
+
+    def_before_use: Set[str] = set()
+    for st in loop_node.body:
+        if isinstance(st, (ast.Assign, ast.AnnAssign)) and st.value is not None:
+            rhs_reads = _names_in_node(st.value)
+            if (rhs_reads & all_assigned) - def_before_use:
+                return True
+            def_before_use.update(_assigned_names_in_stmt(st) - target_vars)
+        else:
+            st_assigned = _assigned_names_in_stmt(st) - target_vars
+            st_reads = _names_in_node(st) - st_assigned
+            if (st_reads & all_assigned) - def_before_use:
+                return True
+            if isinstance(st, (ast.Assign, ast.AnnAssign, ast.AugAssign)) and st_assigned & _names_in_node(getattr(st, "value", st)):
+                return True
+    return False
 
 
 def _is_io_or_llm_call(call_node: ast.Call, *, awaited: bool = False) -> Tuple[bool, str]:
@@ -39,11 +89,14 @@ def _is_io_or_llm_call(call_node: ast.Call, *, awaited: bool = False) -> Tuple[b
     tail = low.split(".")[-1]
     if tail in _SAFE_PY_BUILTINS or tail in {"append", "extend", "strip", "split", "join", "items", "keys", "values"}:
         return False, cname
+    if isinstance(call_node.func, ast.Attribute) and call_node.func.attr in ("get", "post", "put", "delete", "patch"):
+        recv = low.rsplit(".", 1)[0]
+        if awaited or any(h in recv for h in _HTTP_CLIENT_HINTS):
+            return True, cname
+        return False, cname
     if awaited:
         return True, cname
     if any(h in tail for h in _IO_CALL_HINTS) or any(h in low for h in ("client.", "requests.", "httpx.", "db.", "vector.", "http.")):
-        return True, cname
-    if isinstance(call_node.func, ast.Attribute) and call_node.func.attr in ("get", "post"):
         return True, cname
     return False, cname
 
@@ -81,16 +134,14 @@ def scan_intra_node_python(fn: ast.FunctionDef | ast.AsyncFunctionDef, rel: str,
                 )
 
     for sub in ast.walk(fn):
-        if not isinstance(sub, ast.For) or not isinstance(sub.target, ast.Name):
+        if not isinstance(sub, (ast.For, ast.AsyncFor)) or not isinstance(sub.target, ast.Name):
             continue
         awaited_calls = {id(inner.value) for inner in ast.walk(sub) if isinstance(inner, ast.Await) and isinstance(inner.value, ast.Call)}
         calls_in_loop: List[str] = []
         loop_impure = False
-        scalar_writes: Set[str] = set()
+        has_loop_dep = _has_loop_carried_dependency(sub)
         for inner in ast.walk(sub):
-            if isinstance(inner, ast.AugAssign) and isinstance(inner.target, ast.Name):
-                scalar_writes.add(inner.target.id)
-            elif isinstance(inner, ast.Call):
+            if isinstance(inner, ast.Call):
                 is_io, cn = _is_io_or_llm_call(inner, awaited=(id(inner) in awaited_calls))
                 if is_io:
                     calls_in_loop.append(cn)
@@ -100,7 +151,7 @@ def scan_intra_node_python(fn: ast.FunctionDef | ast.AsyncFunctionDef, rel: str,
                     )
                     if not is_llm_sdk and classify_purity_tri_state(cn) == "known_impure":
                         loop_impure = True
-        if calls_in_loop and not scalar_writes and not loop_impure:
+        if calls_in_loop and not has_loop_dep and not loop_impure:
             iter_txt = call_dotted_name(sub.iter)[:60]
             _emit(
                 "sequential_for_loop", sub, sorted(set(calls_in_loop)),

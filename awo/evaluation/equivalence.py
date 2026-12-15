@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
@@ -17,42 +18,14 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
 _DECISION_HINTS: Tuple[str, ...] = (
-    "status",
-    "approved",
-    "passed",
-    "required",
-    "risk",
-    "severity",
-    "priority",
-    "decision",
-    "tier",
-    "valid",
-    "eligible",
-    "recommendation",
-    "verdict",
-    "action",
+    "status", "approved", "passed", "required", "risk", "severity",
+    "priority", "decision", "tier", "valid", "eligible", "recommendation", "verdict", "action",
 )
 _NON_DECISION_NAMES: Set[str] = {
-    "id",
-    "timestamp",
-    "created_at",
-    "updated_at",
-    "run_id",
-    "trace_id",
-    "sku",
-    "email",
-    "url",
-    "phone",
+    "id", "timestamp", "created_at", "updated_at", "run_id", "trace_id", "sku", "email", "url", "phone",
 }
 _NON_DECISION_SUFFIXES: Tuple[str, ...] = (
-    "_id",
-    "_ids",
-    "_code",
-    "_key",
-    "_hash",
-    "_uuid",
-    "_timestamp",
-    "_date",
+    "_id", "_ids", "_code", "_key", "_hash", "_uuid", "_timestamp", "_date",
 )
 _ID_RE = re.compile(r"^[A-Z]{2,6}[-_]\d+[A-Z0-9_-]*$")
 _UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
@@ -165,6 +138,12 @@ def compute_tier1_equivalence(
             if abs(float(vb) - float(vo)) <= numeric_tolerance * max(1.0, abs(float(vb))):
                 num_ok += 1
 
+    for k in sorted((kb - ko) | (ko - kb)):
+        val_m = fb[k] if k in kb else fo[k]
+        if _is_decision_leaf(k, val_m, exp_set):
+            dec_tot += 1
+            flips += 1
+
     parts = [key_f1]
     if dec_tot > 0:
         parts.append(dec_ok / dec_tot)
@@ -246,15 +225,85 @@ def evaluate_swap_consistent_pair(
     }
 
 
+def _binom_pmf_log(k: int, n: int, p: float) -> float:
+    return math.lgamma(n + 1) - math.lgamma(k + 1) - math.lgamma(n - k + 1) + k * math.log(p) + (n - k) * math.log(1.0 - p)
+
+
+def _binom_cdf(k: int, n: int, p: float) -> float:
+    if p <= 0.0:
+        return 1.0 if k >= 0 else 0.0
+    if p >= 1.0:
+        return 1.0 if k >= n else 0.0
+    return sum(math.exp(_binom_pmf_log(i, n, p)) for i in range(0, min(k, n) + 1))
+
+
+def clopper_pearson_ci(successes: int, trials: int, *, alpha: float = 0.05) -> Tuple[float, float]:
+    """Exact two-sided (1-alpha) Clopper-Pearson binomial confidence interval via stdlib bisection."""
+    if trials <= 0:
+        return (0.0, 1.0)
+    k = max(0, min(trials, int(successes)))
+    half = alpha / 2.0
+    if k == 0:
+        lo = 0.0
+    elif k == trials:
+        lo = half ** (1.0 / trials)
+    else:
+        a, b = 0.0, k / trials
+        for _ in range(50):
+            mid = 0.5 * (a + b)
+            p_ge = sum(math.exp(_binom_pmf_log(i, trials, mid)) for i in range(k, trials + 1)) if mid > 0.0 else 0.0
+            if p_ge < half:
+                a = mid
+            else:
+                b = mid
+        lo = 0.5 * (a + b)
+
+    if k == trials:
+        hi = 1.0
+    elif k == 0:
+        hi = 1.0 - (half ** (1.0 / trials))
+    else:
+        a, b = k / trials, 1.0
+        for _ in range(50):
+            mid = 0.5 * (a + b)
+            if _binom_cdf(k, trials, mid) > half:
+                a = mid
+            else:
+                b = mid
+        hi = 0.5 * (a + b)
+    return (round(max(0.0, lo), 4), round(min(1.0, hi), 4))
+
+
+def clopper_pearson_upper_error(failures: int, trials: int, *, alpha: float = 0.05) -> float:
+    """Exact one-sided (1-alpha) Clopper-Pearson upper bound on failure probability."""
+    if trials <= 0:
+        return 1.0
+    f = max(0, min(trials, int(failures)))
+    if f == trials:
+        return 1.0
+    if f == 0:
+        return round(min(1.0, 1.0 - (alpha ** (1.0 / trials))), 4)
+    a, b = f / trials, 1.0
+    for _ in range(50):
+        mid = 0.5 * (a + b)
+        if _binom_cdf(f, trials, mid) > alpha:
+            a = mid
+        else:
+            b = mid
+    return round(min(1.0, 0.5 * (a + b)), 4)
+
+
 def paired_bootstrap_ci(
     baseline_values: Sequence[float],
     optimized_values: Sequence[float],
     *,
     n_bootstrap: int = 1000,
     seed: int = 42,
+    cluster_ids: Optional[Sequence[str]] = None,
 ) -> Tuple[float, List[float]]:
     """
-    Compute mean % reduction `(base - opt) / base * 100` and paired bootstrap 95% CI `[low, high]`.
+    Compute mean % reduction `(base - opt) / base * 100` and paired (or clustered)
+    bootstrap 95% CI `[low, high]`.
     """
     if not baseline_values or len(baseline_values) != len(optimized_values):
         return 0.0, [0.0, 0.0]
@@ -272,6 +321,21 @@ def paired_bootstrap_ci(
 
     rng = np.random.default_rng(seed)
     n = len(base_arr)
+    if cluster_ids is not None and len(cluster_ids) == n:
+        c_map: Dict[str, List[int]] = {}
+        for i, cid in enumerate(cluster_ids):
+            c_map.setdefault(str(cid), []).append(i)
+        if 2 <= len(c_map) < n:
+            g_b = np.asarray([float(np.sum(base_arr[idxs])) for idxs in c_map.values()], dtype=float)
+            g_o = np.asarray([float(np.sum(opt_arr[idxs])) for idxs in c_map.values()], dtype=float)
+            idx_g = rng.integers(0, len(c_map), size=(n_bootstrap, len(c_map)))
+            tot_b = np.sum(g_b[idx_g], axis=1)
+            tot_o = np.sum(g_o[idx_g], axis=1)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                pct_samples = np.where(tot_b > 0, ((tot_b - tot_o) / tot_b) * 100.0, 0.0)
+            low, high = np.percentile(pct_samples, [2.5, 97.5])
+            return round(point_pct, 2), [round(float(low), 2), round(float(high), 2)]
+
     idx = rng.integers(0, n, size=(n_bootstrap, n))
     b_res = np.mean(base_arr[idx], axis=1)
     o_res = np.mean(opt_arr[idx], axis=1)

@@ -62,8 +62,8 @@ def render_context_audit_markdown(report: DeepContextAuditReport) -> str:
             leak_note = f"{len(tf.cross_turn_leaks)} cross-turn entity leak(s)" if tf.cross_turn_leaks else "0 leaks"
             lines.append(
                 f"- **`{tf.node_id}`**: `{tf.tokens_per_turn_slope:.0f}` tok/turn slope | "
-                f"Noise Ratio `{tf.structural_noise_ratio*100:.1f}%` | Dead Compactor: `{tf.dead_compactor_detected}` | "
-                f"{leak_note} | Errors Preserved: `{tf.preserves_error_signals}` — *{tf.recommended_action}*"
+                f"Noise Ratio `{tf.structural_noise_ratio*100:.1f}%` | Optimal Window `W*={tf.optimal_window_w}` (`{tf.window_recall_at_w*100:.0f}%` recall) | "
+                f"Dead Compactor: `{tf.dead_compactor_detected}` | {leak_note} | Errors Preserved: `{tf.preserves_error_signals}` — *{tf.recommended_action}*"
             )
     else:
         lines.append("- Not applicable or zero multi-turn decay / cross-turn contamination detected.")

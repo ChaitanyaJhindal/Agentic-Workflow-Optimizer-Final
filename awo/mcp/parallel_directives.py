@@ -100,9 +100,11 @@ def hydrate_parallel_forensics(
     telemetry: TelemetrySubmission,
     graph: WorkflowGraph,
 ) -> None:
-    """Attach neutral local pass-rate and interval-overlap summaries onto `parallel_forensics`."""
+    """Attach neutral local pass-rate, per-pair overlaps, and interval-overlap summaries onto `parallel_forensics`."""
     nmap = graph.node_map()
-    global_ov = (telemetry.context_forensics or {}).get("telemetry_overlap_ratio")
+    global_cf = telemetry.context_forensics or {}
+    global_ov = global_cf.get("telemetry_overlap_ratio")
+    global_pairs = global_cf.get("pair_overlaps") or {}
     for nt in telemetry.nodes:
         if nt.node_id not in nmap:
             continue
@@ -114,3 +116,5 @@ def hydrate_parallel_forensics(
         ov = cf.get("telemetry_overlap_ratio", global_ov)
         if ov is not None:
             pf["telemetry_overlap_ratio"] = float(ov)
+        if isinstance(global_pairs, dict) and global_pairs:
+            pf["pair_overlaps"] = dict(global_pairs)

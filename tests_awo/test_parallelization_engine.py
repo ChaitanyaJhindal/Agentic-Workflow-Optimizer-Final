@@ -472,3 +472,95 @@ def test_archetype_10_async_loop_safety_orchestrator_pareto_kv_mcp_and_real_benc
         assert p_inv.estimated_total_monthly_savings_usd > 0.0
         assert p_inv.parallel_diagnostics is not None
         assert p_inv.summary["counts_by_dimension"].get("parallelization", 0) >= 1
+
+
+def test_track_a_and_p0_safety_regressions(tmp_path: Path) -> None:
+    """Verify every Track A Engine 3 fix + P0 safety fix across Gate, Cache, Prompt, Topology, Handoff & Context."""
+    from awo.evaluation.equivalence import compute_tier1_equivalence
+    from awo.ingestion.shared import classify_purity_tri_state
+    from awo.optimizers import compress_prompt_preserving_invariants
+    from awo.optimizers.context_reasoner import verify_dead_context_blocks
+    from awo.optimizers.topology import analyze_topology
+    from awo.ir.context_models import DeadContextFinding
+    from awo.providers.base import LLMRequest, LLMResponse, UsageMetrics
+    from awo.providers.cache import TwoTierSemanticCache
+
+    # 1. Purity token boundaries (`compute_score`/`validate_input` pure; `open('w')` impure)
+    assert classify_purity_tri_state("compute_score") == "verified_pure"
+    assert classify_purity_tri_state("validate_input") == "verified_pure"
+    assert classify_purity_tri_state("get_book_info") == "verified_pure"
+    assert classify_purity_tri_state("postprocess_text") == "unknown_opaque"
+    assert classify_purity_tri_state("create_order") == "known_impure"
+
+    py_src = tmp_path / "cls_wf.py"
+    py_src.write_text(
+        '''from openai import OpenAI
+client = OpenAI()
+class Worker:
+    async def run(self, items):
+        summary = ""
+        for item in items:
+            summary = await client.chat.completions.create(model="openai/gpt-4o", messages=[{"role":"user","content": summary + str(item)}])
+        cfg = {"a": 1}
+        val = cfg.get("a")
+        with open("out.txt", "w") as fh:
+            fh.write(str(val))
+        return summary
+''',
+        encoding="utf-8",
+    )
+    g_cls = PolyglotCodeAnalyzer().analyze_path(py_src, workflow_id="cls_wf")
+    n_cls = g_cls.nodes[0]
+    assert n_cls.purity_status == "known_impure"  # open(..., "w") caught inside class method!
+    intra = (n_cls.metadata.get("parallel_forensics") or {}).get("intra_node") or []
+    assert not any(f["pattern_type"] == "sequential_for_loop" for f in intra)  # loop-carried `summary` blocked!
+    assert not any(f["pattern_type"] == "adjacent_independent_io" for f in intra)  # dict.get() not flagged!
+
+    # 2. Speculation blocks non-verdict payload dependencies
+    g_dep = WorkflowGraph(
+        workflow_id="spec_dep", name="spec_dep",
+        nodes=[
+            AgentNode(node_id="gate", label="gate", purity_status="verified_pure", is_validation_gate=True, output_fields=["extracted_tax"]),
+            AgentNode(node_id="next_s", label="next_s", purity_status="verified_pure", input_fields=["extracted_tax"]),
+        ],
+        edges=[DataEdge(source_node="gate", target_node="next_s", edge_kind="data_flow", fields_consumed=["extracted_tax"])],
+    )
+    tr_dep = [ExecutionTrace(trace_id=f"t{i}", workflow_id="spec_dep", spans=[SpanRecord(span_id=f"g{i}", node_id="gate", latency_ms=500.0), SpanRecord(span_id=f"n{i}", node_id="next_s", latency_ms=500.0)]) for i in range(6)]
+    c_dep = analyze_parallelization(g_dep, correlate_static_and_runtime(g_dep, tr_dep), tr_dep)
+    assert not any((c.evidence or {}).get("subtype") == "speculative_readonly_overlap" for c in c_dep)
+
+    # 3. 4-Tier Gate counts dropped decision keys as decision flips
+    eq_drop = compute_tier1_equivalence({"approved": True, "amount": 100}, {"amount": 100})
+    assert eq_drop["decision_flips"] >= 1
+
+    # 4. Semantic cache isolates tenant & numeric invoices under shared static system prompt
+    c_db = tmp_path / "sec_cache.sqlite3"
+    cache = TwoTierSemanticCache(c_db, ttl_seconds=3600, semantic_threshold=0.75)
+    try:
+        sys_long = "Policy rules reference text. " * 40
+        r_inv1 = LLMRequest(model="m", tenant_id="t1", messages=[{"role": "system", "content": sys_long}, {"role": "user", "content": "Approve invoice #101 for $500"}])
+        cache.store(r_inv1, "m", LLMResponse(content='{"approved": true}', model="m", provider="openrouter", usage=UsageMetrics(prompt_tokens=200, completion_tokens=10, total_tokens=210)))
+        r_inv2 = LLMRequest(model="m", tenant_id="t1", messages=[{"role": "system", "content": sys_long}, {"role": "user", "content": "Approve invoice #102 for $500,000"}])
+        assert cache.lookup(r_inv2, "m") is None
+        r_tenant2 = LLMRequest(model="m", tenant_id="t2", messages=r_inv1.messages)
+        assert cache.lookup(r_tenant2, "m") is None
+    finally:
+        cache.close()
+
+    # 5. Prompt compression preserves indented JSON braces & lowercase constraints
+    p_code = 'You must not drop rules.\n{\n  "k": "v"\n}\n```json\n{\n  "a": 1\n}\n```'
+    assert compress_prompt_preserving_invariants(p_code) == p_code
+
+    # 6. Topology never compiles validator nodes even with deterministic outputs
+    g_val = WorkflowGraph(workflow_id="val_t", name="val_t", nodes=[AgentNode(node_id="v_gate", label="v_gate", is_validation_gate=True, prompt=PromptTemplate(system_prompt="If amount > 100 sum threshold."))])
+    st_val = correlate_static_and_runtime(g_val, [])
+    st_val.node_stats["v_gate"] = st_val.node_stats.get("v_gate") or __import__("awo.ir.models", fromlist=["NodeTelemetryStats"]).NodeTelemetryStats(node_id="v_gate", call_count=3, output_determinism_score=1.0, mean_completion_tokens=10.0)
+    assert not any(c.candidate_id == "topo_rule_v_gate" for c in analyze_topology(g_val, st_val))
+
+    # 7. Offline Engine 7 protects static policy rules
+    v_pol, _ = verify_dead_context_blocks(
+        [DeadContextFinding(finding_id="f1", block_id="b1", node_id="v_gate", bucket="static_instructions", block_label="safety_policy", tokens=200, utilization_ratio=0.0)],
+        g_val, use_llm_reasoning=False,
+    )
+    assert v_pol[0].verdict == "CAUSALLY_REQUIRED" and v_pol[0].estimated_tokens_saved == 0
+

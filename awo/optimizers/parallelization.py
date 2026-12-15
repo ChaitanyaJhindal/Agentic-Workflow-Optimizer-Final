@@ -60,6 +60,7 @@ def _prepare_parallel_analysis(
     traces: Optional[List[ExecutionTrace]] = None,
     *,
     max_concurrency: int = 5,
+    catalog_snapshot: Optional[object] = None,
 ) -> Tuple[List[OptimizationCandidate], ParallelismDiagnostics]:
     tr_list = list(traces or [])
     diag = ParallelismDiagnostics(workflow_id=graph.workflow_id)
@@ -94,6 +95,13 @@ def _prepare_parallel_analysis(
             if ov_ratio is not None and ov_ratio >= 0.50:
                 diag.overlap_suppressed_waves.append(cand_wave)
                 continue
+            adk_groups = [
+                frozenset((nmap[nid].metadata.get("parallel_forensics") or {}).get("adk_parallel_group") or [])
+                for nid in cand_wave if nid in nmap
+            ]
+            if any(len(g) >= 2 and set(cand_wave) <= g for g in adk_groups):
+                diag.overlap_suppressed_waves.append(cand_wave)
+                continue
 
             wave_nodes = [nmap[nid] for nid in cand_wave]
             safe_group: List[AgentNode] = []
@@ -108,6 +116,13 @@ def _prepare_parallel_analysis(
                 continue
 
             group_ids = [n.node_id for n in safe_group]
+            serial_pairs = sum(
+                1 for i in range(len(group_ids)) for j in range(i + 1, len(group_ids))
+                if (group_ids[i], group_ids[j]) not in all_overlap_pairs
+            )
+            if serial_pairs == 0:
+                diag.overlap_suppressed_waves.append(group_ids)
+                continue
             base_cpm, proj_cpm, saved_ms, cpm_pct = compute_wave_cpm_delta(
                 graph, group_ids, lat_map, dag_info, already_parallel_pairs=all_overlap_pairs | ov_pairs
             )
@@ -190,7 +205,8 @@ def _prepare_parallel_analysis(
     if len(graph.nodes) >= 2 and tr_list:
         candidates.extend(
             analyze_speculative_branches(
-                graph, stats, tr_list, lat_map, diag.baseline_cpm_ms, diag
+                graph, stats, tr_list, lat_map, diag.baseline_cpm_ms, diag,
+                dag_info=dag_info, catalog_snapshot=catalog_snapshot,
             )
         )
     return candidates, diag
@@ -205,9 +221,12 @@ def analyze_parallelization(
     use_llm_reasoning: bool = True,
     max_concurrency: int = 5,
     return_diagnostics: bool = False,
+    catalog_snapshot: Optional[object] = None,
 ) -> Union[List[OptimizationCandidate], Tuple[List[OptimizationCandidate], ParallelismDiagnostics]]:
     """Synchronous Arch 6 Engine 3 analyzer (event-loop-safe via `run_coro_safely`)."""
-    candidates, diag = _prepare_parallel_analysis(graph, stats, traces, max_concurrency=max_concurrency)
+    candidates, diag = _prepare_parallel_analysis(
+        graph, stats, traces, max_concurrency=max_concurrency, catalog_snapshot=catalog_snapshot
+    )
     disambiguate_ambiguities_bounded(
         graph, candidates, diag, llm_provider=llm_provider, use_llm_reasoning=use_llm_reasoning
     )
@@ -223,9 +242,12 @@ async def analyze_parallelization_async(
     use_llm_reasoning: bool = True,
     max_concurrency: int = 5,
     return_diagnostics: bool = False,
+    catalog_snapshot: Optional[object] = None,
 ) -> Union[List[OptimizationCandidate], Tuple[List[OptimizationCandidate], ParallelismDiagnostics]]:
     """Native async Arch 6 Engine 3 analyzer safe inside active FastAPI ASGI event loops."""
-    candidates, diag = _prepare_parallel_analysis(graph, stats, traces, max_concurrency=max_concurrency)
+    candidates, diag = _prepare_parallel_analysis(
+        graph, stats, traces, max_concurrency=max_concurrency, catalog_snapshot=catalog_snapshot
+    )
     await disambiguate_ambiguities_bounded_async(
         graph, candidates, diag, llm_provider=llm_provider, use_llm_reasoning=use_llm_reasoning
     )

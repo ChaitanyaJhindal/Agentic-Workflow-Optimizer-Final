@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -20,6 +21,12 @@ from sklearn.metrics.pairwise import cosine_similarity
 from awo.providers.base import LLMRequest, LLMResponse
 
 
+_ENTITY_NUM_RE = re.compile(
+    r"(?:[A-Z]{2,8}[-_]\d+[A-Z0-9_-]*|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|#\d+|\$\s*\d[\d,]*(?:\.\d+)?|\b\d{4}-\d{2}-\d{2}\b|\b\d+(?:\.\d+)?\b)"
+)
+_NEGATION_RE = re.compile(r"\b(?:not|no|never|except|without|reject|deny|false|exclude|prohibit)\b", re.IGNORECASE)
+
+
 def canonical_prompt_text(messages: List[Dict[str, Any]]) -> str:
     """Flatten chat messages into normalized text for semantic matching."""
     parts: List[str] = []
@@ -30,8 +37,31 @@ def canonical_prompt_text(messages: List[Dict[str, Any]]) -> str:
     return "\n".join(parts).strip()
 
 
+def dynamic_user_text(messages: List[Dict[str, Any]]) -> str:
+    """Extract only dynamic non-system messages so large static prefixes never dilute cosine matching."""
+    parts = [
+        f"{str(m.get('role') or 'user')}:{m.get('content') or ''}"
+        for m in messages
+        if str(m.get("role") or "user") not in ("system", "developer")
+    ]
+    return "\n".join(parts).strip() or canonical_prompt_text(messages)
+
+
+def _entity_signature(text: str) -> Tuple[Tuple[str, ...], Tuple[str, ...]]:
+    nums_ids = tuple(sorted(m.replace(" ", "").lower() for m in _ENTITY_NUM_RE.findall(text or "")))
+    negs = tuple(sorted(m.lower() for m in _NEGATION_RE.findall(text or "")))
+    return nums_ids, negs
+
+
+def _response_format_hash(response_format: Optional[Dict[str, Any]]) -> str:
+    if not response_format:
+        return ""
+    return hashlib.sha256(json.dumps(response_format, sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")).hexdigest()[:16]
+
+
 def compute_exact_key(request: LLMRequest, model_id: str) -> str:
     payload = {
+        "tenant_id": request.tenant_id or "default",
         "model": model_id,
         "messages": request.messages,
         "tools": request.tools or [],
@@ -92,9 +122,12 @@ class TwoTierSemanticCache:
                 """
                 CREATE TABLE IF NOT EXISTS llm_cache (
                     exact_key TEXT PRIMARY KEY,
+                    tenant_id TEXT NOT NULL DEFAULT 'default',
                     model_id TEXT NOT NULL,
                     prefix_hash TEXT NOT NULL,
+                    response_format_hash TEXT NOT NULL DEFAULT '',
                     prompt_text TEXT NOT NULL,
+                    user_text TEXT NOT NULL DEFAULT '',
                     response_json TEXT NOT NULL,
                     created_at REAL NOT NULL,
                     expires_at REAL NOT NULL,
@@ -102,8 +135,16 @@ class TwoTierSemanticCache:
                 )
                 """
             )
+            cols = {r[1] for r in self._conn.execute("PRAGMA table_info(llm_cache)").fetchall()}
+            for col_name, ddl in (
+                ("tenant_id", "ALTER TABLE llm_cache ADD COLUMN tenant_id TEXT NOT NULL DEFAULT 'default'"),
+                ("response_format_hash", "ALTER TABLE llm_cache ADD COLUMN response_format_hash TEXT NOT NULL DEFAULT ''"),
+                ("user_text", "ALTER TABLE llm_cache ADD COLUMN user_text TEXT NOT NULL DEFAULT ''"),
+            ):
+                if col_name not in cols:
+                    self._conn.execute(ddl)
             self._conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_llm_cache_model_exp ON llm_cache(model_id, expires_at)"
+                "CREATE INDEX IF NOT EXISTS idx_llm_cache_model_exp ON llm_cache(model_id, tenant_id, prefix_hash, expires_at)"
             )
             self._conn.commit()
 
@@ -148,19 +189,22 @@ class TwoTierSemanticCache:
                 self.cost_saved_usd += resp.usage.estimated_cost_usd
                 return resp
 
+            tenant = request.tenant_id or "default"
+            p_hash = compute_prefix_hash(request.messages)
+            rf_hash = _response_format_hash(request.response_format)
             candidates = self._conn.execute(
                 """
-                SELECT exact_key, prompt_text, response_json
+                SELECT exact_key, CASE WHEN user_text != '' THEN user_text ELSE prompt_text END AS match_text, response_json
                 FROM llm_cache
-                WHERE model_id = ? AND expires_at > ?
+                WHERE model_id = ? AND tenant_id = ? AND prefix_hash = ? AND response_format_hash = ? AND expires_at > ?
                 ORDER BY created_at DESC
                 LIMIT ?
                 """,
-                (model_id, now, self.max_semantic_candidates),
+                (model_id, tenant, p_hash, rf_hash, now, self.max_semantic_candidates),
             ).fetchall()
 
         if candidates:
-            q_text = canonical_prompt_text(request.messages)
+            q_text = dynamic_user_text(request.messages)
             matched_row = self._best_semantic_match(q_text, candidates)
             if matched_row is not None:
                 m_key, m_json = matched_row
@@ -189,6 +233,12 @@ class TwoTierSemanticCache:
         texts = [c[1] for c in candidates]
         if not query_text.strip() or not texts:
             return None
+        q_sig = _entity_signature(query_text)
+        filtered = [c for c in candidates if _entity_signature(c[1]) == q_sig]
+        if not filtered:
+            return None
+        texts = [c[1] for c in filtered]
+        candidates = filtered
 
         if self.embed_fn is not None:
             vecs = np.array(self.embed_fn([query_text] + texts), dtype=float)
@@ -210,22 +260,26 @@ class TwoTierSemanticCache:
         if not self._is_cacheable(request) or self.ttl_seconds <= 0:
             return
         now = time.time()
+        tenant = request.tenant_id or "default"
         e_key = compute_exact_key(request, model_id)
         p_hash = compute_prefix_hash(request.messages)
+        rf_hash = _response_format_hash(request.response_format)
         p_text = canonical_prompt_text(request.messages)
+        u_text = dynamic_user_text(request.messages)
         raw_json = response.model_dump_json()
 
         with self._lock:
             self._conn.execute(
                 """
-                INSERT INTO llm_cache(exact_key, model_id, prefix_hash, prompt_text, response_json, created_at, expires_at, hit_count)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+                INSERT INTO llm_cache(exact_key, tenant_id, model_id, prefix_hash, response_format_hash, prompt_text, user_text, response_json, created_at, expires_at, hit_count)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
                 ON CONFLICT(exact_key) DO UPDATE SET
                     response_json = excluded.response_json,
+                    user_text = excluded.user_text,
                     created_at = excluded.created_at,
                     expires_at = excluded.expires_at
                 """,
-                (e_key, model_id, p_hash, p_text, raw_json, now, now + self.ttl_seconds),
+                (e_key, tenant, model_id, p_hash, rf_hash, p_text, u_text, raw_json, now, now + self.ttl_seconds),
             )
             self._conn.commit()
 

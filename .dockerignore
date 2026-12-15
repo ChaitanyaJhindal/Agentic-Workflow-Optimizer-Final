@@ -17,5 +17,4 @@ Target-MAS-Dataset-main/frontend/dist
 *.sqlite3
 *.sqlite3-journal
 *.db
-JEV_testing
 Ingestion_Traces_final

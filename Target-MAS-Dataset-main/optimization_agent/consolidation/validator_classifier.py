@@ -9,7 +9,6 @@ being consolidated with execution agents, while retaining them in the workflow.
 
 from __future__ import annotations
 
-import json
 from typing import Any, Dict, List, Optional, Set
 
 from awo.indexing.budget_packer import minified_json, pack_agent_evidence_card

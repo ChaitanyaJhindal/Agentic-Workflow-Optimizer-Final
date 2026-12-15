@@ -2,7 +2,7 @@ services:
   awo-proxy:
     build:
       context: ..
-      dockerfile: deploy/Dockerfile
+      dockerfile: Dockerfile
     ports:
       - "8100:8100"
     env_file:

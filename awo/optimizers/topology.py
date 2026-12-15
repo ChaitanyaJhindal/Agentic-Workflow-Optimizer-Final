@@ -6,13 +6,15 @@ and DP Adjacent-Chain Consolidation with Context-Window & Validation-Gate Guardr
 from __future__ import annotations
 
 import re
-from typing import Dict, List
+from typing import Dict, List, Optional
 
-from awo.ir.models import AgentNode, OptimizationCandidate, WorkflowGraph, WorkflowStats
+from awo.ir.models import AgentNode, ExecutionTrace, OptimizationCandidate, WorkflowGraph, WorkflowStats
+from awo.optimizers.agent_prune import analyze_agent_prune
+from awo.optimizers.parallel_graph import resolve_node_purity_status
 from awo.providers.base import MODEL_PRICING_CATALOG, estimate_cost_usd
 
 _RULE_HINTS = re.compile(
-    r"\b(if\s+amount\s*[<>]=?|arithmetic|regex|threshold|lookup\s+table|formula|sum|exact\s+match|rule-based)\b",
+    r"\b(?:if\s+\w+\s*[<>]=?|exact\s+arithmetic|arithmetic\s+formula|regex|lookup\s+table|exact\s+match|rule-based)\b",
     re.IGNORECASE,
 )
 _PASSTHROUGH_HINTS = re.compile(
@@ -31,18 +33,19 @@ def _node_tokens(node: AgentNode, stats: WorkflowStats) -> tuple[float, float]:
 def analyze_topology(
     graph: WorkflowGraph,
     stats: WorkflowStats,
+    traces: Optional[List[ExecutionTrace]] = None,
     *,
     max_context_fraction: float = 0.65,
 ) -> List[OptimizationCandidate]:
-    """Identify deterministic compilations, pass-through prunes, and safe DP chain consolidations."""
+    """Identify deterministic compilations, pass-through prunes, AgentPrune, and safe DP consolidations."""
     candidates: List[OptimizationCandidate] = []
     nmap = graph.node_map()
 
-    # Track outgoing & incoming adjacency
+    # Track outgoing & incoming unconditional data_flow adjacency only
     out_edges: Dict[str, List[str]] = {n.node_id: [] for n in graph.nodes}
     in_edges: Dict[str, List[str]] = {n.node_id: [] for n in graph.nodes}
     for e in graph.edges:
-        if e.source_node in nmap and e.target_node in nmap and e.source_node != e.target_node:
+        if e.edge_kind == "data_flow" and not e.conditional and e.source_node in nmap and e.target_node in nmap and e.source_node != e.target_node:
             if e.target_node not in out_edges[e.source_node]:
                 out_edges[e.source_node].append(e.target_node)
             if e.source_node not in in_edges[e.target_node]:
@@ -60,10 +63,17 @@ def analyze_topology(
         cur_model = node.model.model_id or "openai/gpt-oss-120b"
         base_1k = estimate_cost_usd(cur_model, int(p_tok), int(c_tok)) * 1000.0
 
-        is_rule_candidate = bool(_RULE_HINTS.search(sys_txt)) or (
-            ns is not None and ns.call_count >= 3 and ns.output_determinism_score >= 0.85 and c_tok <= 80
+        uniq_p = getattr(ns, "unique_prompt_count", None) if ns is not None else None
+        stat_det = (
+            ns is not None
+            and ns.call_count >= 15
+            and (uniq_p is None or uniq_p == 0 or uniq_p >= 10)
+            and ns.output_determinism_score >= 0.90
+            and c_tok <= 80
         )
-        is_passthrough = bool(_PASSTHROUGH_HINTS.search(sys_txt)) and p_tok <= 200 and c_tok <= 120
+        can_compile = (not node.is_validation_gate) and len(node.tools) == 0
+        is_rule_candidate = can_compile and (bool(_RULE_HINTS.search(sys_txt)) or stat_det)
+        is_passthrough = can_compile and bool(_PASSTHROUGH_HINTS.search(sys_txt)) and p_tok <= 200 and c_tok <= 120
 
         if is_rule_candidate:
             already_targeted.add(node.node_id)
@@ -141,7 +151,7 @@ def analyze_topology(
         buf: List[str] = []
         for aid in chain:
             ag = nmap[aid]
-            if ag.is_validation_gate or not ag.pure_computation or aid in already_targeted or ag.kind == "deterministic":
+            if ag.is_validation_gate or resolve_node_purity_status(ag) != "verified_pure" or len(ag.tools) > 0 or aid in already_targeted or ag.kind == "deterministic":
                 if len(buf) >= 2:
                     eligible_runs.append(buf)
                 buf = []
@@ -187,9 +197,16 @@ def analyze_topology(
                     grp_p = sum(_node_tokens(nmap[a], stats)[0] for a in grp)
                     grp_c = sum(_node_tokens(nmap[a], stats)[1] for a in grp)
                     saved_p = int(sum(_node_tokens(nmap[a], stats)[0] * 0.35 for a in grp[1:]))
-                    base_1k = estimate_cost_usd(first_model, int(grp_p), int(grp_c)) * 1000.0
+                    indiv_1k = sum(
+                        estimate_cost_usd(nmap[a].model.model_id or first_model, int(_node_tokens(nmap[a], stats)[0]), int(_node_tokens(nmap[a], stats)[1])) * 1000.0
+                        for a in grp
+                    )
+                    base_1k = indiv_1k
                     opt_1k = estimate_cost_usd(first_model, int(max(1.0, grp_p - saved_p)), int(grp_c)) * 1000.0
                     sav_1k = round(max(0.0, base_1k - opt_1k), 6)
+                    if indiv_1k > 0 and opt_1k >= indiv_1k * 0.98:
+                        idx = prev_i
+                        continue
                     candidates.append(
                         OptimizationCandidate(
                             candidate_id=f"topo_consolidate_{'_'.join(grp)}",
@@ -217,4 +234,5 @@ def analyze_topology(
                     )
                 idx = prev_i
 
+    candidates.extend(analyze_agent_prune(graph, stats, traces, exclude_nodes=already_targeted))
     return candidates

@@ -8,7 +8,6 @@ and reapplies the deterministic 70% context-window constraint on the generated p
 
 from __future__ import annotations
 
-import json
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from awo.indexing.budget_packer import dedupe_prompt_group, minified_json

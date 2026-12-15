@@ -44,11 +44,31 @@ def measure_wave_timestamp_overlap(
 
     if graph is not None:
         nmap = graph.node_map()
-        probe_ovs = [
-            float((nmap[nid].metadata.get("parallel_forensics") or {}).get("telemetry_overlap_ratio"))
-            for nid in wave_ids
-            if nid in nmap and (nmap[nid].metadata.get("parallel_forensics") or {}).get("telemetry_overlap_ratio") is not None
-        ]
+        pair_map: Dict[str, float] = {}
+        probe_ovs: List[float] = []
+        for nid in wave_ids:
+            if nid not in nmap:
+                continue
+            pf = nmap[nid].metadata.get("parallel_forensics") or {}
+            if isinstance(pf.get("pair_overlaps"), dict):
+                for pk, pv in pf["pair_overlaps"].items():
+                    if isinstance(pv, (int, float)):
+                        pair_map[str(pk)] = max(pair_map.get(str(pk), 0.0), float(pv))
+            if pf.get("telemetry_overlap_ratio") is not None:
+                probe_ovs.append(float(pf["telemetry_overlap_ratio"]))
+        matched_vals: List[float] = []
+        for i in range(len(wave_ids)):
+            for j in range(i + 1, len(wave_ids)):
+                a, b = wave_ids[i], wave_ids[j]
+                pk = f"{min(a, b)}||{max(a, b)}"
+                if pk in pair_map:
+                    ov_v = pair_map[pk]
+                    matched_vals.append(ov_v)
+                    if ov_v >= 0.50:
+                        already_pairs.add((a, b))
+                        already_pairs.add((b, a))
+        if matched_vals:
+            return round(sum(matched_vals) / len(matched_vals), 4), already_pairs
         if probe_ovs:
             mean_ov = round(sum(probe_ovs) / len(probe_ovs), 4)
             if mean_ov >= 0.50:
@@ -60,7 +80,7 @@ def measure_wave_timestamp_overlap(
     return None, already_pairs
 
 
-def _dag_cpm_ms(node_ids: List[str], edges: Set[Tuple[str, str]], lat_map: Dict[str, float]) -> float:
+def dag_cpm_ms(node_ids: List[str], edges: Set[Tuple[str, str]], lat_map: Dict[str, float]) -> float:
     preds: Dict[str, List[str]] = {nid: [] for nid in node_ids}
     succs: Dict[str, List[str]] = {nid: [] for nid in node_ids}
     indeg: Dict[str, int] = {nid: 0 for nid in node_ids}
@@ -82,6 +102,9 @@ def _dag_cpm_ms(node_ids: List[str], edges: Set[Tuple[str, str]], lat_map: Dict[
     for nid in topo:
         dist[nid] = max((dist.get(p, 0.0) for p in preds[nid]), default=0.0) + lat_map.get(nid, 500.0)
     return round(max(dist.values(), default=0.0), 3)
+
+
+_dag_cpm_ms = dag_cpm_ms
 
 
 def compute_wave_cpm_delta(
@@ -142,8 +165,8 @@ def compute_wave_cpm_delta(
             e_base_clean.add((u, v))
             adj_tmp[u].append(v)
 
-    base_cpm = _dag_cpm_ms(node_ids, e_base_clean, lat_map)
-    proj_cpm = _dag_cpm_ms(node_ids, e_proj & e_base_clean, lat_map)
+    base_cpm = dag_cpm_ms(node_ids, e_base_clean, lat_map)
+    proj_cpm = dag_cpm_ms(node_ids, e_proj & e_base_clean, lat_map)
     saved = max(0.0, round(base_cpm - proj_cpm, 3))
     pct = round((saved / max(1.0, base_cpm)) * 100.0, 2)
     return base_cpm, proj_cpm, saved, pct

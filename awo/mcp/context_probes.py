@@ -11,7 +11,7 @@ from typing import Any, Dict, List
 from awo.ir.models import ExecutionTrace, OptimizationCandidate, SpanRecord, WorkflowGraph
 from awo.mcp.loop_models import TelemetrySubmission
 
-CONTEXT_FORENSIC_PROBE_SNIPPET = """import glob, hashlib, json, re, statistics
+CONTEXT_FORENSIC_PROBE_SNIPPET = """import datetime, glob, hashlib, json, re, statistics
 from collections import defaultdict
 _num = lambda v: float(v) if isinstance(v, (int, float)) else 0.0
 _noise_re = re.compile(r"(?:\\{[\\s\\S]{80,}?\\}|^\\|[^\\n]+\\|\\s*$|Traceback \\(most recent)", re.MULTILINE)
@@ -20,12 +20,34 @@ stats = defaultdict(lambda: {"lat": [], "pt": [], "ct": [], "cost": [], "cache":
 fstats = defaultdict(list)
 t_cnt, ok_cnt = 0, 0
 _reject_toks = ("reject", "deny", "block", "fail", "error")
+def _p_ns(val):
+    if val is None or isinstance(val, bool) or val == "": return 0
+    if isinstance(val, (int, float)): num = float(val)
+    else:
+        try: num = float(str(val).strip())
+        except Exception:
+            try:
+                s = str(val).strip()
+                dt = datetime.datetime.fromisoformat(s[:-1] + "+00:00" if s.endswith("Z") else s)
+                if dt.tzinfo is None: dt = dt.replace(tzinfo=datetime.timezone.utc)
+                return max(0, int(dt.timestamp() * 1_000_000_000))
+            except Exception: return 0
+    if num <= 0: return 0
+    if num >= 1e17: return int(num)
+    if num >= 1e14: return int(num * 1000)
+    if num >= 1e11: return int(num * 1_000_000)
+    return int(num * 1_000_000_000)
 def _ts_ns(sp):
-    for sk, ek in (("start_time_ns", "end_time_ns"), ("startTimeUnixNano", "endTimeUnixNano")):
-        if sp.get(sk) and sp.get(ek):
-            return int(sp[sk]), int(sp[ek])
-    return 0, 0
-ov_ratios = []
+    s_v = next((sp[k] for k in ("start_time_ns", "startTimeUnixNano", "start_ns", "start_time", "started_at", "start_ts") if sp.get(k) not in (None, "")), None)
+    e_v = next((sp[k] for k in ("end_time_ns", "endTimeUnixNano", "end_ns", "end_time", "ended_at", "completed_at", "end_ts") if sp.get(k) not in (None, "")), None)
+    s_ns, e_ns = _p_ns(s_v), _p_ns(e_v)
+    if s_ns == 0 and e_ns == 0:
+        os_ = next((sp[k] for k in ("start_offset_ms", "start_ms") if sp.get(k) is not None), None)
+        oe_ = next((sp[k] for k in ("end_offset_ms", "end_ms") if sp.get(k) is not None), None)
+        if isinstance(os_, (int, float)) and os_ >= 0: s_ns = int((1000.0 + float(os_)) * 1_000_000)
+        if isinstance(oe_, (int, float)) and oe_ >= 0: e_ns = int((1000.0 + float(oe_)) * 1_000_000)
+    return (s_ns, e_ns) if (s_ns > 0 and e_ns > s_ns) else (0, 0)
+ov_ratios, pair_ovs = [], defaultdict(list)
 for fp in files:
     try:
         raw = open(fp, encoding="utf-8", errors="replace").read().strip()
@@ -92,7 +114,10 @@ for fp in files:
                 if iv_list[i][0] != iv_list[j][0]:
                     inter = max(0, min(iv_list[i][2], iv_list[j][2]) - max(iv_list[i][1], iv_list[j][1]))
                     den = max(1, min(iv_list[i][2] - iv_list[i][1], iv_list[j][2] - iv_list[j][1]))
-                    ov_ratios.append(min(1.0, inter / den))
+                    ov = min(1.0, inter / den)
+                    ov_ratios.append(ov)
+                    a, b = iv_list[i][0], iv_list[j][0]
+                    pair_ovs[f"{min(a, b)}||{max(a, b)}"].append(ov)
 def _lcp(arr):
     if len(arr) < 2:
         return len(arr[0]) // 4 if arr else 0
@@ -106,7 +131,9 @@ nodes = []
 for k, v in stats.items():
     nodes.append({"node_id": k, "call_count": len(v["lat"]), "mean_latency_ms": statistics.mean(v["lat"]) if v["lat"] else 0.0, "p50_latency_ms": _pct(v["lat"], 0.5), "p95_latency_ms": _pct(v["lat"], 0.95), "mean_prompt_tokens": statistics.mean(v["pt"]) if v["pt"] else 0.0, "mean_completion_tokens": statistics.mean(v["ct"]) if v["ct"] else 0.0, "mean_cost_usd": statistics.mean(v["cost"]) if v["cost"] else 0.0, "cached_tokens_avg": statistics.mean(v["cache"]) if v["cache"] else 0.0, "error_count": v["errs"], "unique_prompt_count": len(v["prompts"]), "unique_output_count": len(v["outs"]), "observed_models": sorted(v["models"]), "context_forensics": {"lcp_tokens_est": _lcp(v["streams"]), "noise_ratio_avg": round(statistics.mean(v["noise"]), 3) if v["noise"] else 0.0, "retry_count": v["retries"], "idempotent_repeats": v["idem"], "branch_counts": dict(v["branches"]), "session_turn_counts": {sk: len(tv) for sk, tv in v["turns"].items()}, "pass_count": v["passes"], "total_count": len(v["lat"])}})
 field_stats = [{"node_id": nid, "field_name": fn, "avg_bytes": round(statistics.mean(sz), 1), "max_bytes": max(sz)} for (nid, fn), sz in fstats.items() if max(sz) >= 512]
-global_cf = {"telemetry_overlap_ratio": round(statistics.mean(ov_ratios), 3)} if ov_ratios else {}
+global_cf = {}
+if ov_ratios: global_cf["telemetry_overlap_ratio"] = round(statistics.mean(ov_ratios), 3)
+if pair_ovs: global_cf["pair_overlaps"] = {pk: round(statistics.mean(vals), 3) for pk, vals in pair_ovs.items()}
 print(json.dumps({"telemetry_source": "aggregated_by_script" if t_cnt else "no_traces_available", "trace_count": t_cnt, "successful_traces": ok_cnt, "nodes": nodes, "field_stats": field_stats, "context_forensics": global_cf}, indent=2))"""
 
 

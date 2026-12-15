@@ -17,6 +17,8 @@ from typing import Any, Callable, Dict, Iterable, List, Optional
 from awo.config import run_coro_safely
 from awo.evaluation.equivalence import (
     _try_parse_json,
+    clopper_pearson_ci,
+    clopper_pearson_upper_error,
     compute_tier1_equivalence,
     compute_tier2_cosine,
     evaluate_swap_consistent_pair,
@@ -31,6 +33,8 @@ __all__ = [
     "GateThresholds",
     "VerificationGate",
     "build_openrouter_judge_callable",
+    "clopper_pearson_ci",
+    "clopper_pearson_upper_error",
     "compute_tier1_equivalence",
     "compute_tier2_cosine",
     "evaluate_swap_consistent_pair",
@@ -46,6 +50,8 @@ class GateThresholds:
     max_decision_flips: int = 0
     min_tier2_cosine: float = 0.75
     min_tier3_judge_score: Optional[float] = 0.75
+    min_tier0_ci95_low: Optional[float] = None
+    max_flip_rate_ci95_high: Optional[float] = None
 
 
 class VerificationGate:
@@ -76,6 +82,7 @@ class VerificationGate:
         l2_scores: List[float] = []
         l3_scores: List[float] = []
         flips = 0
+        flip_samples = 0
         failures: List[str] = []
 
         for p in pairs:
@@ -94,7 +101,10 @@ class VerificationGate:
                 explicit_decision_fields=explicit_decision_fields,
             )
             l1_scores.append(t1["score"])
-            flips += int(t1["decision_flips"])
+            f_i = int(t1["decision_flips"])
+            flips += f_i
+            if f_i > 0:
+                flip_samples += 1
             l2_cos = compute_tier2_cosine(p.baseline_output, p.optimized_output)
             l2_scores.append(l2_cos)
 
@@ -110,29 +120,43 @@ class VerificationGate:
                         failures.append(f"Sample '{p.sample_id}' failed Tier 3 judge swap-consistency check.")
 
         t0_rate = round(tier0_ok / len(pairs), 4)
+        t0_ci_low, _ = clopper_pearson_ci(tier0_ok, len(pairs))
+        flip_ci_high = clopper_pearson_upper_error(flip_samples, len(pairs))
         mean_l1 = round(statistics.mean(l1_scores), 4) if l1_scores else 0.0
         mean_l2 = round(statistics.mean(l2_scores), 4) if l2_scores else 0.0
         mean_l3 = round(statistics.mean(l3_scores), 4) if l3_scores else None
 
+        c_ids = [str(p.cluster_id or p.sample_id) for p in pairs]
+        distinct_c = len(set(c_ids))
+        use_clusters = any(p.cluster_id for p in pairs) and (2 <= distinct_c < len(pairs))
+        cl_arg = c_ids if use_clusters else None
+
         lat_delta, lat_ci = paired_bootstrap_ci(
             [p.baseline_latency_ms for p in pairs],
             [p.optimized_latency_ms for p in pairs],
+            cluster_ids=cl_arg,
         )
         cost_delta, cost_ci = paired_bootstrap_ci(
             [p.baseline_cost_usd for p in pairs],
             [p.optimized_cost_usd for p in pairs],
+            cluster_ids=cl_arg,
         )
         tok_delta, _ = paired_bootstrap_ci(
             [float(p.baseline_tokens) for p in pairs],
             [float(p.optimized_tokens) for p in pairs],
+            cluster_ids=cl_arg,
         )
 
         if t0_rate < th.min_tier0_pass_rate:
             failures.append(f"Tier 0 pass rate {t0_rate:.2f} < {th.min_tier0_pass_rate:.2f}")
+        if th.min_tier0_ci95_low is not None and t0_ci_low < th.min_tier0_ci95_low:
+            failures.append(f"Tier 0 Clopper-Pearson CI95 low {t0_ci_low:.4f} < {th.min_tier0_ci95_low:.4f}")
         if mean_l1 < th.min_tier1_score:
             failures.append(f"Tier 1 structural score {mean_l1:.2f} < {th.min_tier1_score:.2f}")
         if flips > th.max_decision_flips:
             failures.append(f"Tier 1 decision flips {flips} > {th.max_decision_flips}")
+        if th.max_flip_rate_ci95_high is not None and flip_ci_high > th.max_flip_rate_ci95_high:
+            failures.append(f"Flip-rate Clopper-Pearson upper {flip_ci_high:.4f} > {th.max_flip_rate_ci95_high:.4f}")
         if mean_l2 < th.min_tier2_cosine:
             failures.append(f"Tier 2 semantic cosine {mean_l2:.2f} < {th.min_tier2_cosine:.2f}")
         if mean_l3 is not None and th.min_tier3_judge_score is not None and mean_l3 < th.min_tier3_judge_score:
@@ -154,6 +178,10 @@ class VerificationGate:
             cost_delta_pct=cost_delta,
             cost_ci95=cost_ci,
             token_delta_pct=tok_delta,
+            tier0_pass_ci95_low=t0_ci_low,
+            decision_flip_rate_ci95_high=flip_ci_high,
+            clustered_bootstrap_used=use_clusters,
+            cluster_count=distinct_c,
             pareto_optimal=passed,
             failures=failures,
         )

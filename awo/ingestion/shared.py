@@ -120,20 +120,48 @@ _LLM_URL_HINTS: Tuple[str, ...] = (
 _DYNAMIC_SLOT_RE = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_\.]*)\}|\$\{([a-zA-Z_][a-zA-Z0-9_\.]*)\}")
 
 
+def _ident_tokens(name: str) -> Tuple[Set[str], str]:
+    """Split camelCase/snake_case/dotted identifiers into normalized whole tokens + underscore phrase."""
+    if not name:
+        return set(), ""
+    s = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", str(name))
+    norm = re.sub(r"[^a-z0-9]+", "_", s.lower()).strip("_")
+    tokens = {tok for tok in norm.split("_") if tok}
+    return tokens, norm
+
+
+def _matches_hint_tokens(tokens: Set[str], norm: str, hints: Tuple[str, ...], *, head_tok: str = "") -> List[str]:
+    padded = f"_{norm}_" if norm else ""
+    read_heads = {"read", "get", "fetch", "lookup", "find", "select", "search", "query"}
+    hits: List[str] = []
+    for h in hints:
+        if "_" in h:
+            if f"_{h}_" in padded:
+                hits.append(h)
+        elif h in tokens:
+            if h == "book" and head_tok in read_heads:
+                continue
+            hits.append(h)
+    return hits
+
+
 def classify_purity_tri_state(name: str) -> str:
     """Return 3-state purity: `'known_impure'`, `'verified_pure'`, or `'unknown_opaque'`."""
-    low = (name or "").lower()
-    if any(h in low for h in ALL_IMPURE_HINTS):
+    tokens, norm = _ident_tokens(name)
+    head = norm.split("_", 1)[0] if norm else ""
+    if _matches_hint_tokens(tokens, norm, ALL_IMPURE_HINTS, head_tok=head):
         return "known_impure"
-    if any(h in low for h in _PURE_HINTS):
+    if _matches_hint_tokens(tokens, norm, _PURE_HINTS):
         return "verified_pure"
     return "unknown_opaque"
 
 
 def classify_tool_purity(name: str) -> ToolSpec:
-    low = name.lower()
-    effects = [h for h in ALL_IMPURE_HINTS if h in low]
-    is_pure = len(effects) == 0 or (any(low.startswith(p) for p in _PURE_HINTS) and not effects)
+    tokens, norm = _ident_tokens(name)
+    head = norm.split("_", 1)[0] if norm else ""
+    effects = _matches_hint_tokens(tokens, norm, ALL_IMPURE_HINTS, head_tok=head)
+    pure_hits = _matches_hint_tokens(tokens, norm, _PURE_HINTS)
+    is_pure = len(effects) == 0 or (bool(pure_hits) and not effects)
     return ToolSpec(name=name, is_pure=is_pure, side_effects=effects)
 
 

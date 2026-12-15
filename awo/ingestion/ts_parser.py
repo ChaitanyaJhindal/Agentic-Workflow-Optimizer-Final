@@ -95,7 +95,8 @@ def scan_ts_file(file_path: Path, rel_path: str) -> Tuple[List[AgentNode], List[
         start_line = src[: match.start()].count("\n") + 1
         call_end = _call_statement_end(src, match.end() - 1)
         snippet = src[match.start() : call_end]
-        if fn_call.endswith(("fetch", "axios.post")) and not _TS_HTTP_LLM_HINT_RE.search(snippet):
+        is_http_llm = fn_call.endswith(("fetch", "axios.post"))
+        if is_http_llm and not _TS_HTTP_LLM_HINT_RE.search(snippet):
             continue
         model_m = _TS_MODEL_RE.search(snippet)
         model_id = model_m.group(1) if model_m else "gpt-4o-mini"
@@ -103,7 +104,12 @@ def scan_ts_file(file_path: Path, rel_path: str) -> Tuple[List[AgentNode], List[
         sys_p = sys_m.group(1) if sys_m else ""
         node_id = lg_map.get(var_name, var_name)
         fw = "vercel_ai_sdk" if "generate" in fn_call or "stream" in fn_call else infer_provider(fws, model_id)
-        mut_matches = [hm.group(0)[:48] for hm in _TS_MUTATING_RE.finditer(snippet)]
+        scan_snippet = (
+            re.sub(r"method\s*:\s*['\"`]POST['\"`]", "", snippet, flags=re.IGNORECASE)
+            if is_http_llm
+            else snippet
+        )
+        mut_matches = [hm.group(0)[:48] for hm in _TS_MUTATING_RE.finditer(scan_snippet)]
         ts_tools = [ToolSpec(name=m, is_pure=False, side_effects=[m.lower()]) for m in mut_matches[:4]]
         is_known_impure = bool(ts_tools)
         nodes.append(

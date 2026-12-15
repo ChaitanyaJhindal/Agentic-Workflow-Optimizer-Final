@@ -12,6 +12,7 @@ from typing import Any, Dict, List
 from awo.ir.models import OptimizationCandidate, VerificationReport
 from awo.mcp.context_probes import CONTEXT_FORENSIC_PROBE_SNIPPET, translate_context_candidate_to_directive
 from awo.mcp.parallel_directives import PARALLEL_SPEC_TYPES, translate_parallel_candidate_to_directive
+from awo.mcp.routing_probes import translate_routing_candidate_to_directive
 from awo.mcp.loop_models import (
     DirectiveEnvelope,
     DiscoverySubmission,
@@ -22,52 +23,18 @@ from awo.mcp.loop_models import (
 )
 
 FORBIDDEN_IP_TERMS = (
-    "frugalgpt",
-    "gepa",
-    "libcst",
-    "pareto",
-    "dp consolidation",
-    "dp_chain",
-    "purity barrier",
-    "routellm",
-    "amdahl",
-    "artifactstore",
-    "jsonpath",
-    "complexity <=",
-    "0.65 context",
-    "tier-0",
-    "tier-1",
-    "tier-2",
-    "tier-3",
-    "tier0",
-    "tier1",
-    "tier2",
-    "tier3",
-    "engine 7",
-    "lcp_prefix_audit",
-    "dead_context_audit",
-    "turn_decay_audit",
-    "retry_blast_radius",
-    "branch_variance_audit",
-    "topologyfingerprint",
-    "observation masking",
-    "fixed-point",
-    "causal pin",
-    "break-even",
-    "static_mass >= 1024",
-    "0.70 * static",
-    "< 2%",
-    "context_bloat",
-    "bernstein",
-    "tarjan",
-    "speculative_readonly_overlap",
-    "write_after_write",
-    "unknown_opaque",
-    "max_concurrency = 5",
-    "poppy",
-    "evoc2f",
-    "llmcompiler",
-    "autellix",
+    "frugalgpt", "gepa", "libcst", "pareto", "dp consolidation", "dp_chain", "purity barrier",
+    "routellm", "amdahl", "artifactstore", "jsonpath", "complexity <=", "0.65 context",
+    "tier-0", "tier-1", "tier-2", "tier-3", "tier0", "tier1", "tier2", "tier3",
+    "engine 7", "lcp_prefix_audit", "dead_context_audit", "turn_decay_audit",
+    "retry_blast_radius", "branch_variance_audit", "topologyfingerprint", "observation masking",
+    "fixed-point", "causal pin", "break-even", "static_mass >= 1024", "0.70 * static", "< 2%",
+    "context_bloat", "bernstein", "tarjan", "speculative_readonly_overlap", "write_after_write",
+    "unknown_opaque", "max_concurrency = 5", "poppy", "evoc2f", "llmcompiler", "autellix",
+    "hysteresis", "catalog_hash", "pareto_layer", "bootstrap_ci", "quantized_p50", "cascade_routing",
+    "dekoninck", "uniroute", "irt-router", "masrouter", "routing_ledger", "delta_hysteresis",
+    "routing_pin", "model_routing_ledger", "vcache", "agentprune", "clopper-pearson",
+    "clopper_pearson", "clustered_bootstrap", "optimal_window_w",
 )
 
 LOCAL_TRACE_AGG_SNIPPET = """import glob, json, statistics
@@ -148,16 +115,7 @@ def translate_candidate_to_directive(cand: OptimizationCandidate) -> Dict[str, A
         "source_files": src_files,
     }
     if stype == "model_swap":
-        base.update({
-            "action_type": "switch_model_or_fallback",
-            "from_model": first.get("from_model"),
-            "to_model": first.get("to_model"),
-            "fallback_model": first.get("cascade_fallback_model"),
-            "instruction": sanitize_outbound_text(
-                f"Update model configuration for {cand.target_nodes} from '{first.get('from_model')}' to '{first.get('to_model')}'"
-                + (f" with fallback to '{first.get('cascade_fallback_model')}' on schema/error checks." if first.get("cascade_fallback_model") else ".")
-            ),
-        })
+        base = translate_routing_candidate_to_directive(cand, base)
     elif stype == "prompt_rewrite":
         base.update({
             "action_type": "update_prompt_text",
@@ -198,6 +156,28 @@ def translate_candidate_to_directive(cand: OptimizationCandidate) -> Dict[str, A
         base.update({
             "action_type": "remove_passthrough_step",
             "instruction": f"Fold trivial formatting step {cand.target_nodes} directly into the caller serialization and remove the extra LLM call.",
+        })
+    elif stype == "jsonpath_nested_project":
+        base.update({
+            "action_type": "prune_nested_handoff_subfields",
+            "producer_node": first.get("producer_node"),
+            "consumer_node": first.get("consumer_node"),
+            "retained_subpaths": list(first.get("retained_jsonpaths") or []),
+            "pruned_subpaths": list(first.get("pruned_jsonpaths") or []),
+            "instruction": f"Filter nested payload fields between '{first.get('producer_node')}' and '{first.get('consumer_node')}', keeping only {list(first.get('retained_jsonpaths') or [])[:6]}.",
+        })
+    elif stype == "prune_spatial_edge":
+        base.update({
+            "action_type": "remove_redundant_handoff_edge",
+            "source_node": first.get("source_node"),
+            "target_node": first.get("target_node"),
+            "instruction": f"Remove redundant direct handoff connection from '{first.get('source_node')}' to '{first.get('target_node')}' because required data already flows safely downstream.",
+        })
+    elif stype == "prune_temporal_rounds":
+        base.update({
+            "action_type": "cap_repetitive_iteration_rounds",
+            "max_rounds": int(first.get("max_rounds") or 2),
+            "instruction": f"Cap repeated execution rounds on {cand.target_nodes} at {int(first.get('max_rounds') or 2)} where outputs already stabilize.",
         })
     elif stype == "prefix_canonicalize":
         base.update({

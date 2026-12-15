@@ -20,11 +20,14 @@ from awo.ir.models import (
     WorkflowStats,
 )
 from awo.ir.parallel_models import ParallelismDiagnostics, SpeculativeBranchFinding
-from awo.optimizers.parallel_cpm import measure_wave_timestamp_overlap
+from awo.optimizers.parallel_cpm import dag_cpm_ms, measure_wave_timestamp_overlap
 from awo.optimizers.parallel_graph import resolve_node_purity_status
 from awo.providers.base import BaseLLMProvider, LLMRequest, estimate_cost_usd
 
 _REJECT_TERMS = ("reject", "deny", "block", "abort", "fail", "error", "out_of_scope", "disallowed")
+_VERDICT_FIELDS = frozenset({
+    "approved", "valid", "status", "decision", "passed", "route", "verdict", "allow", "allowed", "eligible", "ok",
+})
 
 
 def _gate_pass_stats(gate_node: AgentNode, traces: List[ExecutionTrace]) -> Tuple[int, float]:
@@ -59,11 +62,21 @@ def analyze_speculative_branches(
     lat_map: Dict[str, float],
     baseline_cpm_ms: float,
     diagnostics: ParallelismDiagnostics,
+    *,
+    dag_info: Optional[Dict[str, Any]] = None,
+    catalog_snapshot: Optional[Any] = None,
 ) -> List[OptimizationCandidate]:
-    """Closed-form lossless speculative overlap (`p_hit >= 0.75`, `N >= 5`, strictly `verified_pure`, >=5% CPM)."""
+    """Closed-form lossless speculative overlap (`p_hit >= 0.75`, `N >= 5`, verified_pure, zero non-verdict payload dep, >=5% CPM)."""
     nmap = graph.node_map()
     candidates: List[OptimizationCandidate] = []
     seen_pairs: Set[Tuple[str, str]] = set()
+    node_ids = [n.node_id for n in graph.nodes]
+    fwd_edges: Set[Tuple[str, str]] = set(dag_info["fwd_edges"]) if dag_info and "fwd_edges" in dag_info else {
+        (e.source_node, e.target_node)
+        for e in graph.edges
+        if e.source_node in nmap and e.target_node in nmap and e.source_node != e.target_node
+    }
+    e_base_cpm = dag_cpm_ms(node_ids, fwd_edges, lat_map) if fwd_edges else baseline_cpm_ms
 
     for edge in graph.edges:
         if edge.edge_kind not in ("data_flow", "control_flow") or edge.source_node == edge.target_node:
@@ -74,6 +87,8 @@ def analyze_speculative_branches(
         seen_pairs.add(pair)
 
         gate_n, tgt_n = nmap[pair[0]], nmap[pair[1]]
+        if not (edge.conditional or gate_n.is_validation_gate):
+            continue
         tgt_purity = resolve_node_purity_status(tgt_n)
         pf_tgt = tgt_n.metadata.get("parallel_forensics") or {}
         has_shared_mut = bool(tgt_n.write_fields or pf_tgt.get("shared_state_writes"))
@@ -82,6 +97,16 @@ def analyze_speculative_branches(
         n_obs, p_hit = _gate_pass_stats(gate_n, traces)
         ov_pair, _ = measure_wave_timestamp_overlap([gate_n.node_id, tgt_n.node_id], traces, graph=graph)
         if ov_pair is not None and ov_pair >= 0.50:
+            continue
+        payload_deps = (
+            set(edge.fields_consumed) | (set(gate_n.output_fields) & set(tgt_n.input_fields))
+        ) - _VERDICT_FIELDS
+        if payload_deps:
+            diagnostics.speculative_findings.append(SpeculativeBranchFinding(
+                finding_id=fid, gate_node_id=gate_n.node_id, target_node_id=tgt_n.node_id,
+                observation_count=n_obs, pass_probability=p_hit, target_purity=tgt_purity,
+                accepted=False, rejection_reason=f"Target consumes non-verdict payload {sorted(payload_deps)} from gate.",
+            ))
             continue
         if tgt_purity != "verified_pure" or has_shared_mut:
             diagnostics.speculative_findings.append(SpeculativeBranchFinding(
@@ -98,10 +123,10 @@ def analyze_speculative_branches(
             ))
             continue
 
-        l_gate = lat_map.get(gate_n.node_id, 500.0)
-        l_tgt = lat_map.get(tgt_n.node_id, 500.0)
-        ev_saved_ms = round(p_hit * min(l_gate, l_tgt), 2)
-        cpm_pct = round((ev_saved_ms / max(1.0, baseline_cpm_ms)) * 100.0, 2)
+        e_spec_cpm = dag_cpm_ms(node_ids, fwd_edges - {pair}, lat_map) if pair in fwd_edges else e_base_cpm
+        raw_cpm_gain = max(0.0, e_base_cpm - e_spec_cpm)
+        ev_saved_ms = round(p_hit * raw_cpm_gain, 2)
+        cpm_pct = round((ev_saved_ms / max(1.0, max(baseline_cpm_ms, e_base_cpm))) * 100.0, 2)
         if cpm_pct < 5.0:
             diagnostics.speculative_findings.append(SpeculativeBranchFinding(
                 finding_id=fid, gate_node_id=gate_n.node_id, target_node_id=tgt_n.node_id,
@@ -112,11 +137,17 @@ def analyze_speculative_branches(
             continue
 
         ns_tgt = stats.node_stats.get(tgt_n.node_id)
-        call_cost = ns_tgt.mean_cost_usd if ns_tgt and ns_tgt.mean_cost_usd > 0 else estimate_cost_usd(
-            tgt_n.model.model_id or "openai/gpt-oss-120b",
-            int(ns_tgt.mean_prompt_tokens) if ns_tgt and ns_tgt.mean_prompt_tokens > 0 else max(150, tgt_n.prompt.estimated_prompt_tokens or 300),
-            int(ns_tgt.mean_completion_tokens) if ns_tgt and ns_tgt.mean_completion_tokens > 0 else 120,
-        )
+        p_t = int(ns_tgt.mean_prompt_tokens) if ns_tgt and ns_tgt.mean_prompt_tokens > 0 else max(150, tgt_n.prompt.estimated_prompt_tokens or 300)
+        c_t = int(ns_tgt.mean_completion_tokens) if ns_tgt and ns_tgt.mean_completion_tokens > 0 else 120
+        tgt_model_id = tgt_n.model.model_id or "openai/gpt-oss-120b"
+        call_cost = ns_tgt.mean_cost_usd if ns_tgt and ns_tgt.mean_cost_usd > 0 else 0.0
+        if call_cost <= 0 and catalog_snapshot is not None:
+            from awo.providers.openrouter_catalog import estimate_catalog_cost_per_1k
+            cat_m = next((m for m in getattr(catalog_snapshot, "models", []) if m.model_id == tgt_model_id or m.canonical_slug == tgt_model_id), None)
+            if cat_m is not None:
+                call_cost = estimate_catalog_cost_per_1k(cat_m, p_t, c_t) / 1000.0
+        if call_cost <= 0:
+            call_cost = estimate_cost_usd(tgt_model_id, p_t, c_t)
         extra_1k = round((1.0 - p_hit) * call_cost * 1000.0, 6)
         wf_cost = max(1e-9, stats.mean_cost_usd or sum(s.mean_cost_usd for s in stats.node_stats.values()) or call_cost * 2.0)
         cost_delta_pct = -round(((1.0 - p_hit) * call_cost / wf_cost) * 100.0, 2)

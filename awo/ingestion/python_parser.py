@@ -189,11 +189,13 @@ class _PythonModuleScanner:
                                     DataEdge(source_node=src, target_node=dst, edge_kind="control_flow", conditional=True)
                                 )
 
-        fn_defs = {
-            item.name: item
-            for item in tree.body
-            if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
+        fn_defs: Dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {
+            item.name: item for item in tree.body if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))
         }
+        for cls in (c for c in tree.body if isinstance(c, ast.ClassDef)):
+            for m in cls.body:
+                if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    fn_defs[f"{cls.name}.{m.name}"] = m
         callsite_nodes_by_fn: Dict[str, str] = {}
 
         for fn_name, fn_node in fn_defs.items():
@@ -265,9 +267,8 @@ class _PythonModuleScanner:
 
     def _primary_framework(self) -> str:
         for fw in (
-            "langgraph", "crewai", "pydantic_ai", "langchain", "llama_index",
-            "dspy", "autogen", "smolagents", "openrouter", "google",
-            "litellm", "anthropic", "openai", "groq",
+            "langgraph", "crewai", "pydantic_ai", "langchain", "llama_index", "dspy",
+            "autogen", "smolagents", "openrouter", "google", "litellm", "anthropic", "openai", "groq",
         ):
             if fw in self.frameworks:
                 return fw
@@ -338,9 +339,7 @@ class _PythonModuleScanner:
                 var_producer[target_var] = callsite_nodes_by_fn.get(callee, callee)
 
 
-def scan_python_file(
-    file_path: Path, rel_path: str
-) -> Tuple[List[AgentNode], List[DataEdge], Set[str], List[str]]:
+def scan_python_file(file_path: Path, rel_path: str) -> Tuple[List[AgentNode], List[DataEdge], Set[str], List[str]]:
     scanner = _PythonModuleScanner(file_path, rel_path)
     scanner.analyze()
     return scanner.nodes, scanner.edges, scanner.frameworks, scanner.warnings

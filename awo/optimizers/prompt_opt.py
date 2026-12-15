@@ -7,13 +7,14 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Callable, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import tiktoken
 
 from awo.config import run_coro_safely
 from awo.indexing.budget_packer import minified_json
-from awo.ir.models import OptimizationCandidate, WorkflowGraph, WorkflowStats
+from awo.ir.models import ExecutionTrace, OptimizationCandidate, WorkflowGraph, WorkflowStats
+from awo.optimizers.prompt_gepa import run_gepa_evolution
 from awo.providers.base import BaseLLMProvider, LLMRequest, estimate_cost_usd
 
 try:
@@ -34,7 +35,10 @@ _FILLER_PHRASES: Tuple[Tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\n{3,}"), "\n\n"),
 )
 
-_CONSTRAINT_TOKENS_RE = re.compile(r"\b(?:MUST|NEVER|ONLY|STRICT|JSON|REQUIRED)\b")
+_CONSTRAINT_TOKENS_RE = re.compile(
+    r"\b(?:must(?:\s+not)?|never|only|strict|json|required|do\s+not|forbidden|prohibited|always)\b",
+    re.IGNORECASE,
+)
 _SLOT_RE = re.compile(r"\{[a-zA-Z_][a-zA-Z0-9_\.]*\}")
 
 
@@ -49,32 +53,51 @@ def count_tokens(text: str) -> int:
 def _preserves_invariants(raw_text: str, cand_text: str, required_fields: Optional[List[str]] = None) -> bool:
     if not set(_SLOT_RE.findall(raw_text)).issubset(set(_SLOT_RE.findall(cand_text))):
         return False
-    if not set(_CONSTRAINT_TOKENS_RE.findall(raw_text)).issubset(set(_CONSTRAINT_TOKENS_RE.findall(cand_text))):
+    raw_cons = {m.lower() for m in _CONSTRAINT_TOKENS_RE.findall(raw_text)}
+    cand_cons = {m.lower() for m in _CONSTRAINT_TOKENS_RE.findall(cand_text)}
+    if not raw_cons.issubset(cand_cons):
         return False
     return not any(f not in cand_text for f in set(required_fields or []) if f in raw_text)
 
 
 def compress_prompt_preserving_invariants(text: str, required_fields: Optional[List[str]] = None) -> str:
-    """Apply lossless/structural prompt compression while keeping all slots, fields, and constraints."""
+    """Apply lossless/structural prompt compression while keeping code fences, indentation, slots & constraints."""
     if not text or not text.strip():
         return text
 
-    compressed = text
-    for pat, repl in _FILLER_PHRASES:
-        compressed = pat.sub(repl, compressed)
-
-    # Deduplicate verbatim repeated non-empty lines while keeping order
+    # Apply filler reduction & verbatim dedup ONLY to non-fenced, non-indented prose lines
     seen_lines: set[str] = set()
     clean_lines: List[str] = []
-    for line in compressed.splitlines():
+    in_fence = False
+    for line in text.splitlines():
         stripped = line.strip()
-        if not stripped:
-            if clean_lines and clean_lines[-1] != "":
-                clean_lines.append("")
+        if stripped.startswith("```"):
+            in_fence = not in_fence
+            clean_lines.append(line.rstrip())
             continue
-        if stripped not in seen_lines:
-            seen_lines.add(stripped)
-            clean_lines.append(stripped)
+        if in_fence:
+            clean_lines.append(line.rstrip())
+            continue
+        if not stripped:
+            if clean_lines and clean_lines[-1] == "":
+                continue
+            clean_lines.append("")
+            continue
+        is_indented_or_delim = line[:1] in (" ", "\t") or stripped in ("{", "}", "[", "]", "---", '"""', "'''")
+        if is_indented_or_delim:
+            clean_lines.append(line.rstrip())
+            continue
+        prose = stripped
+        for pat, repl in _FILLER_PHRASES[:-1]:
+            prose = pat.sub(repl, prose)
+        prose = prose.strip()
+        if not prose:
+            continue
+        if len(prose) < 12:
+            clean_lines.append(prose)
+        elif prose not in seen_lines:
+            seen_lines.add(prose)
+            clean_lines.append(prose)
     compressed = "\n".join(clean_lines).strip()
 
     # Invariant safety check: revert if any dynamic slot, constraint keyword, or field was dropped
@@ -84,11 +107,15 @@ def compress_prompt_preserving_invariants(text: str, required_fields: Optional[L
 def analyze_prompt_optimization(
     graph: WorkflowGraph,
     stats: WorkflowStats,
+    traces: Optional[List[ExecutionTrace]] = None,
     *,
-    reflect_fn: Optional[Callable[[str, str], str]] = None,
+    reflect_fn: Optional[Callable[..., str]] = None,
+    eval_fn: Optional[Callable[[str, str, Dict[str, Any]], float]] = None,
+    max_generations: int = 3,
 ) -> List[OptimizationCandidate]:
-    """Compress verbose prompts structurally (and optionally via GEPA-Lite reflection)."""
+    """Compress verbose prompts structurally and evolve via Trace-Guided GEPA Pareto optimization."""
     candidates: List[OptimizationCandidate] = []
+    tr_list = list(traces or [])
 
     for node in graph.nodes:
         raw_prompt = (node.prompt.system_prompt or "").strip()
@@ -99,26 +126,23 @@ def analyze_prompt_optimization(
             continue
 
         req_fields = list(node.output_fields) + list(node.prompt.output_schema_fields)
-        opt_prompt = compress_prompt_preserving_invariants(raw_prompt, required_fields=req_fields)
-        if reflect_fn is not None:
-            pre_tokens = count_tokens(opt_prompt)
-            stage1_ratio = (orig_tokens - pre_tokens) / max(1, orig_tokens)
-            skip_thresh = getattr(reflect_fn, "_skip_if_stage1_ratio", None)
-            if skip_thresh is None or stage1_ratio < float(skip_thresh):
-                try:
-                    reflected = (reflect_fn(node.node_id, opt_prompt) or "").strip()
-                    if (
-                        reflected
-                        and count_tokens(reflected) < count_tokens(opt_prompt)
-                        and _preserves_invariants(raw_prompt, reflected, req_fields)
-                    ):
-                        opt_prompt = reflected
-                except Exception:
-                    pass
+        opt_prompt, gepa_meta = run_gepa_evolution(
+            node.node_id,
+            raw_prompt,
+            req_fields,
+            tr_list,
+            compress_fn=compress_prompt_preserving_invariants,
+            invariant_fn=_preserves_invariants,
+            token_fn=count_tokens,
+            reflect_fn=reflect_fn,
+            eval_fn=eval_fn,
+            max_generations=max_generations,
+        )
 
         new_tokens = count_tokens(opt_prompt)
         saved_tokens = orig_tokens - new_tokens
-        if saved_tokens < 4 or opt_prompt == raw_prompt:
+        quality_gain = float(gepa_meta.get("eval_score_delta") or 0.0)
+        if (saved_tokens < 4 and quality_gain < 0.08) or opt_prompt == raw_prompt:
             continue
 
         ns = stats.node_stats.get(node.node_id)
@@ -165,6 +189,7 @@ def analyze_prompt_optimization(
                     "optimized_tokens": new_tokens,
                     "tokens_saved_per_call": saved_tokens,
                     "optimized_prompt_preview": opt_prompt[:180],
+                    "gepa": gepa_meta,
                 },
             )
         )
@@ -177,25 +202,32 @@ def build_openrouter_reflect_fn(
     *,
     model: Optional[str] = None,
     skip_if_stage1_ratio: float = 0.30,
-) -> Callable[[str, str], str]:
+) -> Callable[..., str]:
     """
-    2-Stage GEPA-Lite reflector: skips LLM call completely when Stage-1 deterministic
-    compression already saved `>= skip_if_stage1_ratio`, else sends minified compact payload.
+    2-Stage Trace-Guided GEPA reflector: skips LLM call completely when Stage-1 deterministic
+    compression already saved `>= skip_if_stage1_ratio` and zero failure signals exist.
     """
 
-    def _reflect(node_id: str, precompressed_prompt: str) -> str:
+    def _reflect(
+        node_id: str,
+        precompressed_prompt: str,
+        feedback_signals: Optional[Dict[str, Any]] = None,
+    ) -> str:
         tok_est = count_tokens(precompressed_prompt)
         if tok_est < 60:
             return precompressed_prompt
 
         async def _call() -> str:
+            payload: Dict[str, Any] = {"node_id": node_id, "prompt": precompressed_prompt}
+            if feedback_signals and feedback_signals.get("feedback_card"):
+                payload["trace_feedback"] = feedback_signals["feedback_card"]
             req = LLMRequest(
                 messages=[
                     {
                         "role": "system",
-                        "content": "Tighten the pre-compressed prompt without dropping ANY placeholder `{...}` or rule. Return JSON: {\"prompt\": str}.",
+                        "content": "Tighten the pre-compressed prompt without dropping ANY placeholder `{...}` or rule. Address trace failure patterns concisely. Return JSON: {\"prompt\": str}.",
                     },
-                    {"role": "user", "content": minified_json({"node_id": node_id, "prompt": precompressed_prompt})},
+                    {"role": "user", "content": minified_json(payload)},
                 ],
                 model=model,
                 temperature=0.0,

@@ -31,6 +31,24 @@ _SAFE_ATTR_CALLS = frozenset({
 _STATE_PARAM_NAMES = frozenset({"state", "ctx", "context", "stage_evidence", "memory", "shared"})
 
 
+_FRAMEWORK_CTORS = frozenset({
+    "agent", "task", "crew", "openai", "asyncopenai", "groq", "asyncgroq",
+    "stategraph", "anthropic", "asyncanthropic", "sequentialagent", "parallelagent", "loopagent",
+})
+
+
+def _open_mode_is_write(call_node: ast.Call) -> bool:
+    mode = "r"
+    if len(call_node.args) >= 2:
+        mode = str(safe_str(call_node.args[1]) or "r")
+    else:
+        for kw in call_node.keywords:
+            if kw.arg == "mode":
+                mode = str(safe_str(kw.value) or "r")
+                break
+    return any(ch in mode.lower() for ch in ("w", "a", "x", "+"))
+
+
 def _extract_state_reducers(tree: ast.Module) -> Dict[str, str]:
     reducers: Dict[str, str] = {}
     for cls in [n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)]:
@@ -85,7 +103,11 @@ def _analyze_fn_state_and_purity(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> 
                 continue
             if tail in _SAFE_PY_BUILTINS or tail in _SAFE_ATTR_CALLS:
                 continue
-            if any(fw in tail for fw in ("agent", "task", "crew", "open", "asyncopenai", "groq", "stategraph")):
+            if tail == "open":
+                if _open_mode_is_write(sub) and "open_write" not in impure_calls:
+                    impure_calls.append("open_write")
+                continue
+            if tail in _FRAMEWORK_CTORS:
                 continue
             tri = classify_purity_tri_state(cname)
             if tri == "known_impure" and cname not in impure_calls:
@@ -135,6 +157,9 @@ def _scan_adk_edges(tree: ast.Module, nodes_by_id: Dict[str, AgentNode], all_edg
             if cname.endswith("ParallelAgent"):
                 for s in subs:
                     nodes_by_id[s].metadata.setdefault("parallel_forensics", {})["adk_parallel_group"] = subs
+                if len(subs) >= 2:
+                    for s in subs[1:]:
+                        all_edges.append(DataEdge(source_node=subs[0], target_node=s, edge_kind="parallel_branch", conditional=False))
             elif len(subs) >= 2:
                 for a, b in zip(subs, subs[1:]):
                     all_edges.append(DataEdge(source_node=a, target_node=b, edge_kind="control_flow", conditional=False))
@@ -171,13 +196,24 @@ def enrich_graph_with_parallel_forensics(
         _scan_adk_edges(tree, all_nodes, all_edges)
         existing_pairs = {(e.source_node, e.target_node) for e in all_edges}
 
-        fn_defs = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        fn_defs: List[Tuple[str, ast.FunctionDef | ast.AsyncFunctionDef]] = [
+            (n.name, n) for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+        ]
+        for cls in [n for n in tree.body if isinstance(n, ast.ClassDef)]:
+            for m in cls.body:
+                if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    fn_defs.append((f"{cls.name}.{m.name}", m))
         matching_nodes = [n for n in all_nodes.values() if n.source_file == rel]
         fallback_nid = matching_nodes[0].node_id if matching_nodes else ""
 
-        for fn in fn_defs:
-            file_fn_info[(rel, fn.name)] = _analyze_fn_state_and_purity(fn)
-            owner = next((n.node_id for n in matching_nodes if (n.label == fn.name or n.node_id == fn.name)), fallback_nid)
+        for fn_key, fn in fn_defs:
+            info = _analyze_fn_state_and_purity(fn)
+            file_fn_info[(rel, fn_key)] = info
+            file_fn_info.setdefault((rel, fn.name), info)
+            owner = next(
+                (n.node_id for n in matching_nodes if n.label in (fn.name, fn_key) or n.node_id in (fn.name, fn_key)),
+                fallback_nid,
+            )
             if owner:
                 intra_by_node.setdefault(owner, []).extend(scan_intra_node_python(fn, rel, owner))
             fn_src = ast.unparse(fn)

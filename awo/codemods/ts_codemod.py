@@ -56,7 +56,7 @@ def apply_ts_codemods(
         stype = sp.get("type")
         if stype == "model_swap":
             from_m = sp.get("from_model")
-            to_m = sp.get("to_model")
+            to_m = sp.get("to_model") or sp.get("canonical_slug")
             if not to_m:
                 continue
             pat = (

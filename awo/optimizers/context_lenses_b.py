@@ -26,6 +26,7 @@ from awo.ir.context_models import (
 )
 from awo.ir.models import ExecutionTrace, SpanRecord, WorkflowGraph, WorkflowStats
 from awo.optimizers.context_lenses_a import _extract_identifiers, _find_cycles_in_edges, evaluate_cache_vs_prune
+from awo.optimizers.context_window import compute_optimal_history_window
 from awo.optimizers.prompt_opt import count_tokens
 
 _ENTITY_RE = re.compile(r"\b(?:[A-Z]{2,}-\d+|\d{4}-\d{2}-\d{2}|[a-z]+_[0-9a-zA-Z]{3,}|\d{4,})\b")
@@ -120,25 +121,21 @@ def turn_decay_audit(
                 dead_comp = True
 
         if mean_slope >= 350 or mean_noise >= 0.30 or dead_comp or leaks:
-            saved = int(max(300.0, mean_slope * max(1, max_turn_obs) * 0.45 + (400 if dead_comp else 0)))
+            w_meta = compute_optimal_history_window(sess_map)
+            w_star = int(w_meta["optimal_window_w"])
+            w_rec = float(w_meta["window_recall_at_w"])
+            saved = int(max(300.0, float(w_meta["estimated_tokens_saved_per_session"] or 0), mean_slope * max(1, max_turn_obs) * 0.45 + (400 if dead_comp else 0)))
             action = (
-                "Apply deterministic observation masking on raw tool/assistant outputs older than W=2 turns "
-                "while retaining error traces intact; lower compactor trigger below P95 turn window."
+                f"Apply deterministic observation masking on raw tool/assistant outputs older than W={w_star} turn(s) "
+                f"({w_rec*100:.0f}% lookback recall) while retaining error traces intact; lower compactor trigger below P95 turn window."
             )
             findings.append(
                 TurnDecayFinding(
-                    finding_id=f"turn_{nid}",
-                    node_id=nid,
-                    session_count=len(sess_map),
-                    max_turns_observed=max_turn_obs,
-                    tokens_per_turn_slope=mean_slope,
-                    structural_noise_ratio=mean_noise,
-                    dead_compactor_detected=dead_comp,
-                    compactor_details=comp_details,
-                    cross_turn_leaks=leaks[:6],
-                    preserves_error_signals=True,
-                    recommended_action=action,
-                    estimated_tokens_saved_per_session=saved,
+                    finding_id=f"turn_{nid}", node_id=nid, session_count=len(sess_map), max_turns_observed=max_turn_obs,
+                    tokens_per_turn_slope=mean_slope, structural_noise_ratio=mean_noise, dead_compactor_detected=dead_comp,
+                    compactor_details=comp_details, cross_turn_leaks=leaks[:6], preserves_error_signals=True,
+                    optimal_window_w=w_star, window_recall_at_w=w_rec, window_curve=w_meta["window_curve"],
+                    recommended_action=action, estimated_tokens_saved_per_session=saved,
                 )
             )
     return findings
