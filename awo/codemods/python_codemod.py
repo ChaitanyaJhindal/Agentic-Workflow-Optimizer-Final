@@ -213,6 +213,16 @@ def apply_python_codemods(
     )
 
 
+_ADVISORY_SPEC_TYPES = frozenset({
+    "parallelize_wave",
+    "parallelize_loop_bounded",
+    "parallelize_adjacent_io",
+    "background_offload_response",
+    "flatten_nested_pool",
+    "speculative_readonly_overlap",
+})
+
+
 def apply_codemods_to_repo(
     repo_dir: str | Path,
     specs: List[Dict[str, Any]],
@@ -239,9 +249,16 @@ def apply_codemods_to_repo(
     global_specs: List[Dict[str, Any]] = []
 
     for sp in specs:
+        if sp.get("type") in _ADVISORY_SPEC_TYPES:
+            continue
+        sf_list = sp.get("source_files")
         sf = sp.get("source_file")
         if sf:
             by_file.setdefault(str(sf).replace("\\", "/"), []).append(sp)
+        elif isinstance(sf_list, list) and sf_list:
+            for item_sf in sf_list:
+                if item_sf:
+                    by_file.setdefault(str(item_sf).replace("\\", "/"), []).append(sp)
         else:
             global_specs.append(sp)
 

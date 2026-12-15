@@ -63,9 +63,13 @@ DEFAULT_MAX_REMEDIATION_ATTEMPTS = 5
 def _partition_waves(plan: OptimizationPlan, constraints: Optional[Dict[str, Any]] = None) -> List[List[Dict[str, Any]]]:
     excl_nodes = {str(n) for n in ((constraints or {}).get("exclude_nodes") or [])}
     excl_dims = {str(d) for d in ((constraints or {}).get("excluded_dimensions") or [])}
+    include_spec = bool((constraints or {}).get("include_speculative", False))
     blocked: set[str] = set()
     chosen: List[OptimizationCandidate] = []
     for c in plan.candidates:
+        is_spec = c.estimated_savings_usd_per_1k_runs < 0 or (c.evidence or {}).get("subtype") == "speculative_readonly_overlap"
+        if is_spec and not include_spec:
+            continue
         if c.candidate_id in blocked or c.dimension in excl_dims or any(n in excl_nodes for n in c.target_nodes):
             continue
         chosen.append(c)

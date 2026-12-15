@@ -55,6 +55,9 @@ class AgentNode(BaseModel):
     end_line: int = 0
     call_site_id: str = ""
     pure_computation: bool = True
+    purity_status: Optional[Literal["verified_pure", "known_impure", "unknown_opaque"]] = None
+    write_fields: List[str] = Field(default_factory=list)
+    state_reducers: Dict[str, str] = Field(default_factory=dict)
     is_validation_gate: bool = False
     metadata: Dict[str, Any] = Field(default_factory=dict)
 
@@ -64,7 +67,7 @@ class DataEdge(BaseModel):
     target_node: str
     fields_passed: List[str] = Field(default_factory=list)
     fields_consumed: List[str] = Field(default_factory=list)
-    edge_kind: Literal["data_flow", "control_flow", "parallel_branch"] = "data_flow"
+    edge_kind: Literal["data_flow", "control_flow", "parallel_branch", "observed_execution_order"] = "data_flow"
     conditional: bool = False
     condition_expr: Optional[str] = None
 
@@ -201,6 +204,7 @@ class OptimizationPlan(BaseModel):
     conflicts: List[Dict[str, Any]] = Field(default_factory=list)
     estimated_total_monthly_savings_usd: float = 0.0
     context_audit: Optional[Dict[str, Any]] = None
+    parallel_diagnostics: Optional[Dict[str, Any]] = None
     summary: Dict[str, Any] = Field(default_factory=dict)
 
 

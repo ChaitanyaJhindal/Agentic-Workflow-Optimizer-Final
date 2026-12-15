@@ -1,17 +1,48 @@
 """
-Engine 3: Def-Use Dataflow + Side-Effect Purity Barrier + CPM Amdahl Parallelization Analyzer.
+Engine 3 Coordinator (`<= 350L`):
+Arch 6 Universal Hybrid Parallelization & Concurrency Optimizer
+(Tarjan SCC + Relaxed `control_flow` + Scoped Bernstein + 3-State Purity +
+Empirical Timestamp Overlap + True CPM + Intra-Node + Speculative + Bounded JEV).
 """
 
 from __future__ import annotations
 
-from typing import Dict, List, Set
+from typing import Dict, List, Optional, Set, Tuple, Union
 
-from awo.ir.models import AgentNode, OptimizationCandidate, WorkflowGraph, WorkflowStats
+from awo.ir.models import (
+    AgentNode,
+    ExecutionTrace,
+    OptimizationCandidate,
+    WorkflowGraph,
+    WorkflowStats,
+)
+from awo.ir.parallel_models import ParallelismDiagnostics
+from awo.optimizers.parallel_cpm import (
+    compute_wave_cpm_delta,
+    evaluate_rate_limit_and_kv_guard,
+    measure_wave_timestamp_overlap,
+)
+from awo.optimizers.parallel_graph import (
+    build_relaxed_dependency_dag,
+    check_bernstein_pair,
+    resolve_node_purity_status,
+)
+from awo.optimizers.parallel_intra import build_intra_node_candidates
+from awo.optimizers.parallel_speculative import (
+    analyze_speculative_branches,
+    disambiguate_ambiguities_bounded,
+    disambiguate_ambiguities_bounded_async,
+)
+from awo.providers.base import BaseLLMProvider
 
 
 def _has_side_effect_conflict(nodes: List[AgentNode]) -> bool:
-    """Two impure nodes in the same parallel group conflict if both mutate external state."""
-    impure = [n for n in nodes if not n.pure_computation]
+    """Backward-compatible helper verifying non-overlapping impure mutations and zero WAW/WAR."""
+    for i in range(len(nodes)):
+        for j in range(i + 1, len(nodes)):
+            if check_bernstein_pair(nodes[i], nodes[j], ordered=False):
+                return True
+    impure = [n for n in nodes if resolve_node_purity_status(n) == "known_impure"]
     if len(impure) <= 1:
         return False
     seen_effects: Set[str] = set()
@@ -23,117 +54,179 @@ def _has_side_effect_conflict(nodes: List[AgentNode]) -> bool:
     return False
 
 
+def _prepare_parallel_analysis(
+    graph: WorkflowGraph,
+    stats: WorkflowStats,
+    traces: Optional[List[ExecutionTrace]] = None,
+    *,
+    max_concurrency: int = 5,
+) -> Tuple[List[OptimizationCandidate], ParallelismDiagnostics]:
+    tr_list = list(traces or [])
+    diag = ParallelismDiagnostics(workflow_id=graph.workflow_id)
+    nmap = graph.node_map()
+    if len(graph.nodes) < 1:
+        return [], diag
+
+    lat_map: Dict[str, float] = {
+        n.node_id: (
+            stats.node_stats[n.node_id].mean_latency_ms
+            if n.node_id in stats.node_stats and stats.node_stats[n.node_id].mean_latency_ms > 0
+            else 500.0
+        )
+        for n in graph.nodes
+    }
+    dag_info = build_relaxed_dependency_dag(graph)
+    diag.cyclic_sccs = dag_info["cyclic_sccs"]
+    diag.scc_count = len(dag_info["cyclic_sccs"])
+    diag.relaxed_control_edges = [f"{u}->{v}" for u, v in sorted(dag_info["relaxed_edges"])]
+    diag.bernstein_conflicts = dag_info["conflicts"]
+
+    candidates: List[OptimizationCandidate] = []
+    if len(graph.nodes) >= 2:
+        par_branch_targets = {e.target_node for e in graph.edges if e.edge_kind == "parallel_branch"}
+        _, all_overlap_pairs = measure_wave_timestamp_overlap([n.node_id for n in graph.nodes], tr_list, graph=graph)
+        for w_idx, wave in enumerate(dag_info["waves"]):
+            non_par_wave = [nid for nid in wave if nid not in par_branch_targets]
+            cand_wave = non_par_wave if (len(wave) > len(non_par_wave) and len(non_par_wave) >= 2) else wave
+            if len(cand_wave) < 2:
+                continue
+            ov_ratio, ov_pairs = measure_wave_timestamp_overlap(cand_wave, tr_list, graph=graph)
+            if ov_ratio is not None and ov_ratio >= 0.50:
+                diag.overlap_suppressed_waves.append(cand_wave)
+                continue
+
+            wave_nodes = [nmap[nid] for nid in cand_wave]
+            safe_group: List[AgentNode] = []
+            for cand_n in wave_nodes:
+                if not any(check_bernstein_pair(existing, cand_n, ordered=False) for existing in safe_group):
+                    safe_group.append(cand_n)
+                else:
+                    confs = [c for ex in safe_group for c in check_bernstein_pair(ex, cand_n, ordered=False)]
+                    diag.bernstein_conflicts.extend(confs)
+
+            if len(safe_group) < 2 or _has_side_effect_conflict(safe_group):
+                continue
+
+            group_ids = [n.node_id for n in safe_group]
+            base_cpm, proj_cpm, saved_ms, cpm_pct = compute_wave_cpm_delta(
+                graph, group_ids, lat_map, dag_info, already_parallel_pairs=all_overlap_pairs | ov_pairs
+            )
+            diag.baseline_cpm_ms = max(diag.baseline_cpm_ms, base_cpm)
+            if saved_ms <= 0 or cpm_pct < 5.0:
+                diag.off_critical_path_rejected.append(group_ids)
+                continue
+
+            lats = [lat_map[nid] for nid in group_ids]
+            seq_group_ms, par_group_ms = sum(lats), max(lats)
+            amdahl_speedup = round(seq_group_ms / max(1.0, par_group_ms), 2)
+
+            purities = {resolve_node_purity_status(n) for n in safe_group}
+            all_verified_pure = purities == {"verified_pure"}
+            has_opaque = "unknown_opaque" in purities
+            has_partial_relaxed = any(
+                u in group_ids and v in group_ids for u, v in dag_info["partial_io_relaxed"]
+            )
+            in_cycle = any(nid in dag_info["cyclic_nodes"] for nid in group_ids)
+
+            cid = f"parallel_wave_{w_idx}"
+            rl_warn = evaluate_rate_limit_and_kv_guard(cid, safe_group, stats, max_concurrency=max_concurrency)
+            diag.rate_limit_warnings.append(rl_warn)
+            if "kv_cold_start_risk" in rl_warn.warning:
+                diag.kv_cold_start_warnings.append(rl_warn.warning)
+
+            need_shadow = has_opaque or has_partial_relaxed or in_cycle or not all_verified_pure
+            risk = "medium" if (has_opaque or rl_warn.escalated_risk or in_cycle) else "low"
+            candidates.append(
+                OptimizationCandidate(
+                    candidate_id=cid,
+                    dimension="parallelization",
+                    title=f"Parallelize independent wave {group_ids} ({amdahl_speedup}x branch speedup)",
+                    description=(
+                        f"Verified zero Bernstein RAW/WAR/WAW interference across {group_ids}; concurrent dispatch "
+                        f"cuts critical path by {saved_ms:.0f}ms (-{cpm_pct:.1f}% vs {base_cpm:.0f}ms baseline)."
+                    ),
+                    target_nodes=group_ids,
+                    estimated_latency_reduction_pct=cpm_pct,
+                    estimated_token_reduction_pct=0.0,
+                    estimated_cost_reduction_pct=0.0,
+                    estimated_savings_usd_per_1k_runs=0.0,
+                    confidence=0.82 if need_shadow else 0.90,
+                    risk_level=risk,  # type: ignore[arg-type]
+                    requires_shadow_validation=need_shadow,
+                    codemod_specs=[{
+                        "type": "parallelize_wave",
+                        "nodes": group_ids,
+                        "bounded_max_concurrency": rl_warn.bounded_concurrency,
+                        "source_files": sorted({n.source_file for n in safe_group if n.source_file}),
+                    }],
+                    evidence={
+                        "wave_index": w_idx,
+                        "sequential_ms": round(seq_group_ms, 2),
+                        "parallel_ms": round(par_group_ms, 2),
+                        "baseline_cpm_ms": base_cpm,
+                        "projected_cpm_ms": proj_cpm,
+                        "saved_ms": round(saved_ms, 2),
+                        "amdahl_speedup": amdahl_speedup,
+                        "purity_verified": all_verified_pure,
+                        "purity_statuses": {n.node_id: resolve_node_purity_status(n) for n in safe_group},
+                        "inside_cyclic_scc": in_cycle,
+                        "relaxed_unconditional_control_flow": bool(
+                            any(u in group_ids and v in group_ids for u, v in dag_info["relaxed_edges"])
+                        ),
+                        "bounded_concurrency": rl_warn.bounded_concurrency,
+                        "safety_warnings": [rl_warn.warning] if rl_warn.warning else [],
+                    },
+                )
+            )
+
+    if diag.baseline_cpm_ms <= 0:
+        diag.baseline_cpm_ms = stats.critical_path_latency_ms or sum(lat_map.values())
+
+    candidates.extend(
+        build_intra_node_candidates(
+            graph, stats, lat_map, diag.baseline_cpm_ms, diag, max_concurrency=max_concurrency
+        )
+    )
+    if len(graph.nodes) >= 2 and tr_list:
+        candidates.extend(
+            analyze_speculative_branches(
+                graph, stats, tr_list, lat_map, diag.baseline_cpm_ms, diag
+            )
+        )
+    return candidates, diag
+
+
 def analyze_parallelization(
     graph: WorkflowGraph,
     stats: WorkflowStats,
-) -> List[OptimizationCandidate]:
-    """Compute topological levels, verify def-use/purity independence, and estimate Amdahl speedup."""
-    if len(graph.nodes) < 2:
-        return []
-
-    nmap = graph.node_map()
-    indeg: Dict[str, int] = {n.node_id: 0 for n in graph.nodes}
-    succs: Dict[str, List[str]] = {n.node_id: [] for n in graph.nodes}
-
-    for edge in graph.edges:
-        if edge.source_node in nmap and edge.target_node in nmap and edge.source_node != edge.target_node:
-            if edge.target_node not in succs[edge.source_node]:
-                succs[edge.source_node].append(edge.target_node)
-                indeg[edge.target_node] += 1
-
-    frontier = sorted([nid for nid, d in indeg.items() if d == 0])
-    waves: List[List[str]] = []
-    visited: Set[str] = set()
-
-    while frontier:
-        waves.append(frontier)
-        visited.update(frontier)
-        nxt_list: List[str] = []
-        for nid in frontier:
-            for s in succs[nid]:
-                indeg[s] -= 1
-                if indeg[s] == 0:
-                    nxt_list.append(s)
-        frontier = sorted(nxt_list)
-
-    # Also detect implicit independent siblings already sequentialized without shared def-use edges
-    total_seq_ms = sum(
-        (stats.node_stats[n.node_id].mean_latency_ms if n.node_id in stats.node_stats and stats.node_stats[n.node_id].mean_latency_ms > 0 else 500.0)
-        for n in graph.nodes
+    traces: Optional[List[ExecutionTrace]] = None,
+    *,
+    llm_provider: Optional[BaseLLMProvider] = None,
+    use_llm_reasoning: bool = True,
+    max_concurrency: int = 5,
+    return_diagnostics: bool = False,
+) -> Union[List[OptimizationCandidate], Tuple[List[OptimizationCandidate], ParallelismDiagnostics]]:
+    """Synchronous Arch 6 Engine 3 analyzer (event-loop-safe via `run_coro_safely`)."""
+    candidates, diag = _prepare_parallel_analysis(graph, stats, traces, max_concurrency=max_concurrency)
+    disambiguate_ambiguities_bounded(
+        graph, candidates, diag, llm_provider=llm_provider, use_llm_reasoning=use_llm_reasoning
     )
-    if total_seq_ms <= 0:
-        return []
+    return (candidates, diag) if return_diagnostics else candidates
 
-    candidates: List[OptimizationCandidate] = []
-    for w_idx, wave in enumerate(waves):
-        if len(wave) < 2:
-            continue
-        wave_nodes = [nmap[nid] for nid in wave]
 
-        # Partition out conflicting impure mutating nodes into safe pure sub-group
-        safe_group: List[AgentNode] = []
-        used_effects: Set[str] = set()
-        for n in wave_nodes:
-            if n.pure_computation:
-                safe_group.append(n)
-            else:
-                eff = {e for t in n.tools for e in t.side_effects} or {"mutating_io"}
-                if not (used_effects & eff):
-                    used_effects.update(eff)
-                    safe_group.append(n)
-
-        if len(safe_group) < 2 or _has_side_effect_conflict(safe_group):
-            continue
-
-        lats = [
-            (stats.node_stats[n.node_id].mean_latency_ms if n.node_id in stats.node_stats and stats.node_stats[n.node_id].mean_latency_ms > 0 else 500.0)
-            for n in safe_group
-        ]
-        seq_group_ms = sum(lats)
-        par_group_ms = max(lats)
-        saved_ms = seq_group_ms - par_group_ms
-        if saved_ms <= 0:
-            continue
-
-        wf_lat_pct = round((saved_ms / total_seq_ms) * 100.0, 2)
-        if wf_lat_pct < 5.0:
-            continue
-
-        group_ids = [n.node_id for n in safe_group]
-        amdahl_speedup = round(seq_group_ms / max(1.0, par_group_ms), 2)
-        candidates.append(
-            OptimizationCandidate(
-                candidate_id=f"parallel_wave_{w_idx}",
-                dimension="parallelization",
-                title=f"Parallelize independent wave {group_ids} ({amdahl_speedup}x branch speedup)",
-                description=(
-                    f"Verified zero def-use dependencies and pure/non-conflicting side effects across {group_ids}; "
-                    f"asyncio.gather saves {saved_ms:.0f}ms per run ({wf_lat_pct:.1f}% total workflow latency)."
-                ),
-                target_nodes=group_ids,
-                estimated_latency_reduction_pct=wf_lat_pct,
-                estimated_token_reduction_pct=0.0,
-                estimated_cost_reduction_pct=0.0,
-                estimated_savings_usd_per_1k_runs=0.0,
-                confidence=0.90,
-                risk_level="low",
-                requires_shadow_validation=False,
-                codemod_specs=[
-                    {
-                        "type": "parallelize_wave",
-                        "nodes": group_ids,
-                        "source_files": sorted({n.source_file for n in safe_group if n.source_file}),
-                    }
-                ],
-                evidence={
-                    "wave_index": w_idx,
-                    "sequential_ms": round(seq_group_ms, 2),
-                    "parallel_ms": round(par_group_ms, 2),
-                    "saved_ms": round(saved_ms, 2),
-                    "amdahl_speedup": amdahl_speedup,
-                    "purity_verified": True,
-                },
-            )
-        )
-
-    return candidates
+async def analyze_parallelization_async(
+    graph: WorkflowGraph,
+    stats: WorkflowStats,
+    traces: Optional[List[ExecutionTrace]] = None,
+    *,
+    llm_provider: Optional[BaseLLMProvider] = None,
+    use_llm_reasoning: bool = True,
+    max_concurrency: int = 5,
+    return_diagnostics: bool = False,
+) -> Union[List[OptimizationCandidate], Tuple[List[OptimizationCandidate], ParallelismDiagnostics]]:
+    """Native async Arch 6 Engine 3 analyzer safe inside active FastAPI ASGI event loops."""
+    candidates, diag = _prepare_parallel_analysis(graph, stats, traces, max_concurrency=max_concurrency)
+    await disambiguate_ambiguities_bounded_async(
+        graph, candidates, diag, llm_provider=llm_provider, use_llm_reasoning=use_llm_reasoning
+    )
+    return (candidates, diag) if return_diagnostics else candidates

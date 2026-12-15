@@ -44,13 +44,36 @@ def _compute_critical_path(
     node_set = set(node_ids)
 
     for edge in graph.edges:
-        if edge.source_node in node_set and edge.target_node in node_set:
+        if edge.source_node in node_set and edge.target_node in node_set and edge.source_node != edge.target_node:
             if edge.source_node not in preds[edge.target_node]:
                 preds[edge.target_node].append(edge.source_node)
                 succs[edge.source_node].append(edge.target_node)
                 indeg[edge.target_node] += 1
 
-    # Topological Kahn sort (cycle-safe fallback if cyclic hints exist)
+    # Strip DFS back-edges cycle-safely before Kahn longest-path DP
+    back_edges: Set[tuple[str, str]] = set()
+    dfs_state: Dict[str, int] = {}
+
+    def _mark_back(u: str) -> None:
+        dfs_state[u] = 1
+        for v in succs.get(u, []):
+            st = dfs_state.get(v, 0)
+            if st == 1:
+                back_edges.add((u, v))
+            elif st == 0:
+                _mark_back(v)
+        dfs_state[u] = 2
+
+    for nid in node_ids:
+        if dfs_state.get(nid, 0) == 0:
+            _mark_back(nid)
+    for u, v in back_edges:
+        if v in succs.get(u, []):
+            succs[u].remove(v)
+        if u in preds.get(v, []):
+            preds[v].remove(u)
+            indeg[v] = max(0, indeg[v] - 1)
+
     frontier = [nid for nid, d in indeg.items() if d == 0]
     topo: List[str] = []
     while frontier:

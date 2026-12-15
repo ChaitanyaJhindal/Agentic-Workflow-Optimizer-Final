@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from awo.ingestion.ast_forensics import enrich_graph_with_ast_forensics
+from awo.ingestion.parallel_forensics import enrich_graph_with_parallel_forensics
 from awo.ingestion.prompt_scanner import scan_prompt_file
 from awo.ingestion.python_parser import scan_python_file
 from awo.ingestion.shared import SKIP_DIRS
@@ -138,6 +139,8 @@ class PolyglotCodeAnalyzer:
                 src_files.append(rel)
                 for n in p_nodes:
                     if n.node_id not in all_nodes:
+                        if n.kind != "prompt_template" and n.purity_status is None:
+                            n.purity_status = "unknown_opaque"
                         all_nodes[n.node_id] = n
                         fws.add(n.framework)
 
@@ -145,6 +148,7 @@ class PolyglotCodeAnalyzer:
             self._merge_manifest_metadata(manifest_meta, all_nodes, all_edges)
 
         enrich_graph_with_ast_forensics(py_files, ts_files, all_nodes, all_edges, base_dir)
+        enrich_graph_with_parallel_forensics(py_files, ts_files, prompt_files, all_nodes, all_edges, base_dir)
         final_edges = self._dedupe_edges(all_edges, set(all_nodes))
         for n in all_nodes.values():
             n.dependencies = sorted({e.source_node for e in final_edges if e.target_node == n.node_id})

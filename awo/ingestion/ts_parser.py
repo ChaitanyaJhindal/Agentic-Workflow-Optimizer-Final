@@ -9,7 +9,14 @@ from pathlib import Path
 from typing import Dict, List, Set, Tuple
 
 from awo.ingestion.shared import build_prompt_template, infer_provider, is_validation_name
-from awo.ir.models import AgentNode, DataEdge, ModelConfig
+from awo.ir.models import AgentNode, DataEdge, ModelConfig, ToolSpec
+
+_TS_MUTATING_RE = re.compile(
+    r"(?:method\s*:\s*['\"`](?:POST|PUT|PATCH|DELETE)['\"`]"
+    r"|(?:fs|db|sql|prisma\.[a-zA-Z0-9_]+|store|client)\.(?:write|writeFile|writeFileSync|insert|update|delete|create|upsert)"
+    r"|(?:axios|got)\.(?:post|put|patch|delete)\s*\()",
+    re.IGNORECASE,
+)
 
 _TS_LLM_RE = re.compile(
     r"(?:const|let|var)?\s*(?:([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*)?(?:await\s+)?"
@@ -24,6 +31,33 @@ _TS_MODEL_RE = re.compile(r"\bmodel\s*:\s*['\"`]([^'\"`]+)['\"`]")
 _TS_SYS_RE = re.compile(r"\b(?:system|role\s*:\s*['\"]system['\"]\s*,\s*content)\s*:\s*['\"`]([\s\S]*?)['\"`]")
 _TS_LG_NODE_RE = re.compile(r"\.addNode\(\s*['\"]([^'\"]+)['\"]\s*,\s*([a-zA-Z_][a-zA-Z0-9_]*)")
 _TS_LG_EDGE_RE = re.compile(r"\.addEdge\(\s*['\"]([^'\"]+)['\"]\s*,\s*['\"]([^'\"]+)['\"]")
+
+
+def _call_statement_end(src: str, open_paren: int) -> int:
+    """Return exclusive index right after matching `)` for the JS/TS call expression."""
+    depth, quote, esc = 0, "", False
+    n = len(src)
+    for i in range(open_paren, min(n, open_paren + 2000)):
+        ch = src[i]
+        if esc:
+            esc = False
+            continue
+        if ch == "\\" and quote:
+            esc = True
+            continue
+        if quote:
+            if ch == quote:
+                quote = ""
+            continue
+        if ch in ("'", '"', "`"):
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+    return min(n, open_paren + 300)
 
 
 def scan_ts_file(file_path: Path, rel_path: str) -> Tuple[List[AgentNode], List[DataEdge], Set[str]]:
@@ -59,7 +93,8 @@ def scan_ts_file(file_path: Path, rel_path: str) -> Tuple[List[AgentNode], List[
         var_name = match.group(1) or f"ts_call_{idx}"
         fn_call = match.group(2)
         start_line = src[: match.start()].count("\n") + 1
-        snippet = src[match.start() : min(len(src), match.start() + 900)]
+        call_end = _call_statement_end(src, match.end() - 1)
+        snippet = src[match.start() : call_end]
         if fn_call.endswith(("fetch", "axios.post")) and not _TS_HTTP_LLM_HINT_RE.search(snippet):
             continue
         model_m = _TS_MODEL_RE.search(snippet)
@@ -68,6 +103,9 @@ def scan_ts_file(file_path: Path, rel_path: str) -> Tuple[List[AgentNode], List[
         sys_p = sys_m.group(1) if sys_m else ""
         node_id = lg_map.get(var_name, var_name)
         fw = "vercel_ai_sdk" if "generate" in fn_call or "stream" in fn_call else infer_provider(fws, model_id)
+        mut_matches = [hm.group(0)[:48] for hm in _TS_MUTATING_RE.finditer(snippet)]
+        ts_tools = [ToolSpec(name=m, is_pure=False, side_effects=[m.lower()]) for m in mut_matches[:4]]
+        is_known_impure = bool(ts_tools)
         nodes.append(
             AgentNode(
                 node_id=node_id,
@@ -76,10 +114,13 @@ def scan_ts_file(file_path: Path, rel_path: str) -> Tuple[List[AgentNode], List[
                 kind="llm_call",
                 model=ModelConfig(provider=infer_provider(fws, model_id), model_id=model_id),
                 prompt=build_prompt_template(system_prompt=sys_p),
+                tools=ts_tools,
                 source_file=rel_path,
                 start_line=start_line,
                 end_line=min(len(lines), start_line + 12),
                 call_site_id=f"{rel_path}:{start_line}:{fn_call}",
+                pure_computation=not is_known_impure,
+                purity_status="known_impure" if is_known_impure else "unknown_opaque",
                 is_validation_gate=is_validation_name(var_name, sys_p),
             )
         )

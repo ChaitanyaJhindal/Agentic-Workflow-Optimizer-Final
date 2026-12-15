@@ -42,6 +42,22 @@ IMPURE_HINTS: Tuple[str, ...] = (
     "mutate",
 )
 
+_EXTENDED_IMPURE_HINTS: Tuple[str, ...] = (
+    "upsert",
+    "save",
+    "append",
+    "notify",
+    "webhook",
+    "book",
+    "transfer",
+    "create",
+    "deploy",
+    "emit",
+    "enqueue",
+)
+
+ALL_IMPURE_HINTS: Tuple[str, ...] = IMPURE_HINTS + _EXTENDED_IMPURE_HINTS
+
 _PURE_HINTS: Tuple[str, ...] = (
     "read",
     "get",
@@ -104,9 +120,19 @@ _LLM_URL_HINTS: Tuple[str, ...] = (
 _DYNAMIC_SLOT_RE = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_\.]*)\}|\$\{([a-zA-Z_][a-zA-Z0-9_\.]*)\}")
 
 
+def classify_purity_tri_state(name: str) -> str:
+    """Return 3-state purity: `'known_impure'`, `'verified_pure'`, or `'unknown_opaque'`."""
+    low = (name or "").lower()
+    if any(h in low for h in ALL_IMPURE_HINTS):
+        return "known_impure"
+    if any(h in low for h in _PURE_HINTS):
+        return "verified_pure"
+    return "unknown_opaque"
+
+
 def classify_tool_purity(name: str) -> ToolSpec:
     low = name.lower()
-    effects = [h for h in IMPURE_HINTS if h in low]
+    effects = [h for h in ALL_IMPURE_HINTS if h in low]
     is_pure = len(effects) == 0 or (any(low.startswith(p) for p in _PURE_HINTS) and not effects)
     return ToolSpec(name=name, is_pure=is_pure, side_effects=effects)
 

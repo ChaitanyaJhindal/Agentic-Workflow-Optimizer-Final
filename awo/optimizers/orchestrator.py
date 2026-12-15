@@ -20,7 +20,7 @@ from awo.optimizers.caching import analyze_caching_opportunities
 from awo.optimizers.context_bloat import analyze_context_bloat
 from awo.optimizers.handoff import analyze_data_handoffs
 from awo.optimizers.model_routing import analyze_model_routing
-from awo.optimizers.parallelization import analyze_parallelization
+from awo.optimizers.parallelization import analyze_parallelization, analyze_parallelization_async
 from awo.optimizers.prompt_opt import analyze_prompt_optimization
 from awo.optimizers.topology import analyze_topology
 from awo.providers.base import BaseLLMProvider
@@ -93,6 +93,20 @@ def detect_plan_conflicts(candidates: List[OptimizationCandidate]) -> List[Dict[
                         if overlap_fields & pruned:
                             _link(cc.candidate_id, hc.candidate_id, f"Dead context overlaps handoff projection on '{nid}'.", "handoff_field_overlap")
 
+    spec_targets: Dict[str, List[str]] = {}
+    wave_node_sets: List[Tuple[str, set[str]]] = []
+    for c in candidates:
+        sub = (c.evidence or {}).get("subtype")
+        if sub == "speculative_readonly_overlap":
+            spec_targets[c.candidate_id] = list(c.target_nodes)
+        elif c.dimension == "parallelization" and len(c.target_nodes) >= 2:
+            wave_node_sets.append((c.candidate_id, set(c.target_nodes)))
+    for scid, stgts in spec_targets.items():
+        if len(stgts) >= 2:
+            for wcid, wset in wave_node_sets:
+                if set(stgts) <= wset:
+                    _link(wcid, scid, f"Unconditional wave '{wcid}' supersedes speculative overlap '{scid}'.", "speculative_wave_overlap")
+
     return conflicts
 
 
@@ -134,63 +148,50 @@ def select_pareto_candidates(candidates: List[OptimizationCandidate]) -> List[st
 class OptimizationOrchestrator:
     """Runs all 7 AWO optimization engines and synthesizes a non-dominated ROI plan."""
 
-    def build_plan(
-        self,
+    @staticmethod
+    def _assemble_plan(
         graph: WorkflowGraph,
         stats: WorkflowStats,
-        traces: Optional[List[ExecutionTrace]] = None,
+        all_cands: List[OptimizationCandidate],
         *,
-        provider: str = "groq",
-        monthly_run_volume: int = 100_000,
-        reflect_fn: Optional[Callable[[str, str], str]] = None,
-        llm_provider: Optional[BaseLLMProvider] = None,
-        use_llm_reasoning: bool = True,
-        max_context_passes: int = 3,
+        provider: str,
+        monthly_run_volume: int,
+        ctx_report: Any,
+        parallel_diag: Any = None,
     ) -> OptimizationPlan:
-        tr_list = list(traces or [])
-
-        all_cands: List[OptimizationCandidate] = []
-        all_cands.extend(analyze_caching_opportunities(graph, stats, tr_list, provider=provider))
-        all_cands.extend(analyze_model_routing(graph, stats, provider=provider))
-        all_cands.extend(analyze_parallelization(graph, stats))
-        all_cands.extend(analyze_prompt_optimization(graph, stats, reflect_fn=reflect_fn))
-        all_cands.extend(analyze_topology(graph, stats))
-        all_cands.extend(analyze_data_handoffs(graph, stats, tr_list))
-        ctx_cands, ctx_report = analyze_context_bloat(
-            graph,
-            stats,
-            tr_list,
-            provider=provider,
-            llm_provider=llm_provider,
-            use_llm_reasoning=use_llm_reasoning,
-            max_passes=max_context_passes,
-        )
-        all_cands.extend(ctx_cands)
-
         conflicts = detect_plan_conflicts(all_cands)
 
-        # Rank by ROI value (USD saved per 1k runs + latency bonus weighted by confidence)
-        all_cands.sort(
-            key=lambda c: (
-                round(c.estimated_savings_usd_per_1k_runs * 100.0 + c.estimated_latency_reduction_pct * 0.5, 4)
-                * c.confidence
-            ),
-            reverse=True,
-        )
+        def _score(c: OptimizationCandidate) -> float:
+            return round(c.estimated_savings_usd_per_1k_runs * 100.0 + c.estimated_latency_reduction_pct * 0.5, 4) * c.confidence
 
-        # Exclude conflicting lower-ROI candidates from non-dominated bundle projection
-        chosen_ids: set[str] = set()
+        speculative = [
+            c for c in all_cands
+            if c.estimated_savings_usd_per_1k_runs < 0 or (c.evidence or {}).get("subtype") == "speculative_readonly_overlap"
+        ]
+        cost_safe = [c for c in all_cands if c not in speculative]
+
+        cost_safe.sort(key=_score, reverse=True)
+        speculative.sort(key=lambda c: c.estimated_latency_reduction_pct * c.confidence, reverse=True)
+        all_cands[:] = [*cost_safe, *speculative]
+
         blocked_ids: set[str] = set()
         non_conflicting: List[OptimizationCandidate] = []
-        for c in all_cands:
+        for c in cost_safe:
             if c.candidate_id in blocked_ids:
                 continue
-            chosen_ids.add(c.candidate_id)
             blocked_ids.update(c.conflicts_with)
             non_conflicting.append(c)
 
-        pareto_ids = select_pareto_candidates(non_conflicting)
-        sav_1k_total = sum(c.estimated_savings_usd_per_1k_runs for c in non_conflicting)
+        non_conf_spec: List[OptimizationCandidate] = []
+        for c in speculative:
+            if c.candidate_id in blocked_ids:
+                continue
+            blocked_ids.update(c.conflicts_with)
+            non_conf_spec.append(c)
+
+        pareto_ids = select_pareto_candidates(non_conflicting + non_conf_spec)
+        spec_pareto_ids = [c.candidate_id for c in non_conf_spec if c.candidate_id in set(pareto_ids)]
+        sav_1k_total = sum(max(0.0, c.estimated_savings_usd_per_1k_runs) for c in non_conflicting)
         monthly_sav = round(sav_1k_total * (monthly_run_volume / 1000.0), 2)
 
         by_dim: Dict[str, int] = {}
@@ -207,12 +208,83 @@ class OptimizationOrchestrator:
             conflicts=conflicts,
             estimated_total_monthly_savings_usd=monthly_sav,
             context_audit=ctx_report.model_dump(),
+            parallel_diagnostics=parallel_diag.model_dump() if parallel_diag is not None else None,
             summary={
                 "total_candidates": len(all_cands),
                 "non_conflicting_candidates": len(non_conflicting),
                 "pareto_frontier_count": len(pareto_ids),
+                "speculative_pareto_candidate_ids": spec_pareto_ids,
                 "counts_by_dimension": by_dim,
                 "estimated_savings_usd_per_1k_runs": round(sav_1k_total, 4),
                 "assumed_monthly_run_volume": monthly_run_volume,
             },
+        )
+
+    def build_plan(
+        self,
+        graph: WorkflowGraph,
+        stats: WorkflowStats,
+        traces: Optional[List[ExecutionTrace]] = None,
+        *,
+        provider: str = "groq",
+        monthly_run_volume: int = 100_000,
+        reflect_fn: Optional[Callable[[str, str], str]] = None,
+        llm_provider: Optional[BaseLLMProvider] = None,
+        use_llm_reasoning: bool = True,
+        max_context_passes: int = 3,
+    ) -> OptimizationPlan:
+        tr_list = list(traces or [])
+        all_cands: List[OptimizationCandidate] = []
+        all_cands.extend(analyze_caching_opportunities(graph, stats, tr_list, provider=provider))
+        all_cands.extend(analyze_model_routing(graph, stats, provider=provider))
+        par_cands, par_diag = analyze_parallelization(
+            graph, stats, tr_list, llm_provider=llm_provider, use_llm_reasoning=use_llm_reasoning, return_diagnostics=True
+        )
+        all_cands.extend(par_cands)
+        all_cands.extend(analyze_prompt_optimization(graph, stats, reflect_fn=reflect_fn))
+        all_cands.extend(analyze_topology(graph, stats))
+        all_cands.extend(analyze_data_handoffs(graph, stats, tr_list))
+        ctx_cands, ctx_report = analyze_context_bloat(
+            graph, stats, tr_list, provider=provider, llm_provider=llm_provider,
+            use_llm_reasoning=use_llm_reasoning, max_passes=max_context_passes,
+        )
+        all_cands.extend(ctx_cands)
+        return self._assemble_plan(
+            graph, stats, all_cands, provider=provider,
+            monthly_run_volume=monthly_run_volume, ctx_report=ctx_report, parallel_diag=par_diag,
+        )
+
+    async def build_plan_async(
+        self,
+        graph: WorkflowGraph,
+        stats: WorkflowStats,
+        traces: Optional[List[ExecutionTrace]] = None,
+        *,
+        provider: str = "groq",
+        monthly_run_volume: int = 100_000,
+        reflect_fn: Optional[Callable[[str, str], str]] = None,
+        llm_provider: Optional[BaseLLMProvider] = None,
+        use_llm_reasoning: bool = True,
+        max_context_passes: int = 3,
+    ) -> OptimizationPlan:
+        """Async coordinator running Engine 3 Layer 3 natively on an active ASGI event loop."""
+        tr_list = list(traces or [])
+        all_cands: List[OptimizationCandidate] = []
+        all_cands.extend(analyze_caching_opportunities(graph, stats, tr_list, provider=provider))
+        all_cands.extend(analyze_model_routing(graph, stats, provider=provider))
+        par_cands, par_diag = await analyze_parallelization_async(
+            graph, stats, tr_list, llm_provider=llm_provider, use_llm_reasoning=use_llm_reasoning, return_diagnostics=True
+        )
+        all_cands.extend(par_cands)
+        all_cands.extend(analyze_prompt_optimization(graph, stats, reflect_fn=reflect_fn))
+        all_cands.extend(analyze_topology(graph, stats))
+        all_cands.extend(analyze_data_handoffs(graph, stats, tr_list))
+        ctx_cands, ctx_report = analyze_context_bloat(
+            graph, stats, tr_list, provider=provider, llm_provider=llm_provider,
+            use_llm_reasoning=use_llm_reasoning, max_passes=max_context_passes,
+        )
+        all_cands.extend(ctx_cands)
+        return self._assemble_plan(
+            graph, stats, all_cands, provider=provider,
+            monthly_run_volume=monthly_run_volume, ctx_report=ctx_report, parallel_diag=par_diag,
         )

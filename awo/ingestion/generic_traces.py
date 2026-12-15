@@ -14,6 +14,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 from awo.indexing.context_index import extract_span_context_fields
 from awo.ingestion.shared import SKIP_DIRS, build_prompt_template, infer_provider, is_validation_name
+from awo.ingestion.timestamp_utils import resolve_span_interval_ns
 from awo.ir.models import AgentNode, DataEdge, ExecutionTrace, ModelConfig, SpanRecord, WorkflowGraph
 from awo.providers.base import estimate_cost_usd
 
@@ -88,6 +89,7 @@ def _parse_generic_row(row: Dict[str, Any], idx: int, default_wf: str) -> Tuple[
     in_payload = _pick(row, "input_payload", "input_record", "inputs", "input")
     out_payload = _pick(row, "output_payload", "output", "response", "completion", "answer", "result")
     ts = str(_pick(row, "timestamp", "created_at", "time", default=""))
+    s_ns, e_ns = resolve_span_interval_ns(row, lat_ms)
     ctx = extract_span_context_fields(row)
 
     sp = SpanRecord(
@@ -97,6 +99,8 @@ def _parse_generic_row(row: Dict[str, Any], idx: int, default_wf: str) -> Tuple[
         name=nid,
         model_id=model_id or None,
         provider=provider or None,
+        start_time_ns=s_ns,
+        end_time_ns=e_ns,
         latency_ms=round(lat_ms, 3),
         prompt_tokens=p_tok,
         completion_tokens=c_tok,
@@ -219,7 +223,8 @@ def synthesize_graph_from_traces(
     tr_list = list(traces)
     wf = workflow_id or (tr_list[0].workflow_id if tr_list else "trace_workflow")
     node_spans: Dict[str, List[SpanRecord]] = defaultdict(list)
-    edge_pairs: set[Tuple[str, str]] = set()
+    true_edges: set[Tuple[str, str]] = set()
+    observed_edges: set[Tuple[str, str]] = set()
 
     for tr in tr_list:
         by_sid = {s.span_id: s.node_id for s in tr.spans}
@@ -228,11 +233,11 @@ def synthesize_graph_from_traces(
             if sp.parent_span_id and sp.parent_span_id in by_sid:
                 src = by_sid[sp.parent_span_id]
                 if src != sp.node_id:
-                    edge_pairs.add((src, sp.node_id))
+                    true_edges.add((src, sp.node_id))
             elif i > 0:
                 prev = tr.spans[i - 1].node_id
                 if prev != sp.node_id:
-                    edge_pairs.add((prev, sp.node_id))
+                    observed_edges.add((prev, sp.node_id))
 
     nodes: List[AgentNode] = []
     for nid, sps in node_spans.items():
@@ -259,12 +264,17 @@ def synthesize_graph_from_traces(
                 prompt=build_prompt_template(system_prompt=sys_p, output_fields=sorted(out_keys)),
                 input_fields=sorted(in_keys),
                 output_fields=sorted(out_keys),
-                dependencies=sorted({src for src, tgt in edge_pairs if tgt == nid}),
+                dependencies=sorted({src for src, tgt in true_edges if tgt == nid}),
+                purity_status="unknown_opaque",
                 is_validation_gate=is_validation_name(nid, sys_p[:300]),
             )
         )
 
-    edges = [DataEdge(source_node=src, target_node=tgt, edge_kind="data_flow") for src, tgt in sorted(edge_pairs)]
+    edges = [DataEdge(source_node=src, target_node=tgt, edge_kind="data_flow") for src, tgt in sorted(true_edges)]
+    edges.extend(
+        DataEdge(source_node=src, target_node=tgt, edge_kind="observed_execution_order")
+        for src, tgt in sorted(observed_edges - true_edges)
+    )
     incoming = {e.target_node for e in edges}
     entry_nodes = sorted([n.node_id for n in nodes if n.node_id not in incoming])
     return WorkflowGraph(

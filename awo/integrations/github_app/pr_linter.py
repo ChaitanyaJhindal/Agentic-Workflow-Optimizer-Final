@@ -72,9 +72,14 @@ class PRLinter:
                     imp.append(f"-{c.estimated_latency_reduction_pct:.1f}% lat")
                 if c.estimated_token_reduction_pct > 0:
                     imp.append(f"-{c.estimated_token_reduction_pct:.1f}% tok")
+                cost_cell = (
+                    f"+${abs(c.estimated_savings_usd_per_1k_runs):.4f} *(latency trade-off)*"
+                    if c.estimated_savings_usd_per_1k_runs < 0
+                    else f"${c.estimated_savings_usd_per_1k_runs:.4f}"
+                )
                 lines.append(
                     f"| `{c.dimension}` | `{', '.join(c.target_nodes)}` | {', '.join(imp) or '-'} | "
-                    f"${c.estimated_savings_usd_per_1k_runs:.4f} | `{c.risk_level}` |"
+                    f"{cost_cell} | `{c.risk_level}` |"
                 )
         else:
             lines.append("No high-confidence optimization anti-patterns detected in this PR.")

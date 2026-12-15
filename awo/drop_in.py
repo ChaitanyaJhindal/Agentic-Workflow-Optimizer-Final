@@ -245,7 +245,7 @@ class AWOOptimizer:
                 idx.close()
 
             t4 = time.perf_counter()
-            plan = OptimizationOrchestrator().build_plan(
+            plan = await OptimizationOrchestrator().build_plan_async(
                 graph,
                 stats,
                 all_traces,

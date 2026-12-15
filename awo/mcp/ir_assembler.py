@@ -9,8 +9,9 @@ import hashlib
 from typing import Dict, List, Optional, Tuple
 
 from awo.ingestion.correlator import _compute_critical_path
-from awo.ingestion.shared import build_prompt_template, classify_tool_purity, is_validation_name
+from awo.ingestion.shared import build_prompt_template, classify_purity_tri_state, classify_tool_purity, is_validation_name
 from awo.mcp.context_probes import hydrate_context_forensics
+from awo.mcp.parallel_directives import hydrate_parallel_forensics
 from awo.ir.models import (
     AgentNode,
     DataEdge,
@@ -34,9 +35,10 @@ from awo.providers.base import estimate_cost_usd
 _MUTATING_OPS = frozenset({"db_write", "file_write", "http_mutation", "external_side_effect"})
 
 
-def _tool_specs_and_purity(ag: AgentDiscoveryObservation) -> Tuple[List[ToolSpec], bool]:
+def _tool_specs_and_purity(ag: AgentDiscoveryObservation) -> Tuple[List[ToolSpec], bool, str]:
     specs: List[ToolSpec] = []
     all_pure = True
+    has_unknown = False
     for t in ag.tools:
         ops = set(t.io_operations or [])
         mutating = ops & _MUTATING_OPS
@@ -45,13 +47,19 @@ def _tool_specs_and_purity(ag: AgentDiscoveryObservation) -> Tuple[List[ToolSpec
             all_pure = False
         elif ops <= {"none", "read_only"} and ops:
             specs.append(ToolSpec(name=t.name, description=t.description, is_pure=True, side_effects=[]))
+        elif "unknown" in ops:
+            specs.append(ToolSpec(name=t.name, description=t.description, is_pure=True, side_effects=[]))
+            has_unknown = True
         else:
             inferred = classify_tool_purity(t.name)
             inferred.description = t.description
             if not inferred.is_pure:
                 all_pure = False
+            elif classify_purity_tri_state(t.name) == "unknown_opaque":
+                has_unknown = True
             specs.append(inferred)
-    return specs, all_pure
+    tri = "known_impure" if not all_pure else ("unknown_opaque" if has_unknown else "verified_pure")
+    return specs, all_pure, tri
 
 
 def assemble_workflow_graph(
@@ -87,7 +95,7 @@ def assemble_workflow_graph(
         if sys_p or usr_p:
             pt.estimated_prompt_tokens = count_tokens(f"{sys_p}\n{usr_p}".strip())
 
-        tool_specs, all_pure = _tool_specs_and_purity(ag)
+        tool_specs, all_pure, tri_purity = _tool_specs_and_purity(ag)
         is_gate = bool(ag.makes_final_decision) or is_validation_name(ag.node_id, f"{ag.label} {ag.role_summary}")
 
         nodes[ag.node_id] = AgentNode(
@@ -110,6 +118,7 @@ def assemble_workflow_graph(
             start_line=ag.start_line,
             end_line=ag.end_line,
             pure_computation=all_pure,
+            purity_status=tri_purity,
             is_validation_gate=is_gate,
             metadata={"has_full_prompt": bool(ag.system_prompt or (det and det.system_prompt)), "context_forensics": dict(ag.context_forensics or {})},
         )
@@ -242,6 +251,7 @@ def assemble_workflow_stats_and_traces(
 
     synthetic_traces = _synthesize_stat_traces(telemetry, graph, resolved_costs=resolved_costs)
     hydrate_context_forensics(telemetry, graph, synthetic_traces)
+    hydrate_parallel_forensics(telemetry, graph)
     return stats, synthetic_traces
 
 

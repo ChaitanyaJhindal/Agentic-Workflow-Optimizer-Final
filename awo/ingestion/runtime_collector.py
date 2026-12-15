@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional, Sequence, Union
 
 from awo.indexing.context_index import extract_span_context_fields
 from awo.ingestion.generic_traces import import_generic_traces
+from awo.ingestion.timestamp_utils import resolve_span_interval_ns
 from awo.ir.models import ExecutionTrace, SpanRecord
 from awo.providers.base import estimate_cost_usd
 
@@ -196,18 +197,12 @@ def import_proxy_traces(
         t_tok = int(r.get("total_tokens") or (p_tok + c_tok))
         lat_ms = float(r.get("latency_ms") or 0.0)
         cost = float(r.get("cost_usd") or r.get("optimized_cost_usd") or 0.0)
+        s_ns, e_ns = resolve_span_interval_ns(r, lat_ms)
         sp = SpanRecord(
-            span_id=f"{tid}_s0",
-            node_id=node_id,
-            name=node_id,
-            model_id=r.get("model"),
-            latency_ms=lat_ms,
-            prompt_tokens=p_tok,
-            completion_tokens=c_tok,
-            total_tokens=t_tok,
-            cost_usd=cost,
-            prompt_text=str(r.get("prompt_text") or ""),
-            output_payload=r.get("output"),
+            span_id=f"{tid}_s0", node_id=node_id, name=node_id, model_id=r.get("model"),
+            start_time_ns=s_ns, end_time_ns=e_ns, latency_ms=lat_ms,
+            prompt_tokens=p_tok, completion_tokens=c_tok, total_tokens=t_tok, cost_usd=cost,
+            prompt_text=str(r.get("prompt_text") or ""), output_payload=r.get("output"),
             **extract_span_context_fields(r),
         )
         traces.append(
@@ -246,9 +241,10 @@ def _parse_legacy_trace_dict(
         dur_s = float(ex.get("duration_seconds") or 0.0)
         m_id = str(ex.get("model") or raw.get("model") or "openai/gpt-oss-120b")
         cost = float(ex.get("estimated_cost_usd") or 0.0) or (estimate_cost_usd(m_id, p_tok, c_tok) if (p_tok or c_tok) else 0.0)
+        s_ns, e_ns = resolve_span_interval_ns(ex, round(dur_s * 1000.0, 2))
         spans.append(SpanRecord(
             span_id=f"{tid}_{aid}_{idx}", node_id=aid, name=str(ex.get("agent_name") or aid),
-            model_id=m_id, provider="groq", latency_ms=round(dur_s * 1000.0, 2),
+            model_id=m_id, provider="groq", start_time_ns=s_ns, end_time_ns=e_ns, latency_ms=round(dur_s * 1000.0, 2),
             prompt_tokens=p_tok, completion_tokens=c_tok, total_tokens=t_tok, cost_usd=cost,
             output_payload=ex.get("output"), status="ok",
         ))
