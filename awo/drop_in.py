@@ -158,8 +158,11 @@ class AWOOptimizer:
         source: str = "drop_ui",
         session_id: Optional[str] = None,
         activity_db_path: Optional[Path] = None,
+        enable_llm_reasoning: bool = False,
     ) -> Dict[str, Any]:
-        eff_provider = provider or ("openrouter" if self.settings.llm_provider == "auto" else self.settings.llm_provider)
+        from awo.mcp.loop_verifier import create_loop_provider, resolve_optimizer_provider
+
+        eff_provider = provider or resolve_optimizer_provider(self.settings)
         sid = session_id or f"sess_{uuid.uuid4().hex[:10]}"
         act_db = Path(activity_db_path) if activity_db_path is not None else self.settings.resolved_db_path()
         steps: List[Dict[str, Any]] = []
@@ -245,16 +248,25 @@ class AWOOptimizer:
                 idx.close()
 
             t4 = time.perf_counter()
-            plan = await OptimizationOrchestrator().build_plan_async(
-                graph,
-                stats,
-                all_traces,
-                provider=eff_provider,
-                monthly_run_volume=monthly_run_volume,
-                llm_provider=llm_provider,
-                use_llm_reasoning=llm_provider is not None,
-                routing_db_path=act_db,
-            )
+            auto_prov = create_loop_provider(eff_provider, self.settings) if (enable_llm_reasoning and llm_provider is None) else None
+            eff_llm = llm_provider or auto_prov
+            try:
+                plan = await OptimizationOrchestrator().build_plan_async(
+                    graph,
+                    stats,
+                    all_traces,
+                    provider=eff_provider,
+                    monthly_run_volume=monthly_run_volume,
+                    llm_provider=eff_llm,
+                    use_llm_reasoning=eff_llm is not None,
+                    routing_db_path=act_db,
+                )
+            finally:
+                if auto_prov is not None:
+                    try:
+                        await auto_prov.aclose()
+                    except Exception:
+                        pass
             ctx_md = render_context_audit_markdown(DeepContextAuditReport(**plan.context_audit)) if plan.context_audit else ""
             _record_step(steps, sid=sid, source=source, act_db=act_db, stage="optimize", label="7-Engine Pareto Optimizer", detail=f"{len(plan.candidates)} candidates (~${plan.estimated_total_monthly_savings_usd:.2f}/mo savings)", started=t4, metrics={"candidates": len(plan.candidates), "monthly_savings_usd": round(plan.estimated_total_monthly_savings_usd, 4)})
 

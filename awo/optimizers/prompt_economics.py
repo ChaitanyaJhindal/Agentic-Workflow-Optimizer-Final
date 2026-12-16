@@ -186,11 +186,30 @@ def compute_ttft_tpot_latency_delta_pct(
     }
 
 
+def estimate_tale_decode_budget(
+    mean_completion_tokens: float,
+    complexity_score: float,
+    *,
+    p95_completion_tokens: int = 0,
+) -> Tuple[int, int]:
+    """TALE-EP (Han et al., ACL 2025) complexity-adjusted decode target & conservative savings."""
+    del p95_completion_tokens
+    if complexity_score >= 0.65 or mean_completion_tokens <= 0:
+        return 0, 0
+    frac = max(0.10, min(0.30, 0.30 - 0.30 * max(0.0, float(complexity_score))))
+    saved_out = min(180, max(16, int(round(mean_completion_tokens * frac))))
+    saved_out = min(saved_out, int(mean_completion_tokens * 0.35))
+    target_tok = max(32, int(round(mean_completion_tokens - saved_out)))
+    return target_tok, saved_out
+
+
 def is_decode_verbosity_eligible(
     node: AgentNode,
     stats: WorkflowStats,
     signals: Dict[str, Any],
     rates: Optional[Dict[str, Any]] = None,
+    *,
+    effective_model_id: Optional[str] = None,
 ) -> Tuple[bool, str]:
     """CCoT/TALE exclusion guard: block validator gates, high complexity, creative temp, & light-model math."""
     if node.is_validation_gate:
@@ -202,7 +221,7 @@ def is_decode_verbosity_eligible(
 
     mean_ct = float(signals.get("mean_completion_tokens") or (ns.mean_completion_tokens if ns else 0.0))
     mean_pt = float(ns.mean_prompt_tokens if ns and ns.mean_prompt_tokens > 0 else node.prompt.estimated_prompt_tokens or 150.0)
-    r_map = rates or resolve_model_rates(node.model.model_id, node.model.provider)
+    r_map = rates or resolve_model_rates(effective_model_id or node.model.model_id, node.model.provider)
     in_c = mean_pt * float(r_map["in_rate"])
     out_c = mean_ct * float(r_map["out_rate"])
     dec_share = out_c / max(1e-12, in_c + out_c)
@@ -215,9 +234,11 @@ def is_decode_verbosity_eligible(
     if node.model.temperature is not None and node.model.temperature > 0.3:
         return False, "excluded_creative_temperature"
 
-    tier = str(r_map.get("reasoning_tier") or _infer_tier(node.model.model_id))
-    prompt_txt = f"{node.label} {node.prompt.system_prompt} {node.prompt.user_prompt_template}"
-    if tier == "light" and _QUANT_HINTS_RE.search(prompt_txt):
-        return False, "excluded_light_quantitative_guard"
+    base_tier = str(r_map.get("reasoning_tier") or _infer_tier(node.model.model_id))
+    eff_tier = _infer_tier(effective_model_id) if effective_model_id else base_tier
+    if "light" in (base_tier, eff_tier, _infer_tier(node.model.model_id)):
+        prompt_txt = f"{node.label} {node.prompt.system_prompt} {node.prompt.user_prompt_template}"
+        if _QUANT_HINTS_RE.search(prompt_txt):
+            return False, "excluded_light_quantitative_guard"
 
     return True, "eligible_decode_verbosity"

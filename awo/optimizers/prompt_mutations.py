@@ -11,7 +11,7 @@ import inspect
 import re
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence, Tuple
 
-from awo.optimizers.prompt_eval import PromptVariant, variant_passes_safety_gates
+from awo.optimizers.prompt_eval import PromptVariant, has_conciseness_directive, variant_passes_safety_gates
 from awo.optimizers.prompt_invariants import (
     extract_numeric_thresholds,
     extract_quoted_enums,
@@ -53,7 +53,13 @@ def mutate_schema_compact(prompt: str, required_fields: Sequence[str]) -> str:
     return cand if preserves_semantic_invariants(prompt, cand, fields) else prompt
 
 
-def mutate_failure_guard(prompt: str, signals: Dict[str, Any], *, verbosity_eligible: bool = False) -> str:
+def mutate_failure_guard(
+    prompt: str,
+    signals: Dict[str, Any],
+    *,
+    verbosity_eligible: bool = False,
+    target_output_tokens: int = 0,
+) -> str:
     """Add compact task-matched repair/conciseness guards without injecting JSON rules into non-JSON tasks."""
     low = prompt.lower()
     additions: List[str] = []
@@ -74,8 +80,11 @@ def mutate_failure_guard(prompt: str, signals: Dict[str, Any], *, verbosity_elig
             additions.append(f"Ensure output supplies unambiguous values required downstream: {', '.join(fields[:6])}.")
         else:
             additions.append("Ensure output supplies unambiguous values required by downstream validators.")
-    if verbosity_eligible and "without extraneous commentary" not in low:
-        additions.append("Be concise; output only required result fields/answers without extraneous commentary.")
+    if verbosity_eligible and not has_conciseness_directive(prompt):
+        if target_output_tokens > 0:
+            additions.append(f"Be concise (target <= {int(target_output_tokens)} tokens); output only required result fields/answers without extraneous commentary.")
+        else:
+            additions.append("Be concise; output only required result fields/answers without extraneous commentary.")
     if not additions:
         return prompt
     return f"{prompt.rstrip()}\n" + "\n".join(additions)
@@ -167,7 +176,9 @@ def reflect_chunked_sync(
     for idx in targets:
         if llm_calls >= max_llm_calls:
             break
-        res = invoke_reflect(reflect_fn, node_id, secs[idx].text, signals)
+        other_headings = [s.heading or s.section_id for i, s in enumerate(secs) if i != idx and (s.heading or s.kind == "prose")][:8]
+        chunk_sig = {**signals, "other_section_headings": other_headings}
+        res = invoke_reflect(reflect_fn, node_id, secs[idx].text, chunk_sig)
         llm_calls += 1
         if res and preserves_semantic_invariants(secs[idx].text, res, signals.get("required_fields")):
             out_texts[idx] = res
@@ -193,7 +204,9 @@ async def reflect_chunked_async(
     for idx in targets:
         if llm_calls >= max_llm_calls:
             break
-        res = await invoke_reflect_async(reflect_fn, node_id, secs[idx].text, signals)
+        other_headings = [s.heading or s.section_id for i, s in enumerate(secs) if i != idx and (s.heading or s.kind == "prose")][:8]
+        chunk_sig = {**signals, "other_section_headings": other_headings}
+        res = await invoke_reflect_async(reflect_fn, node_id, secs[idx].text, chunk_sig)
         llm_calls += 1
         if res and preserves_semantic_invariants(secs[idx].text, res, signals.get("required_fields")):
             out_texts[idx] = res

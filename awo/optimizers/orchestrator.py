@@ -170,6 +170,7 @@ class OptimizationOrchestrator:
         provider: str, reflect_fn: Optional[Callable[[str, str], str]], llm_provider: Optional[BaseLLMProvider],
         use_llm_reasoning: bool, max_context_passes: int, catalog_snapshot: Optional[CatalogSnapshot],
         routing_policy: Optional[RoutingPolicyConfig], routing_db_path: Optional[Path], shadow_runner: Optional[ShadowRunnerCallable],
+        prompt_eval_fn: Optional[Callable[[str, str, Dict[str, Any]], float]] = None,
     ) -> Tuple[List[OptimizationCandidate], Any, RoutingAuditReport]:
         ctx_cands, ctx_report = analyze_context_bloat(
             graph, stats, tr_list, provider=provider, llm_provider=llm_provider,
@@ -187,10 +188,11 @@ class OptimizationOrchestrator:
         )
         eff_reflect = reflect_fn or (build_openrouter_reflect_fn(llm_provider, db_path=routing_db_path) if (llm_provider is not None and use_llm_reasoning) else None)
         pins = [p.block_id for p in ctx_report.causal_pin_ledger]
+        routed_m = {c.target_nodes[0]: str(c.codemod_specs[0].get("to_model") or "") for c in route_cands if c.target_nodes and c.codemod_specs and c.codemod_specs[0].get("to_model")}
         all_cands: List[OptimizationCandidate] = []
         all_cands.extend(analyze_caching_opportunities(graph, stats, tr_list, provider=provider))
         all_cands.extend(route_cands)
-        all_cands.extend(analyze_prompt_optimization(graph, stats, tr_list, reflect_fn=eff_reflect, effective_prompt_tokens_by_node=eff_prompt_by_node, catalog_snapshot=catalog_snapshot, pinned_block_ids=pins))
+        all_cands.extend(analyze_prompt_optimization(graph, stats, tr_list, reflect_fn=eff_reflect, eval_fn=prompt_eval_fn, effective_prompt_tokens_by_node=eff_prompt_by_node, catalog_snapshot=catalog_snapshot, pinned_block_ids=pins, effective_model_by_node=routed_m))
         topo_cands, cons_plan = analyze_topology(
             graph,
             stats,
@@ -281,12 +283,13 @@ class OptimizationOrchestrator:
         llm_provider: Optional[BaseLLMProvider] = None, use_llm_reasoning: bool = True, max_context_passes: int = 3,
         catalog_snapshot: Optional[CatalogSnapshot] = None, routing_policy: Optional[RoutingPolicyConfig] = None,
         routing_db_path: Optional[Path] = None, shadow_runner: Optional[ShadowRunnerCallable] = None,
+        prompt_eval_fn: Optional[Callable[[str, str, Dict[str, Any]], float]] = None,
     ) -> OptimizationPlan:
         tr_list = list(traces or [])
         all_cands, ctx_report, route_audit, cons_plan = self._run_stage_one(
             graph, stats, tr_list, provider=provider, reflect_fn=reflect_fn, llm_provider=llm_provider,
             use_llm_reasoning=use_llm_reasoning, max_context_passes=max_context_passes,
-            catalog_snapshot=catalog_snapshot, routing_policy=routing_policy, routing_db_path=routing_db_path, shadow_runner=shadow_runner,
+            catalog_snapshot=catalog_snapshot, routing_policy=routing_policy, routing_db_path=routing_db_path, shadow_runner=shadow_runner, prompt_eval_fn=prompt_eval_fn,
         )
         par_cands, par_diag = analyze_parallelization(
             graph, stats, tr_list, llm_provider=llm_provider, use_llm_reasoning=use_llm_reasoning,
@@ -301,16 +304,18 @@ class OptimizationOrchestrator:
         provider: str, reflect_fn: Optional[Callable[..., Any]], llm_provider: Optional[BaseLLMProvider],
         use_llm_reasoning: bool, max_context_passes: int, catalog_snapshot: Optional[CatalogSnapshot],
         routing_policy: Optional[RoutingPolicyConfig], routing_db_path: Optional[Path], shadow_runner: Optional[ShadowRunnerCallable],
+        prompt_eval_fn: Optional[Callable[[str, str, Dict[str, Any]], float]] = None,
     ) -> Tuple[List[OptimizationCandidate], Any, RoutingAuditReport, Any]:
         ctx_cands, ctx_report = analyze_context_bloat(graph, stats, tr_list, provider=provider, llm_provider=llm_provider, use_llm_reasoning=use_llm_reasoning, max_passes=max_context_passes)
         eff_prompt_by_node = {bk.node_id: max(128, bk.total_tokens - bk.estimated_waste_tokens) for bk in ctx_report.bucket_table if bk.total_tokens > 0}
         route_cands, route_audit = analyze_model_routing(graph, stats, tr_list, provider=provider, catalog_snapshot=catalog_snapshot, routing_policy=routing_policy, db_path=routing_db_path, effective_prompt_tokens_by_node=eff_prompt_by_node, shadow_runner=shadow_runner, llm_provider=llm_provider if use_llm_reasoning else None, allow_live_fetch=False, allow_legacy_fallback=True, return_audit=True)
         eff_reflect = reflect_fn or (build_async_openrouter_reflect_fn(llm_provider, db_path=routing_db_path) if (llm_provider is not None and use_llm_reasoning) else None)
         pins = [p.block_id for p in ctx_report.causal_pin_ledger]
+        routed_m = {c.target_nodes[0]: str(c.codemod_specs[0].get("to_model") or "") for c in route_cands if c.target_nodes and c.codemod_specs and c.codemod_specs[0].get("to_model")}
         all_cands: List[OptimizationCandidate] = []
         all_cands.extend(analyze_caching_opportunities(graph, stats, tr_list, provider=provider))
         all_cands.extend(route_cands)
-        all_cands.extend(await analyze_prompt_optimization_async(graph, stats, tr_list, reflect_fn=eff_reflect, effective_prompt_tokens_by_node=eff_prompt_by_node, catalog_snapshot=catalog_snapshot, pinned_block_ids=pins))
+        all_cands.extend(await analyze_prompt_optimization_async(graph, stats, tr_list, reflect_fn=eff_reflect, eval_fn=prompt_eval_fn, effective_prompt_tokens_by_node=eff_prompt_by_node, catalog_snapshot=catalog_snapshot, pinned_block_ids=pins, effective_model_by_node=routed_m))
         topo_cands, cons_plan = analyze_topology(graph, stats, tr_list, catalog_snapshot=catalog_snapshot, llm_provider=llm_provider if use_llm_reasoning else None, return_plan=True)
         all_cands.extend(topo_cands)
         all_cands.extend(analyze_data_handoffs(graph, stats, tr_list))
@@ -323,13 +328,14 @@ class OptimizationOrchestrator:
         llm_provider: Optional[BaseLLMProvider] = None, use_llm_reasoning: bool = True, max_context_passes: int = 3,
         catalog_snapshot: Optional[CatalogSnapshot] = None, routing_policy: Optional[RoutingPolicyConfig] = None,
         routing_db_path: Optional[Path] = None, shadow_runner: Optional[ShadowRunnerCallable] = None,
+        prompt_eval_fn: Optional[Callable[[str, str, Dict[str, Any]], float]] = None,
     ) -> OptimizationPlan:
         """Async coordinator running Engine 3 & 4 natively on an active ASGI event loop."""
         tr_list = list(traces or [])
         all_cands, ctx_report, route_audit, cons_plan = await self._run_stage_one_async(
             graph, stats, tr_list, provider=provider, reflect_fn=reflect_fn, llm_provider=llm_provider,
             use_llm_reasoning=use_llm_reasoning, max_context_passes=max_context_passes,
-            catalog_snapshot=catalog_snapshot, routing_policy=routing_policy, routing_db_path=routing_db_path, shadow_runner=shadow_runner,
+            catalog_snapshot=catalog_snapshot, routing_policy=routing_policy, routing_db_path=routing_db_path, shadow_runner=shadow_runner, prompt_eval_fn=prompt_eval_fn,
         )
         par_cands, par_diag = await analyze_parallelization_async(
             graph, stats, tr_list, llm_provider=llm_provider, use_llm_reasoning=use_llm_reasoning,

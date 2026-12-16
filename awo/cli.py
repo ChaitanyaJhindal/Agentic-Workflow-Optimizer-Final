@@ -21,6 +21,7 @@ from awo.ingestion.code_analyzer import PolyglotCodeAnalyzer
 from awo.ingestion.correlator import correlate_static_and_runtime
 from awo.ingestion.generic_traces import synthesize_graph_from_traces
 from awo.ingestion.runtime_collector import ingest_traces
+from awo.mcp.loop_verifier import resolve_optimizer_provider
 from awo.optimizers.orchestrator import OptimizationOrchestrator
 
 
@@ -42,14 +43,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_opt = sub.add_parser("optimize", help="Run 6-engine optimizer & emit ROI plan (+ optional codemod diffs)")
     p_opt.add_argument("path", help="Repository or workflow path")
     p_opt.add_argument("--traces", default=None)
-    p_opt.add_argument("--provider", choices=["groq", "openrouter"], default=None)
+    p_opt.add_argument("--provider", choices=["gemini", "openrouter", "groq"], default=None)
     p_opt.add_argument("--monthly-runs", type=int, default=100_000)
     p_opt.add_argument("--diff", action="store_true", help="Include lossless unified codemod diffs")
 
     p_drop = sub.add_parser("drop", help="Drop anything (code, prompts, or traces) and optimize + diagnose")
     p_drop.add_argument("path", help="File, folder, or trace bundle path")
     p_drop.add_argument("--traces", default=None)
-    p_drop.add_argument("--provider", choices=["groq", "openrouter"], default=None)
+    p_drop.add_argument("--provider", choices=["gemini", "openrouter", "groq"], default=None)
     p_drop.add_argument("--monthly-runs", type=int, default=100_000)
     p_drop.add_argument("--question", default=None)
     p_drop.add_argument("--diff", action="store_true")
@@ -73,7 +74,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     args = parser.parse_args(argv)
     cfg = AWOSettings.from_env()
-    default_prov = "openrouter" if cfg.llm_provider == "openrouter" else "groq"
+    default_prov = resolve_optimizer_provider(cfg)
 
     if args.command == "scan":
         graph = PolyglotCodeAnalyzer().analyze_path(args.path, workflow_id=args.workflow_id)

@@ -17,13 +17,15 @@ from awo.ir.models import AgentNode, ExecutionTrace, OptimizationCandidate, Work
 from awo.optimizers.prompt_economics import (
     compute_kv_and_decode_cost_delta_1k,
     compute_ttft_tpot_latency_delta_pct,
+    estimate_tale_decode_budget,
     is_decode_verbosity_eligible,
     resolve_model_rates,
 )
 from awo.optimizers.prompt_eval import PromptReflectionLedger
 from awo.optimizers.prompt_gepa import run_gepa_evolution, run_gepa_evolution_async
 from awo.optimizers.prompt_invariants import compress_prompt_lines, preserves_semantic_invariants
-from awo.optimizers.prompt_signals import extract_trace_reflection_signals
+from awo.optimizers.prompt_signals import extract_trace_reflection_signals, precompute_all_node_defects
+from awo.optimizers.routing_shortlist import score_deterministic_complexity
 from awo.providers.base import BaseLLMProvider, LLMRequest
 
 try:
@@ -68,35 +70,50 @@ def _prepare_node_context(
     effective_prompt_tokens_by_node: Optional[Dict[str, int]],
     catalog_snapshot: Optional[Any],
     pinned_block_ids: Optional[Sequence[str]],
+    all_defects: Optional[Dict[str, Dict[str, Any]]] = None,
+    effective_model_by_node: Optional[Dict[str, str]] = None,
 ) -> Optional[Dict[str, Any]]:
     raw_prompt, surface_kind = _pick_editable_prompt(node)
     if not raw_prompt:
         return None
     orig_tokens = count_tokens(raw_prompt)
-    if orig_tokens < 24:
-        return None
     req_fields = list(node.output_fields) + list(node.prompt.output_schema_fields)
     ns = stats.node_stats.get(node.node_id)
     mean_pt = float((effective_prompt_tokens_by_node or {}).get(node.node_id) or (ns.mean_prompt_tokens if ns and ns.mean_prompt_tokens > 0 else orig_tokens))
     mean_ct = float(ns.mean_completion_tokens if ns and ns.mean_completion_tokens > 0 else 100.0)
     r_cache = float(ns.prefix_cacheable_ratio if ns else 0.0)
     obs_lat = float(ns.mean_latency_ms if ns else 0.0)
-    rates = resolve_model_rates(node.model.model_id or "openai/gpt-oss-120b", node.model.provider, catalog_snapshot)
-    pre_sig = extract_trace_reflection_signals(node.node_id, traces, raw_prompt, req_fields, graph=graph, declared_tools=[t.name for t in node.tools])
-    verb_ok, verb_reason = is_decode_verbosity_eligible(node, stats, pre_sig, rates)
-    est_verb_out = min(int(mean_ct * 0.25), 180) if verb_ok else 0
+    eff_model = (effective_model_by_node or {}).get(node.node_id) or node.model.model_id or "openai/gpt-oss-120b"
+    rates = resolve_model_rates(eff_model, node.model.provider, catalog_snapshot)
+    pre_sig = extract_trace_reflection_signals(
+        node.node_id, traces, raw_prompt, req_fields,
+        graph=graph, declared_tools=[t.name for t in node.tools], precomputed_all_defects=all_defects,
+    )
+    verb_ok, verb_reason = is_decode_verbosity_eligible(node, stats, pre_sig, rates, effective_model_id=eff_model)
+    if orig_tokens < 12 and not verb_ok and int(pre_sig["signal_total"]) == 0:
+        return None
     pin_set = set(pinned_block_ids or ())
+    is_pinned = any(p == node.node_id or p == f"prefix:{node.node_id}" or p.startswith(f"{node.node_id}:") for p in pin_set)
+    if is_pinned and int(pre_sig["signal_total"]) == 0:
+        return None
+    comp_score, _ = score_deterministic_complexity(node, stats)
+    target_out_tok, est_verb_out = estimate_tale_decode_budget(mean_ct, comp_score, p95_completion_tokens=int(pre_sig.get("p95_completion_tokens") or 0)) if verb_ok else (0, 0)
+    pre_sig["target_model"] = eff_model
+    pre_sig["verbosity_eligible"] = verb_ok
     return {
         "raw_prompt": raw_prompt, "surface_kind": surface_kind, "orig_tokens": orig_tokens,
         "req_fields": req_fields, "mean_pt": mean_pt, "mean_ct": mean_ct, "r_cache": r_cache,
         "obs_lat": obs_lat, "rates": rates, "verb_ok": verb_ok, "verb_reason": verb_reason,
-        "est_verb_out": est_verb_out, "pinned": (node.node_id in pin_set) or (f"prefix:{node.node_id}" in pin_set),
+        "est_verb_out": est_verb_out, "target_out_tokens": target_out_tok, "pinned": is_pinned,
+        "eff_model": eff_model, "signals": pre_sig,
     }
 
 
 def _emit_node_candidate(node: AgentNode, opt_prompt: str, gepa_meta: Dict[str, Any], ctx: Dict[str, Any]) -> Optional[OptimizationCandidate]:
     raw_prompt, orig_tokens = ctx["raw_prompt"], int(ctx["orig_tokens"])
     new_tokens = count_tokens(opt_prompt)
+    if ctx["pinned"] and new_tokens < orig_tokens:
+        return None
     saved_tokens = orig_tokens - new_tokens
     quality_gain = float(gepa_meta.get("eval_score_delta") or 0.0)
     verb_used = bool(gepa_meta.get("verbosity_optimized"))
@@ -109,6 +126,8 @@ def _emit_node_candidate(node: AgentNode, opt_prompt: str, gepa_meta: Dict[str, 
     lat_pct, lat_info = compute_ttft_tpot_latency_delta_pct(rates, ctx["mean_pt"], ctx["mean_ct"], saved_tokens, saved_out, ctx["r_cache"], ctx["obs_lat"])
     tok_pct = round(((saved_tokens + saved_out) / max(1.0, ctx["mean_pt"] + ctx["mean_ct"])) * 100.0, 2)
     cost_pct = round(((base_1k - new_1k) / base_1k) * 100.0, 2) if base_1k > 0 else tok_pct
+    win_op = str(gepa_meta.get("winning_operator") or "")
+    conf = 0.88 if gepa_meta.get("eval_grounded") else (0.86 if win_op in ("stage1_structural", "schema_compact") else 0.74)
 
     p_forensics = node.metadata.get("prompt_forensics") or {}
     spec: Dict[str, Any] = {
@@ -136,7 +155,7 @@ def _emit_node_candidate(node: AgentNode, opt_prompt: str, gepa_meta: Dict[str, 
         estimated_token_reduction_pct=tok_pct,
         estimated_cost_reduction_pct=cost_pct,
         estimated_savings_usd_per_1k_runs=round(sav_1k, 6),
-        confidence=0.86,
+        confidence=conf,
         risk_level="low",
         requires_shadow_validation=True,
         codemod_specs=[spec],
@@ -145,6 +164,9 @@ def _emit_node_candidate(node: AgentNode, opt_prompt: str, gepa_meta: Dict[str, 
             "estimated_output_tokens_saved": saved_out, "kv_cache_ratio": round(ctx["r_cache"], 3),
             "pricing_source": rates.get("pricing_source"), "ttft_tpot_breakdown": lat_info,
             "verbosity_gate_reason": ctx["verb_reason"], "causal_pin_protected": ctx["pinned"],
+            "eval_grounded": bool(gepa_meta.get("eval_grounded")),
+            "decode_savings_source": "tale_complexity_budget" if saved_out > 0 else "none",
+            "target_model_checked": ctx["eff_model"],
             "optimized_prompt_preview": opt_prompt[:180], "gepa": gepa_meta,
         },
     )
@@ -161,12 +183,17 @@ def analyze_prompt_optimization(
     effective_prompt_tokens_by_node: Optional[Dict[str, int]] = None,
     catalog_snapshot: Optional[Any] = None,
     pinned_block_ids: Optional[Sequence[str]] = None,
+    effective_model_by_node: Optional[Dict[str, str]] = None,
 ) -> List[OptimizationCandidate]:
     """Optimize prompts via polyglot cleanup, Task/TextGrad attribution, KV/decode economics & GEPA."""
     candidates: List[OptimizationCandidate] = []
     tr_list = list(traces or [])
+    all_defects = precompute_all_node_defects(graph, tr_list)
     for node in graph.nodes:
-        ctx = _prepare_node_context(node, graph, stats, tr_list, effective_prompt_tokens_by_node, catalog_snapshot, pinned_block_ids)
+        ctx = _prepare_node_context(
+            node, graph, stats, tr_list, effective_prompt_tokens_by_node,
+            catalog_snapshot, pinned_block_ids, all_defects, effective_model_by_node,
+        )
         if ctx is None:
             continue
         opt_prompt, gepa_meta = run_gepa_evolution(
@@ -175,7 +202,9 @@ def analyze_prompt_optimization(
             token_fn=count_tokens, reflect_fn=reflect_fn, eval_fn=eval_fn, max_generations=max_generations,
             graph=graph, declared_tools=[t.name for t in node.tools], rates=ctx["rates"],
             mean_prompt_tokens=ctx["mean_pt"], mean_completion_tokens=ctx["mean_ct"],
-            prefix_cacheable_ratio=ctx["r_cache"], verbosity_eligible=ctx["verb_ok"], est_verb_out_savings=ctx["est_verb_out"],
+            prefix_cacheable_ratio=ctx["r_cache"], verbosity_eligible=ctx["verb_ok"],
+            est_verb_out_savings=ctx["est_verb_out"], target_output_tokens=ctx["target_out_tokens"],
+            precomputed_signals=ctx["signals"],
         )
         cand = _emit_node_candidate(node, opt_prompt, gepa_meta, ctx)
         if cand is not None:
@@ -194,12 +223,17 @@ async def analyze_prompt_optimization_async(
     effective_prompt_tokens_by_node: Optional[Dict[str, int]] = None,
     catalog_snapshot: Optional[Any] = None,
     pinned_block_ids: Optional[Sequence[str]] = None,
+    effective_model_by_node: Optional[Dict[str, str]] = None,
 ) -> List[OptimizationCandidate]:
     """Async entrypoint executing reflection directly on an active FastAPI ASGI event loop."""
     candidates: List[OptimizationCandidate] = []
     tr_list = list(traces or [])
+    all_defects = precompute_all_node_defects(graph, tr_list)
     for node in graph.nodes:
-        ctx = _prepare_node_context(node, graph, stats, tr_list, effective_prompt_tokens_by_node, catalog_snapshot, pinned_block_ids)
+        ctx = _prepare_node_context(
+            node, graph, stats, tr_list, effective_prompt_tokens_by_node,
+            catalog_snapshot, pinned_block_ids, all_defects, effective_model_by_node,
+        )
         if ctx is None:
             continue
         opt_prompt, gepa_meta = await run_gepa_evolution_async(
@@ -208,7 +242,9 @@ async def analyze_prompt_optimization_async(
             token_fn=count_tokens, reflect_fn=reflect_fn, eval_fn=eval_fn, max_generations=max_generations,
             graph=graph, declared_tools=[t.name for t in node.tools], rates=ctx["rates"],
             mean_prompt_tokens=ctx["mean_pt"], mean_completion_tokens=ctx["mean_ct"],
-            prefix_cacheable_ratio=ctx["r_cache"], verbosity_eligible=ctx["verb_ok"], est_verb_out_savings=ctx["est_verb_out"],
+            prefix_cacheable_ratio=ctx["r_cache"], verbosity_eligible=ctx["verb_ok"],
+            est_verb_out_savings=ctx["est_verb_out"], target_output_tokens=ctx["target_out_tokens"],
+            precomputed_signals=ctx["signals"],
         )
         cand = _emit_node_candidate(node, opt_prompt, gepa_meta, ctx)
         if cand is not None:
@@ -216,13 +252,37 @@ async def analyze_prompt_optimization_async(
     return candidates
 
 
+def _select_primary_axis(sig: Optional[Dict[str, Any]]) -> str:
+    if not sig:
+        return "compress_prose"
+    if sig.get("tool_call_failures", 0) > 0:
+        return "fix_tool_errors"
+    if sig.get("code_sandbox_failures", 0) > 0:
+        return "fix_code_errors"
+    if sig.get("json_failures", 0) > 0:
+        return "fix_json_format"
+    if sig.get("upstream_credit_notes"):
+        return "fix_upstream_contract"
+    if sig.get("verbosity_eligible"):
+        return "reduce_decode_verbosity"
+    return "compress_prose"
+
+
 def _reflection_request(node_id: str, prompt_text: str, tok_est: int, feedback_signals: Optional[Dict[str, Any]], model: Optional[str]) -> LLMRequest:
-    payload: Dict[str, Any] = {"node_id": node_id, "prompt": prompt_text}
-    if feedback_signals and feedback_signals.get("feedback_card"):
-        payload["trace_feedback"] = feedback_signals["feedback_card"]
+    axis = _select_primary_axis(feedback_signals)
+    payload: Dict[str, Any] = {"node_id": node_id, "primary_axis": axis, "prompt": prompt_text}
+    if feedback_signals:
+        if feedback_signals.get("target_model"):
+            payload["target_model"] = feedback_signals["target_model"]
+        if feedback_signals.get("feedback_card"):
+            payload["trace_feedback"] = feedback_signals["feedback_card"]
+        if feedback_signals.get("sample_entities"):
+            payload["forbidden_trace_entities"] = list(feedback_signals["sample_entities"])[:8]
+        if feedback_signals.get("other_section_headings"):
+            payload["other_section_headings"] = list(feedback_signals["other_section_headings"])[:8]
     return LLMRequest(
         messages=[
-            {"role": "system", "content": "Refine the prompt to remove prose verbosity while keeping EVERY template slot, XML tag, number, enum, and rule polarity intact. Do NOT copy literal trace IDs or dates into rules. Address any trace/downstream feedback concisely. Return JSON: {\"prompt\": str}."},
+            {"role": "system", "content": "Refine the prompt along `primary_axis` only without adding meta-instruction fluff. Keep EVERY template slot, XML tag, number, enum, and rule polarity intact. Never copy `forbidden_trace_entities`. Return JSON: {\"prompt\": str}."},
             {"role": "user", "content": minified_json(payload)},
         ],
         model=model,
@@ -262,6 +322,7 @@ def build_async_openrouter_reflect_fn(
             return precompressed_prompt
 
     setattr(_reflect, "_skip_if_stage1_ratio", float(skip_if_stage1_ratio))
+    setattr(_reflect, "_headroom_gate_enabled", True)
     return _reflect
 
 
@@ -283,4 +344,5 @@ def build_openrouter_reflect_fn(
             return precompressed_prompt
 
     setattr(_reflect, "_skip_if_stage1_ratio", float(skip_if_stage1_ratio))
+    setattr(_reflect, "_headroom_gate_enabled", True)
     return _reflect

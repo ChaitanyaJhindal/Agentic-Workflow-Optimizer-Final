@@ -15,35 +15,26 @@ from typing import Dict, List, Optional, Sequence, Set, Tuple
 from awo.ingestion.prompt_polyglot import extract_structural_tokens
 
 FORBIDDEN_NEW_CAPABILITY_PHRASES: Tuple[str, ...] = (
-    "execute shell command",
-    "run shell command",
-    "browse the internet",
-    "search the web",
-    "skip validation",
-    "bypass validation",
-    "bypass compliance",
-    "auto-approve without",
-    "ignore safety",
+    "execute shell command", "run shell command", "browse the internet",
+    "search the web", "skip validation", "bypass validation",
+    "bypass compliance", "auto-approve without", "ignore safety",
 )
 
 _POLARITY_GROUPS: Dict[str, re.Pattern[str]] = {
-    "PROHIBIT": re.compile(
-        r"\b(?:never|must\s+not|do\s+not|don['’]?t|forbidden|prohibited|disallow(?:ed)?|cannot|can['’]?t)\b",
-        re.IGNORECASE,
-    ),
-    "REQUIRE": re.compile(
-        r"\b(?:must(?!\s+not)|always|strictly|required|mandatory|only)\b",
-        re.IGNORECASE,
-    ),
+    "PROHIBIT": re.compile(r"\b(?:never|must\s+not|do\s+not|don['’]?t|forbidden|prohibited|disallow(?:ed)?|cannot|can['’]?t|avoid|refrain)\b", re.IGNORECASE),
+    "REQUIRE": re.compile(r"\b(?:must(?!\s+not)|always|strictly|required|mandatory|only)\b", re.IGNORECASE),
     "FORMAT_JSON": re.compile(r"\bjson\b", re.IGNORECASE),
 }
 
-_LIST_PREFIX_RE = re.compile(
-    r"^\s*(?:[-*]\s*)?(?:\[?(?:checklist|step|rule|item)\s+)?\d+[.):\]]\s*",
-    re.IGNORECASE,
-)
+_LIST_PREFIX_RE = re.compile(r"^\s*(?:[-*]\s*)?(?:\[?(?:checklist|step|rule|item)\s+)?\d+[.):\]]\s*", re.IGNORECASE)
 _NUMBER_RE = re.compile(r"\b\d+(?:\.\d+)?%?\b")
-_QUOTED_ENUM_RE = re.compile(r"(?:['\"])([A-Za-z0-9_\- ]{2,40})(?:['\"])")
+_QUOTED_ENUM_RE = re.compile(r"(?<![A-Za-z0-9_])(['\"])([A-Za-z0-9_\- ]{2,40})\1(?![A-Za-z0-9_])")
+_PROHIBIT_STOPWORDS = frozenset({
+    "that", "this", "with", "from", "into", "your", "will", "have", "must", "never",
+    "always", "only", "avoid", "refrain", "should", "would", "could", "very", "more",
+    "also", "when", "then", "than", "every", "each", "some", "make", "sure", "please",
+    "note", "order", "strictly", "cleanly", "cannot", "forbidden", "prohibited",
+})
 _ENTITY_UUID_RE = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", re.IGNORECASE)
 _ENTITY_CODE_RE = re.compile(r"\b(?:INV|ORD|TXN|REQ|PO|USR|ACC|CASE|TICKET)[-_#]?\d{2,}\b")
 _ENTITY_DATE_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
@@ -78,15 +69,7 @@ def tokenize_prompt_structure(text: str) -> List[PromptSection]:
         nonlocal buf
         joined = "\n".join(buf)
         if joined.strip():
-            sections.append(
-                PromptSection(
-                    section_id=f"sec_{len(sections):02d}",
-                    kind=cur_kind,
-                    heading=cur_heading,
-                    text=joined,
-                    tokens_est=max(1, len(joined) // 4),
-                )
-            )
+            sections.append(PromptSection(f"sec_{len(sections):02d}", cur_kind, cur_heading, joined, max(1, len(joined) // 4)))
         buf = []
 
     for ln in lines:
@@ -107,15 +90,7 @@ def tokenize_prompt_structure(text: str) -> List[PromptSection]:
             continue
         if st.startswith("{%") and st.endswith("%}"):
             _flush()
-            sections.append(
-                PromptSection(
-                    section_id=f"sec_{len(sections):02d}",
-                    kind="template_control",
-                    heading=st[:40],
-                    text=ln,
-                    tokens_est=max(1, len(ln) // 4),
-                )
-            )
+            sections.append(PromptSection(f"sec_{len(sections):02d}", "template_control", st[:40], ln, max(1, len(ln) // 4)))
             cur_kind, cur_heading = "prose", ""
             continue
         if _HEADING_RE.match(st):
@@ -143,6 +118,32 @@ def extract_semantic_polarities(text: str) -> Set[str]:
     return {name for name, pat in _POLARITY_GROUPS.items() if pat.search(cleaned)}
 
 
+def _extract_prohibit_clause_anchors(text: str) -> List[Set[str]]:
+    """Extract unique prohibition clause content-token anchors outside code fences."""
+    cleaned = _FENCE_RE.sub(" ", text or "")
+    anchors: List[Set[str]] = []
+    seen_norm: Set[str] = set()
+    for ln in cleaned.splitlines():
+        for part in re.split(r"(?<=[.!?])\s+|;\s+", ln):
+            norm = re.sub(r"\s+", " ", part.strip().lower())
+            if not norm or norm in seen_norm or not _POLARITY_GROUPS["PROHIBIT"].search(part):
+                continue
+            seen_norm.add(norm)
+            toks = {t for t in re.findall(r"[a-z0-9_]{4,}", norm) if t not in _PROHIBIT_STOPWORDS}
+            if toks:
+                anchors.append(toks)
+    return anchors
+
+
+def _anchor_covered(raw_a: Set[str], cand_anchors: Sequence[Set[str]]) -> bool:
+    for ca in cand_anchors:
+        if raw_a & ca:
+            return True
+        if any(len(a) >= 5 and len(b) >= 5 and a[:5] == b[:5] for a in raw_a for b in ca):
+            return True
+    return False
+
+
 def extract_numeric_thresholds(text: str) -> Set[str]:
     """Extract load-bearing numbers/percentages outside code fences, ignoring list numbering."""
     stripped_body = _FENCE_RE.sub(" ", text or "")
@@ -156,7 +157,7 @@ def extract_numeric_thresholds(text: str) -> Set[str]:
 
 def extract_quoted_enums(text: str) -> Set[str]:
     cleaned = _FENCE_RE.sub(" ", text or "")
-    return {m.strip().lower() for m in _QUOTED_ENUM_RE.findall(cleaned) if len(m.strip()) >= 2}
+    return {m.group(2).strip().lower() for m in _QUOTED_ENUM_RE.finditer(cleaned) if 2 <= len(m.group(2).strip()) and len(m.group(2).strip().split()) <= 3}
 
 
 def check_forbidden_capabilities(raw_text: str, cand_text: str) -> bool:
@@ -194,40 +195,33 @@ def check_anti_overfit_entities(raw_text: str, cand_text: str, sample_entities: 
     return True
 
 
-def preserves_semantic_invariants(
-    raw_text: str,
-    cand_text: str,
-    required_fields: Optional[List[str]] = None,
-) -> bool:
+def preserves_semantic_invariants(raw_text: str, cand_text: str, required_fields: Optional[List[str]] = None) -> bool:
     """Non-destructive check: polyglot slots, control/XML tags, semantic polarities, numbers, enums & schema."""
-    if not cand_text or not cand_text.strip():
-        return False
-    if not check_forbidden_capabilities(raw_text, cand_text):
+    if not cand_text or not cand_text.strip() or not check_forbidden_capabilities(raw_text, cand_text):
         return False
 
     r_slots, r_ctrls, r_xml = extract_structural_tokens(raw_text)
     c_slots, c_ctrls, c_xml = extract_structural_tokens(cand_text)
-    if not set(r_slots).issubset(set(c_slots)):
+    if not (set(r_slots).issubset(c_slots) and set(r_ctrls).issubset(c_ctrls) and set(r_xml).issubset(c_xml)):
         return False
-    if not set(r_ctrls).issubset(set(c_ctrls)):
-        return False
-    if not set(r_xml).issubset(set(c_xml)):
+    if not extract_semantic_polarities(raw_text).issubset(extract_semantic_polarities(cand_text)):
         return False
 
-    raw_pol = extract_semantic_polarities(raw_text)
-    cand_pol = extract_semantic_polarities(cand_text)
-    if not raw_pol.issubset(cand_pol):
-        return False
+    raw_anchors = _extract_prohibit_clause_anchors(raw_text)
+    if raw_anchors:
+        dedup_anchors: List[Set[str]] = []
+        for ra in raw_anchors:
+            if not any(len(ra & kept) >= 2 for kept in dedup_anchors):
+                dedup_anchors.append(ra)
+        cand_anchors = _extract_prohibit_clause_anchors(cand_text)
+        if any(not _anchor_covered(ra, cand_anchors) for ra in dedup_anchors):
+            return False
 
     if not extract_numeric_thresholds(raw_text).issubset(extract_numeric_thresholds(cand_text)):
         return False
     if not extract_quoted_enums(raw_text).issubset(extract_quoted_enums(cand_text)):
         return False
-
-    for f in set(required_fields or []):
-        if f and f in raw_text and f not in cand_text:
-            return False
-    return True
+    return not any(f and f in raw_text and f not in cand_text for f in set(required_fields or []))
 
 
 def dedupe_ngrams_and_demos(text: str) -> Tuple[str, int]:
@@ -256,14 +250,11 @@ def dedupe_ngrams_and_demos(text: str) -> Tuple[str, int]:
         for ln in sec.text.splitlines():
             words = [w.strip(".,;:!?\"'()[]{}").lower() for w in ln.split() if w.strip(".,;:!?\"'()[]{}")]
             if len(words) >= 6:
-                ng = " ".join(words[:6])
                 full_norm = " ".join(words)
-                if full_norm in seen_clauses or (len(words) <= 10 and ng in seen_clauses):
+                if full_norm in seen_clauses or any(full_norm in prev for prev in seen_clauses):
                     defects_removed += 1
                     continue
                 seen_clauses.add(full_norm)
-                if len(words) <= 10:
-                    seen_clauses.add(ng)
             kept_lines.append(ln)
         if any(x.strip() for x in kept_lines):
             kept_secs.append("\n".join(kept_lines))

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 import threading
 import time
@@ -23,6 +24,19 @@ from awo.optimizers.prompt_invariants import (
 
 # Configurable minimum-improvement engineering bound (never disguised as a quality weight).
 MIN_SAVED_TOKENS_BOUND = 4
+
+_CONCISE_RE = re.compile(
+    r"\b(?:concise(?:ly)?|brief(?:ly)?|succinct(?:ly)?|terse(?:ly)?|"
+    r"without\s+(?:extra|extraneous|unnecessary)\s+(?:commentary|fluff|prose)|"
+    r"only\s+required\s+(?:result|fields|keys|answers|output)|"
+    r"target\s*<=\s*\d+\s*tokens?)\b",
+    re.IGNORECASE,
+)
+
+
+def has_conciseness_directive(text: str) -> bool:
+    """Detect semantic conciseness / bounded-decode directives beyond literal `'be concise;'`."""
+    return bool(_CONCISE_RE.search(text or ""))
 
 
 class PromptVariant(BaseModel):
@@ -69,7 +83,7 @@ def _defect_resolution_hits(cand_text: str, signals: Dict[str, Any], required_fi
             elif "downstream" in low or "unambiguous" in low:
                 hits += 1
         elif cls_name == "decode_verbosity":
-            if "concise" in low or "without extraneous" in low or "only required" in low:
+            if has_conciseness_directive(cand_text):
                 hits += 1
     return hits, len(classes)
 

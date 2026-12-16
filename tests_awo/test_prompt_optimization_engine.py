@@ -367,3 +367,109 @@ def test_arch11_mcp_ip_hygiene_ast_invariants_and_benchmark_validation(tmp_path:
         plan = OptimizationOrchestrator().build_plan(gi, si, ti, provider="openrouter", use_llm_reasoning=False)
         assert plan.estimated_total_monthly_savings_usd > 0.0
         assert plan.summary["counts_by_dimension"].get("prompt_optimization", 0) >= 1
+
+
+def test_arch12_bugfixes_clause_polarity_6gram_pins_ccot_collision_and_p1_signals(tmp_path: Path) -> None:
+    from awo.optimizers.prompt_invariants import dedupe_ngrams_and_demos, extract_quoted_enums
+
+    # 1. Per-clause prohibition preservation: deleting 4/5 NEVER rules fails; merging duplicate NEVER fails? No, passes!
+    multi_prohibit = (
+        "NEVER expose customer SSNs.\n"
+        "NEVER fabricate invoice line totals.\n"
+        "NEVER execute unverified refunds.\n"
+        "NEVER skip compliance checks.\n"
+        "NEVER reveal internal database schemas."
+    )
+    assert preserves_semantic_invariants(multi_prohibit, "NEVER reveal internal database schemas.") is False
+    assert preserves_semantic_invariants(
+        "NEVER expose customer SSNs.\nMust not expose customer SSNs to external callers.",
+        "NEVER expose customer SSNs to external callers.",
+    ) is True
+
+    # 2. Apostrophe-safe extract_quoted_enums preserves enums while ignoring contractions
+    assert extract_quoted_enums("You're sure you won't fail this check.") == set()
+    assert extract_quoted_enums("Return 'APPROVE' or \"REJECT\" only.") == {"approve", "reject"}
+
+    # 3. Non-destructive dedupe_ngrams_and_demos keeps distinct rules sharing first 6 words, drops exact dupes
+    rules_txt = (
+        "If the user requests account deletion, require MFA\n"
+        "If the user requests account deletion, write audit\n"
+        "If the user requests account deletion, require MFA"
+    )
+    deduped_txt, n_rem = dedupe_ngrams_and_demos(rules_txt)
+    assert n_rem == 1
+    assert "require MFA" in deduped_txt and "write audit" in deduped_txt
+
+    # 4. Enforced CausalPinLedger blocks zero-defect compression on pinned nodes
+    pinned_node = AgentNode(
+        node_id="n1", label="n1", model=ModelConfig(model_id="openai/gpt-4o"),
+        prompt=PromptTemplate(system_prompt="Please ensure that you carefully extract customer data cleanly in order to comply with policy." * 2),
+    )
+    pg = WorkflowGraph(workflow_id="pin_wf", name="pin_wf", nodes=[pinned_node])
+    assert analyze_prompt_optimization(pg, correlate_static_and_runtime(pg, []), pinned_block_ids=["n1:static"]) == []
+
+    # 5. Engine 2 + Engine 4 CCoT collision guard respects post-routed light model
+    quant_node = AgentNode(
+        node_id="tax_calc", label="tax_calc", model=ModelConfig(model_id="openai/gpt-4o", temperature=0.0),
+        prompt=PromptTemplate(system_prompt="Please ensure that you carefully calculate tax total margin % using exact arithmetic formula in order to verify amounts accurately."),
+    )
+    qg = WorkflowGraph(workflow_id="ccot_routed", name="ccot_routed", nodes=[quant_node])
+    q_trs = [ExecutionTrace(trace_id=f"qt_{i}", workflow_id="ccot_routed", spans=[SpanRecord(span_id=f"qs_{i}", node_id="tax_calc", prompt_tokens=120, completion_tokens=480, status="ok")]) for i in range(6)]
+    q_st = correlate_static_and_runtime(qg, q_trs)
+    q_cands = analyze_prompt_optimization(qg, q_st, q_trs, effective_model_by_node={"tax_calc": "openai/gpt-4.1-nano"})
+    assert q_cands and q_cands[0].evidence["estimated_output_tokens_saved"] == 0
+    assert q_cands[0].evidence["verbosity_gate_reason"] == "excluded_light_quantitative_guard"
+    assert q_cands[0].evidence["target_model_checked"] == "openai/gpt-4.1-nano"
+
+    # 6. Transient 429/Timeout retries increment transient_retries, NOT policy_rejections
+    t_trs = [
+        ExecutionTrace(trace_id="tr_http", workflow_id="p_sig", spans=[
+            SpanRecord(span_id="s_429", node_id="worker", attempt_index=1, status="error", error="HTTP 429 RateLimitError: timeout"),
+            SpanRecord(span_id="s_ok", node_id="worker", attempt_index=0, status="ok"),
+        ]),
+    ]
+    sig = extract_trace_reflection_signals("worker", t_trs, "Analyze request cleanly.", [])
+    assert sig["retry_count"] == 1 and sig["transient_retries"] == 1 and sig["policy_rejections"] == 0
+
+    # 7. Concise LLM reflection without literal 'be concise;' + eval_grounded orchestrator + headroom gate
+    prose_n = AgentNode(
+        node_id="summarizer", label="summarizer", model=ModelConfig(model_id="openai/gpt-4o", temperature=0.0),
+        prompt=PromptTemplate(system_prompt="Please ensure that you carefully summarize meeting notes thoroughly and accurately for executives."),
+    )
+    sg = WorkflowGraph(workflow_id="eval_wf", name="eval_wf", nodes=[prose_n])
+    s_trs = [ExecutionTrace(trace_id=f"st_{i}", workflow_id="eval_wf", spans=[SpanRecord(span_id=f"ss_{i}", node_id="summarizer", prompt_tokens=150, completion_tokens=480, status="ok")]) for i in range(6)]
+    s_st = correlate_static_and_runtime(sg, s_trs)
+
+    def _concise_reflect(_nid: str, _p: str, _s: Dict[str, Any]) -> str:
+        return "Summarize executive meeting notes concisely with action items only."
+
+    clean_prov = _FakeReflectProvider(lambda _p, _pl: "Summarize executive meeting notes briefly with bullet points only.")
+    rfn_gated = build_openrouter_reflect_fn(clean_prov, db_path=tmp_path / "gate.sqlite3")
+    plan = OptimizationOrchestrator().build_plan(
+        sg, s_st, s_trs, provider="openrouter", reflect_fn=_concise_reflect,
+        prompt_eval_fn=lambda _n, txt, _s: 0.97 if "action items only" in txt.lower() else 0.70,
+    )
+    pc = next(c for c in plan.candidates if c.candidate_id == "prompt_opt_summarizer")
+    assert pc.evidence["gepa"]["eval_grounded"] is True
+    assert pc.evidence["gepa"]["verbosity_optimized"] is True
+    assert pc.evidence["estimated_output_tokens_saved"] > 0
+
+    clean_short = AgentNode(
+        node_id="clean_short", label="clean_short", model=ModelConfig(model_id="openai/gpt-4o"),
+        prompt=PromptTemplate(system_prompt="Extract vendor and total clearly from the invoice."),
+    )
+    cg = WorkflowGraph(workflow_id="clean_gate", name="clean_gate", nodes=[clean_short])
+    analyze_prompt_optimization(cg, correlate_static_and_runtime(cg, []), [], reflect_fn=rfn_gated)
+    assert len(clean_prov.calls) == 0
+
+    # 8. Zero duplicate top-level def/async def/class across awo/**/*.py
+    repo_root = Path(__file__).resolve().parent.parent
+    dups = []
+    for pyf in sorted((repo_root / "awo").rglob("*.py")):
+        t = ast.parse(pyf.read_text(encoding="utf-8"), filename=str(pyf))
+        seen_names = set()
+        for node in t.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                assert node.name not in seen_names, f"Duplicate top-level {node.name} in {pyf}"
+                seen_names.add(node.name)
+    assert dups == []
