@@ -3,7 +3,7 @@
     "workflow_id": "inventory_replenishment",
     "workflow_name": "inventory_replenishment",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-12-14T19:53:45.892387+00:00",
+    "generated_at": "2026-12-16T19:02:42.295594+00:00",
     "traces_discovered": 30,
     "traces_processed": 30,
     "traces_failed": 0,
@@ -1538,27 +1538,6 @@
       },
       {
         "source": "workflow:inventory_replenishment",
-        "target": "agent:inventory_intake_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:inventory_replenishment",
-        "target": "agent:stock_policy_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:inventory_replenishment",
-        "target": "agent:inventory_review_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:inventory_replenishment",
         "target": "agent:replenishment_planning_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
@@ -1573,7 +1552,28 @@
       },
       {
         "source": "workflow:inventory_replenishment",
+        "target": "agent:inventory_intake_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:inventory_replenishment",
+        "target": "agent:stock_policy_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:inventory_replenishment",
         "target": "agent:demand_forecast_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:inventory_replenishment",
+        "target": "agent:inventory_review_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"

@@ -206,6 +206,7 @@ class OptimizationPlan(BaseModel):
     context_audit: Optional[Dict[str, Any]] = None
     parallel_diagnostics: Optional[Dict[str, Any]] = None
     routing_audit: Optional[Dict[str, Any]] = None
+    consolidation_plan: Optional[Dict[str, Any]] = None
     summary: Dict[str, Any] = Field(default_factory=dict)
 
 

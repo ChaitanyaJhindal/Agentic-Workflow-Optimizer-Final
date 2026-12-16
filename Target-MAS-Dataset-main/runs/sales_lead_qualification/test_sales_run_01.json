@@ -3,14 +3,14 @@
   "workflow_name": "sales_lead_qualification",
   "model": "openai/gpt-oss-120b",
   "status": "SUCCESS",
-  "duration_seconds": 0.029,
+  "duration_seconds": 0.022,
   "agent_execution_count": 7,
   "agent_executions": [
     {
       "order": 1,
       "agent_id": "lead_enrichment_agent",
-      "assigned_key_identifier": "GROQ_API_KEY_4 (gsk_...Bm5c)",
-      "duration_seconds": 0.008,
+      "assigned_key_identifier": "GROQ_API_KEY_4 (gsk_...0000)",
+      "duration_seconds": 0.004,
       "status": "SUCCESS",
       "tokens": 0,
       "prompt_tokens": 0,
@@ -24,8 +24,8 @@
     {
       "order": 2,
       "agent_id": "lead_fit_agent",
-      "assigned_key_identifier": "GROQ_API_KEY_4 (gsk_...Bm5c)",
-      "duration_seconds": 0.005,
+      "assigned_key_identifier": "GROQ_API_KEY_4 (gsk_...0000)",
+      "duration_seconds": 0.003,
       "status": "SUCCESS",
       "tokens": 0,
       "prompt_tokens": 0,
@@ -39,8 +39,8 @@
     {
       "order": 3,
       "agent_id": "intent_analysis_agent",
-      "assigned_key_identifier": "GROQ_API_KEY_4 (gsk_...Bm5c)",
-      "duration_seconds": 0.004,
+      "assigned_key_identifier": "GROQ_API_KEY_4 (gsk_...0000)",
+      "duration_seconds": 0.003,
       "status": "SUCCESS",
       "tokens": 0,
       "prompt_tokens": 0,
@@ -54,7 +54,7 @@
     {
       "order": 4,
       "agent_id": "lead_scoring_agent",
-      "assigned_key_identifier": "GROQ_API_KEY_4 (gsk_...Bm5c)",
+      "assigned_key_identifier": "GROQ_API_KEY_4 (gsk_...0000)",
       "duration_seconds": 0.003,
       "status": "SUCCESS",
       "tokens": 0,
@@ -69,7 +69,7 @@
     {
       "order": 5,
       "agent_id": "opportunity_assessment_agent",
-      "assigned_key_identifier": "GROQ_API_KEY_4 (gsk_...Bm5c)",
+      "assigned_key_identifier": "GROQ_API_KEY_4 (gsk_...0000)",
       "duration_seconds": 0.002,
       "status": "SUCCESS",
       "tokens": 0,
@@ -84,7 +84,7 @@
     {
       "order": 6,
       "agent_id": "next_action_agent",
-      "assigned_key_identifier": "GROQ_API_KEY_4 (gsk_...Bm5c)",
+      "assigned_key_identifier": "GROQ_API_KEY_4 (gsk_...0000)",
       "duration_seconds": 0.003,
       "status": "SUCCESS",
       "tokens": 0,
@@ -99,7 +99,7 @@
     {
       "order": 7,
       "agent_id": "final_review_agent_sales",
-      "assigned_key_identifier": "GROQ_API_KEY_4 (gsk_...Bm5c)",
+      "assigned_key_identifier": "GROQ_API_KEY_4 (gsk_...0000)",
       "duration_seconds": 0.003,
       "status": "SUCCESS",
       "tokens": 0,
@@ -118,5 +118,5 @@
   "estimated_cost_usd": 0.0,
   "error_message": null,
   "final_output": "{\"status\": \"MOCKED_SUCCESS\", \"summary\": \"Audit completed under test.\"}",
-  "timestamp": "2026-12-14T19:54:09.507353+00:00"
+  "timestamp": "2026-12-16T19:03:03.899326+00:00"
 }

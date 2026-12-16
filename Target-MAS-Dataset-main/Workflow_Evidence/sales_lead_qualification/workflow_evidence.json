@@ -3,7 +3,7 @@
     "workflow_id": "sales_lead_qualification",
     "workflow_name": "sales_lead_qualification",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-12-14T19:53:46.049332+00:00",
+    "generated_at": "2026-12-16T19:02:42.357942+00:00",
     "traces_discovered": 30,
     "traces_processed": 30,
     "traces_failed": 0,
@@ -1678,21 +1678,7 @@
       },
       {
         "source": "workflow:sales_lead_qualification",
-        "target": "agent:intent_analysis_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:sales_lead_qualification",
         "target": "agent:final_review_agent_sales",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:sales_lead_qualification",
-        "target": "agent:lead_fit_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -1706,7 +1692,21 @@
       },
       {
         "source": "workflow:sales_lead_qualification",
-        "target": "agent:opportunity_assessment_agent",
+        "target": "agent:lead_fit_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:sales_lead_qualification",
+        "target": "agent:lead_scoring_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:sales_lead_qualification",
+        "target": "agent:intent_analysis_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -1720,7 +1720,7 @@
       },
       {
         "source": "workflow:sales_lead_qualification",
-        "target": "agent:lead_scoring_agent",
+        "target": "agent:opportunity_assessment_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"

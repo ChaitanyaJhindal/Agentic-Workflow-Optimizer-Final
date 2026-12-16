@@ -3,7 +3,7 @@
     "workflow_id": "customer_support",
     "workflow_name": "customer_support",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-12-14T19:53:45.804842+00:00",
+    "generated_at": "2026-12-16T19:02:42.265480+00:00",
     "traces_discovered": 30,
     "traces_processed": 30,
     "traces_failed": 0,
@@ -1487,13 +1487,6 @@
       },
       {
         "source": "workflow:customer_support",
-        "target": "agent:response_drafting_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:customer_support",
         "target": "agent:resolution_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
@@ -1516,6 +1509,13 @@
       {
         "source": "workflow:customer_support",
         "target": "agent:resolution_verification_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:customer_support",
+        "target": "agent:response_drafting_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"

@@ -214,6 +214,7 @@ def apply_python_codemods(
 
 
 _ADVISORY_SPEC_TYPES = frozenset({
+    "consolidate_nodes",
     "parallelize_wave",
     "parallelize_loop_bounded",
     "parallelize_adjacent_io",

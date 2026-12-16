@@ -53,7 +53,10 @@ def detect_plan_conflicts(candidates: List[OptimizationCandidate]) -> List[Dict[
             for nid in c.target_nodes:
                 if nid in eliminated_nodes:
                     _link(eliminated_nodes[nid], c.candidate_id, f"Node '{nid}' compiled/pruned by '{eliminated_nodes[nid]}' cannot also receive '{c.candidate_id}'.", "eliminated_node_conflict")
-        if sub != "dp_chain_consolidation" and c.dimension in ("model_routing", "parallelization", "data_handoff", "context_bloat"):
+        if sub != "dp_chain_consolidation" and (
+            c.dimension in ("model_routing", "parallelization", "data_handoff", "context_bloat", "prompt_optimization", "caching")
+            or str(sub or "").startswith("agentprune_")
+        ):
             seen_cons: set[str] = set()
             for nid in c.target_nodes:
                 if nid in consolidated_nodes:
@@ -176,16 +179,24 @@ class OptimizationOrchestrator:
         all_cands.extend(analyze_caching_opportunities(graph, stats, tr_list, provider=provider))
         all_cands.extend(route_cands)
         all_cands.extend(analyze_prompt_optimization(graph, stats, tr_list, reflect_fn=reflect_fn))
-        all_cands.extend(analyze_topology(graph, stats, tr_list))
+        topo_cands, cons_plan = analyze_topology(
+            graph,
+            stats,
+            tr_list,
+            catalog_snapshot=catalog_snapshot,
+            llm_provider=llm_provider if use_llm_reasoning else None,
+            return_plan=True,
+        )
+        all_cands.extend(topo_cands)
         all_cands.extend(analyze_data_handoffs(graph, stats, tr_list))
         all_cands.extend(ctx_cands)
-        return all_cands, ctx_report, route_audit  # type: ignore[return-value]
+        return all_cands, ctx_report, route_audit, cons_plan  # type: ignore[return-value]
 
     @staticmethod
     def _assemble_plan(
         graph: WorkflowGraph, stats: WorkflowStats, all_cands: List[OptimizationCandidate], *,
         provider: str, monthly_run_volume: int, ctx_report: Any, parallel_diag: Any = None,
-        route_audit: Optional[RoutingAuditReport] = None,
+        route_audit: Optional[RoutingAuditReport] = None, cons_plan: Any = None,
     ) -> OptimizationPlan:
         conflicts = detect_plan_conflicts(all_cands)
         _score = lambda c: (-round(round(c.estimated_savings_usd_per_1k_runs * 100.0 + c.estimated_latency_reduction_pct * 0.5, 4) * c.confidence, 6), c.candidate_id)
@@ -237,6 +248,7 @@ class OptimizationOrchestrator:
             estimated_total_monthly_savings_usd=monthly_sav, context_audit=ctx_report.model_dump(),
             parallel_diagnostics=parallel_diag.model_dump() if parallel_diag is not None else None,
             routing_audit=route_audit.model_dump() if route_audit is not None else None,
+            consolidation_plan=cons_plan.model_dump() if cons_plan is not None else None,
             summary={
                 "total_candidates": len(all_cands),
                 "non_conflicting_candidates": len(non_conflicting),
@@ -247,6 +259,7 @@ class OptimizationOrchestrator:
                 "assumed_monthly_run_volume": monthly_run_volume,
                 "routing_catalog_hash": route_audit.catalog_hash if route_audit is not None else "",
                 "routing_policy_hash": route_audit.policy_hash if route_audit is not None else "",
+                "consolidation_status": cons_plan.status if cons_plan is not None else "already_optimal",
             },
         )
 
@@ -258,7 +271,7 @@ class OptimizationOrchestrator:
         routing_db_path: Optional[Path] = None, shadow_runner: Optional[ShadowRunnerCallable] = None,
     ) -> OptimizationPlan:
         tr_list = list(traces or [])
-        all_cands, ctx_report, route_audit = self._run_stage_one(
+        all_cands, ctx_report, route_audit, cons_plan = self._run_stage_one(
             graph, stats, tr_list, provider=provider, reflect_fn=reflect_fn, llm_provider=llm_provider,
             use_llm_reasoning=use_llm_reasoning, max_context_passes=max_context_passes,
             catalog_snapshot=catalog_snapshot, routing_policy=routing_policy, routing_db_path=routing_db_path, shadow_runner=shadow_runner,
@@ -268,7 +281,7 @@ class OptimizationOrchestrator:
             return_diagnostics=True, catalog_snapshot=catalog_snapshot,
         )
         all_cands.extend(par_cands)
-        return self._assemble_plan(graph, stats, all_cands, provider=provider, monthly_run_volume=monthly_run_volume, ctx_report=ctx_report, parallel_diag=par_diag, route_audit=route_audit)
+        return self._assemble_plan(graph, stats, all_cands, provider=provider, monthly_run_volume=monthly_run_volume, ctx_report=ctx_report, parallel_diag=par_diag, route_audit=route_audit, cons_plan=cons_plan)
 
     async def build_plan_async(
         self, graph: WorkflowGraph, stats: WorkflowStats, traces: Optional[List[ExecutionTrace]] = None, *,
@@ -279,7 +292,7 @@ class OptimizationOrchestrator:
     ) -> OptimizationPlan:
         """Async coordinator running Engine 3 Layer 3 natively on an active ASGI event loop."""
         tr_list = list(traces or [])
-        all_cands, ctx_report, route_audit = self._run_stage_one(
+        all_cands, ctx_report, route_audit, cons_plan = self._run_stage_one(
             graph, stats, tr_list, provider=provider, reflect_fn=reflect_fn, llm_provider=llm_provider,
             use_llm_reasoning=use_llm_reasoning, max_context_passes=max_context_passes,
             catalog_snapshot=catalog_snapshot, routing_policy=routing_policy, routing_db_path=routing_db_path, shadow_runner=shadow_runner,
@@ -289,4 +302,4 @@ class OptimizationOrchestrator:
             return_diagnostics=True, catalog_snapshot=catalog_snapshot,
         )
         all_cands.extend(par_cands)
-        return self._assemble_plan(graph, stats, all_cands, provider=provider, monthly_run_volume=monthly_run_volume, ctx_report=ctx_report, parallel_diag=par_diag, route_audit=route_audit)
+        return self._assemble_plan(graph, stats, all_cands, provider=provider, monthly_run_volume=monthly_run_volume, ctx_report=ctx_report, parallel_diag=par_diag, route_audit=route_audit, cons_plan=cons_plan)

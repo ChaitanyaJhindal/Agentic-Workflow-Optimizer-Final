@@ -3,7 +3,7 @@
     "workflow_id": "incident_triage",
     "workflow_name": "incident_triage",
     "evidence_schema_version": "1.0",
-    "generated_at": "2026-12-14T19:53:45.863303+00:00",
+    "generated_at": "2026-12-16T19:02:42.288529+00:00",
     "traces_discovered": 30,
     "traces_processed": 30,
     "traces_failed": 0,
@@ -1807,20 +1807,6 @@
       },
       {
         "source": "workflow:incident_triage",
-        "target": "agent:review_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:incident_triage",
-        "target": "agent:intake_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:incident_triage",
         "target": "agent:runbook_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
@@ -1828,7 +1814,28 @@
       },
       {
         "source": "workflow:incident_triage",
+        "target": "agent:severity_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:incident_triage",
+        "target": "agent:review_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:incident_triage",
         "target": "agent:remediation_agent",
+        "relationship": "agent_invocation",
+        "provenance": "statically_observed",
+        "evidence_ref": "outer_workflow_flow"
+      },
+      {
+        "source": "workflow:incident_triage",
+        "target": "agent:intake_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -1843,13 +1850,6 @@
       {
         "source": "workflow:incident_triage",
         "target": "agent:classification_agent",
-        "relationship": "agent_invocation",
-        "provenance": "statically_observed",
-        "evidence_ref": "outer_workflow_flow"
-      },
-      {
-        "source": "workflow:incident_triage",
-        "target": "agent:severity_agent",
         "relationship": "agent_invocation",
         "provenance": "statically_observed",
         "evidence_ref": "outer_workflow_flow"
@@ -2105,7 +2105,7 @@
     ],
     "model_reconciliation": {
       "declared_model": "openai/gpt-oss-120b",
-      "statically_extracted_model": "incident_review_agent",
+      "statically_extracted_model": "runbook_agent",
       "runtime_observed_model": "openai/gpt-oss-120b",
       "status": "matching",
       "notes": "Declared model 'openai/gpt-oss-120b' matches runtime enforced model 'openai/gpt-oss-120b'."

@@ -3,13 +3,13 @@
   "workflow_name": "customer_support",
   "model": "openai/gpt-oss-120b",
   "status": "SUCCESS",
-  "duration_seconds": 0.019,
+  "duration_seconds": 0.02,
   "agent_execution_count": 6,
   "agent_executions": [
     {
       "order": 1,
       "agent_id": "ticket_classification_agent",
-      "assigned_key_identifier": "GROQ_API_KEY_2 (gsk_...f1VS)",
+      "assigned_key_identifier": "GROQ_API_KEY_2 (gsk_...0000)",
       "duration_seconds": 0.003,
       "status": "SUCCESS",
       "tokens": 0,
@@ -24,8 +24,8 @@
     {
       "order": 2,
       "agent_id": "policy_retrieval_agent",
-      "assigned_key_identifier": "GROQ_API_KEY_2 (gsk_...f1VS)",
-      "duration_seconds": 0.004,
+      "assigned_key_identifier": "GROQ_API_KEY_2 (gsk_...0000)",
+      "duration_seconds": 0.005,
       "status": "SUCCESS",
       "tokens": 0,
       "prompt_tokens": 0,
@@ -39,7 +39,7 @@
     {
       "order": 3,
       "agent_id": "issue_investigation_agent",
-      "assigned_key_identifier": "GROQ_API_KEY_2 (gsk_...f1VS)",
+      "assigned_key_identifier": "GROQ_API_KEY_2 (gsk_...0000)",
       "duration_seconds": 0.003,
       "status": "SUCCESS",
       "tokens": 0,
@@ -54,7 +54,7 @@
     {
       "order": 4,
       "agent_id": "resolution_agent",
-      "assigned_key_identifier": "GROQ_API_KEY_2 (gsk_...f1VS)",
+      "assigned_key_identifier": "GROQ_API_KEY_2 (gsk_...0000)",
       "duration_seconds": 0.003,
       "status": "SUCCESS",
       "tokens": 0,
@@ -69,8 +69,8 @@
     {
       "order": 5,
       "agent_id": "response_drafting_agent",
-      "assigned_key_identifier": "GROQ_API_KEY_2 (gsk_...f1VS)",
-      "duration_seconds": 0.004,
+      "assigned_key_identifier": "GROQ_API_KEY_2 (gsk_...0000)",
+      "duration_seconds": 0.003,
       "status": "SUCCESS",
       "tokens": 0,
       "prompt_tokens": 0,
@@ -84,7 +84,7 @@
     {
       "order": 6,
       "agent_id": "resolution_verification_agent",
-      "assigned_key_identifier": "GROQ_API_KEY_2 (gsk_...f1VS)",
+      "assigned_key_identifier": "GROQ_API_KEY_2 (gsk_...0000)",
       "duration_seconds": 0.002,
       "status": "SUCCESS",
       "tokens": 0,
@@ -103,5 +103,5 @@
   "estimated_cost_usd": 0.0,
   "error_message": null,
   "final_output": "{\"status\": \"MOCKED_SUCCESS\", \"summary\": \"Audit completed under test.\"}",
-  "timestamp": "2026-12-14T19:54:09.437337+00:00"
+  "timestamp": "2026-12-16T19:03:03.838183+00:00"
 }

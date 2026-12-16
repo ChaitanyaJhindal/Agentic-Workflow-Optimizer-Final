@@ -35,6 +35,10 @@ FORBIDDEN_IP_TERMS = (
     "dekoninck", "uniroute", "irt-router", "masrouter", "routing_ledger", "delta_hysteresis",
     "routing_pin", "model_routing_ledger", "vcache", "agentprune", "clopper-pearson",
     "clopper_pearson", "clustered_bootstrap", "optimal_window_w",
+    "bellman dp", "consolidation_dp", "fusionbarrier", "cognitive_objectives",
+    "abs_context_token_cap", "max_unique_tools", "max_external_output_fields",
+    "max_cognitive_objectives", "clause_union", "agentmerge", "flowcompile",
+    "safesieve", "consolidation_barriers",
 )
 
 LOCAL_TRACE_AGG_SNIPPET = """import glob, json, statistics
@@ -145,7 +149,16 @@ def translate_candidate_to_directive(cand: OptimizationCandidate) -> Dict[str, A
         base.update({
             "action_type": "merge_sequential_steps",
             "merge_nodes": nodes,
-            "instruction": f"Combine sequential steps {nodes} into a single invocation returning a unified structured schema covering all required downstream fields.",
+            "target_model": first.get("target_model"),
+            "composite_prompt": sanitize_outbound_text(str(first.get("composite_prompt") or "")),
+            "required_inputs": list(first.get("required_inputs") or []),
+            "required_outputs": list(first.get("required_outputs") or []),
+            "unique_tools": list(first.get("unique_tools") or []),
+            "instruction": (
+                f"Combine sequential steps {nodes} into a single invocation using the supplied "
+                "`target_model`, `composite_prompt`, and `unique_tools`, accepting `required_inputs` "
+                "and returning a unified structured schema covering all `required_outputs`."
+            ),
         })
     elif stype == "compile_deterministic":
         base.update({

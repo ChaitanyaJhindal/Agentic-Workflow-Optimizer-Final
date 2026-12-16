@@ -1,17 +1,19 @@
 """
-Engine 5: Topology Optimization — Pass-Through Pruning, Rule-to-Code Compilation,
-and DP Adjacent-Chain Consolidation with Context-Window & Validation-Gate Guardrails.
+Engine 5: Topology Optimization — Rule-to-Code Compilation, Pass-Through Pruning,
+Compiler-Grade Exact DP Consolidation (Arch 5), and AgentPrune (`<= 175L`).
 """
 
 from __future__ import annotations
 
 import re
-from typing import Dict, List, Optional
+from typing import List, Optional, Tuple, Union
 
 from awo.ir.models import AgentNode, ExecutionTrace, OptimizationCandidate, WorkflowGraph, WorkflowStats
 from awo.optimizers.agent_prune import analyze_agent_prune
-from awo.optimizers.parallel_graph import resolve_node_purity_status
-from awo.providers.base import MODEL_PRICING_CATALOG, estimate_cost_usd
+from awo.optimizers.consolidation_dp import analyze_agent_consolidation
+from awo.optimizers.consolidation_models import ConsolidationConfig, ConsolidationPlan
+from awo.optimizers.routing_models import CatalogSnapshot
+from awo.providers.base import BaseLLMProvider, estimate_cost_usd
 
 _RULE_HINTS = re.compile(
     r"\b(?:if\s+\w+\s*[<>]=?|exact\s+arithmetic|arithmetic\s+formula|regex|lookup\s+table|exact\s+match|rule-based)\b",
@@ -35,22 +37,14 @@ def analyze_topology(
     stats: WorkflowStats,
     traces: Optional[List[ExecutionTrace]] = None,
     *,
-    max_context_fraction: float = 0.65,
-) -> List[OptimizationCandidate]:
-    """Identify deterministic compilations, pass-through prunes, AgentPrune, and safe DP consolidations."""
+    max_context_fraction: float = 0.60,
+    config: Optional[ConsolidationConfig] = None,
+    catalog_snapshot: Optional[CatalogSnapshot] = None,
+    llm_provider: Optional[BaseLLMProvider] = None,
+    return_plan: bool = False,
+) -> Union[List[OptimizationCandidate], Tuple[List[OptimizationCandidate], ConsolidationPlan]]:
+    """Identify rule compilations, pass-through prunes, exact DP consolidations, and AgentPrune."""
     candidates: List[OptimizationCandidate] = []
-    nmap = graph.node_map()
-
-    # Track outgoing & incoming unconditional data_flow adjacency only
-    out_edges: Dict[str, List[str]] = {n.node_id: [] for n in graph.nodes}
-    in_edges: Dict[str, List[str]] = {n.node_id: [] for n in graph.nodes}
-    for e in graph.edges:
-        if e.edge_kind == "data_flow" and not e.conditional and e.source_node in nmap and e.target_node in nmap and e.source_node != e.target_node:
-            if e.target_node not in out_edges[e.source_node]:
-                out_edges[e.source_node].append(e.target_node)
-            if e.source_node not in in_edges[e.target_node]:
-                in_edges[e.target_node].append(e.source_node)
-
     already_targeted: set[str] = set()
 
     # 1. Deterministic Rule-to-Code Compilation & Pass-Through Pruning
@@ -119,120 +113,19 @@ def analyze_topology(
                 )
             )
 
-    # 2. DP Adjacent-Chain Consolidation (guardrails: pure_computation, not is_validation_gate, <=65% context window)
-    # Find linear segments where each edge has outdegree==1 -> indegree==1
-    visited_chain: set[str] = set()
-    for node in graph.nodes:
-        nid = node.node_id
-        if nid in visited_chain or nid in already_targeted:
-            continue
-        if len(in_edges[nid]) == 1 and len(out_edges[in_edges[nid][0]]) == 1:
-            # Wait for chain head
-            prev = in_edges[nid][0]
-            if not nmap[prev].is_validation_gate and prev not in already_targeted:
-                continue
+    # 2. Flag-Free Mathematically Idempotent Exact Global Bellman DP Consolidation (Arch 5)
+    eff_cfg = config or ConsolidationConfig(max_context_fraction=max_context_fraction)
+    cons_cands, cons_plan = analyze_agent_consolidation(
+        graph,
+        stats,
+        traces,
+        config=eff_cfg,
+        exclude_nodes=already_targeted,
+        catalog_snapshot=catalog_snapshot,
+        llm_provider=llm_provider,
+    )
+    candidates.extend(cons_cands)
 
-        chain: List[str] = [nid]
-        cur = nid
-        while len(out_edges[cur]) == 1:
-            nxt = out_edges[cur][0]
-            if nxt in chain or len(in_edges[nxt]) != 1:
-                break
-            chain.append(nxt)
-            cur = nxt
-
-        if len(chain) < 2:
-            continue
-        for c_id in chain:
-            visited_chain.add(c_id)
-
-        # Partition chain cleanly into eligible contiguous runs excluding validation gates / impure nodes / rule targets
-        eligible_runs: List[List[str]] = []
-        buf: List[str] = []
-        for aid in chain:
-            ag = nmap[aid]
-            if ag.is_validation_gate or resolve_node_purity_status(ag) != "verified_pure" or len(ag.tools) > 0 or aid in already_targeted or ag.kind == "deterministic":
-                if len(buf) >= 2:
-                    eligible_runs.append(buf)
-                buf = []
-            else:
-                buf.append(aid)
-        if len(buf) >= 2:
-            eligible_runs.append(buf)
-
-        # DP segmentation over each eligible run respecting 65% context budget and balanced token mass
-        for run in eligible_runs:
-            first_model = nmap[run[0]].model.model_id or "openai/gpt-oss-120b"
-            spec = MODEL_PRICING_CATALOG.get(first_model)
-            ctx_budget = int((spec.context_window if spec else 65536) * max_context_fraction)
-
-            # DP over segmentations [0..n]: merge slices [i..j] (size 2..3) saving shared prompt overhead
-            n = len(run)
-            node_toks = [_node_tokens(nmap[a], stats) for a in run]
-            best_score = [0.0] * (n + 1)
-            choice_prev = [i for i in range(n + 1)]
-
-            for j in range(1, n + 1):
-                # Option: keep node j-1 unmerged
-                best_score[j] = best_score[j - 1]
-                choice_prev[j] = j - 1
-                for i in range(max(0, j - 3), j - 1):
-                    seg_len = j - i
-                    seg_prompt = sum(node_toks[k][0] for k in range(i, j))
-                    seg_comp = sum(node_toks[k][1] for k in range(i, j))
-                    if seg_prompt + seg_comp > ctx_budget:
-                        continue
-                    # Merging k agents saves inter-agent handoff repetition (~35% of downstream prompt tokens)
-                    saved_prompt = sum(node_toks[k][0] * 0.35 for k in range(i + 1, j))
-                    score = best_score[i] + saved_prompt + 25.0 * (seg_len - 1)
-                    if score > best_score[j]:
-                        best_score[j] = score
-                        choice_prev[j] = i
-
-            idx = n
-            while idx > 0:
-                prev_i = choice_prev[idx]
-                if idx - prev_i >= 2:
-                    grp = run[prev_i:idx]
-                    grp_p = sum(_node_tokens(nmap[a], stats)[0] for a in grp)
-                    grp_c = sum(_node_tokens(nmap[a], stats)[1] for a in grp)
-                    saved_p = int(sum(_node_tokens(nmap[a], stats)[0] * 0.35 for a in grp[1:]))
-                    indiv_1k = sum(
-                        estimate_cost_usd(nmap[a].model.model_id or first_model, int(_node_tokens(nmap[a], stats)[0]), int(_node_tokens(nmap[a], stats)[1])) * 1000.0
-                        for a in grp
-                    )
-                    base_1k = indiv_1k
-                    opt_1k = estimate_cost_usd(first_model, int(max(1.0, grp_p - saved_p)), int(grp_c)) * 1000.0
-                    sav_1k = round(max(0.0, base_1k - opt_1k), 6)
-                    if indiv_1k > 0 and opt_1k >= indiv_1k * 0.98:
-                        idx = prev_i
-                        continue
-                    candidates.append(
-                        OptimizationCandidate(
-                            candidate_id=f"topo_consolidate_{'_'.join(grp)}",
-                            dimension="topology",
-                            title=f"Consolidate sequential chain {grp} into single typed call",
-                            description=(
-                                f"DP chain merger verified {grp} are non-validator pure steps fitting well under "
-                                f"{int(max_context_fraction * 100)}% context window, eliminating {len(grp) - 1} round-trip handoff(s)."
-                            ),
-                            target_nodes=grp,
-                            estimated_latency_reduction_pct=round(min(50.0, 22.0 * (len(grp) - 1)), 2),
-                            estimated_token_reduction_pct=round((saved_p / max(1.0, grp_p + grp_c)) * 100.0, 2),
-                            estimated_cost_reduction_pct=round(((base_1k - opt_1k) / base_1k) * 100.0, 2) if base_1k > 0 else 0.0,
-                            estimated_savings_usd_per_1k_runs=sav_1k,
-                            confidence=0.78,
-                            risk_level="medium",
-                            requires_shadow_validation=True,
-                            codemod_specs=[{"type": "consolidate_nodes", "nodes": grp}],
-                            evidence={
-                                "subtype": "dp_chain_consolidation",
-                                "tokens_saved_per_run": saved_p,
-                                "context_budget": ctx_budget,
-                            },
-                        )
-                    )
-                idx = prev_i
-
+    # 3. AgentPrune Spatio-Temporal Redundant Edge & Late-Round Pruning
     candidates.extend(analyze_agent_prune(graph, stats, traces, exclude_nodes=already_targeted))
-    return candidates
+    return (candidates, cons_plan) if return_plan else candidates

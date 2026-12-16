@@ -2,6 +2,9 @@
 
 from awo.optimizers.agent_prune import analyze_agent_prune
 from awo.optimizers.caching import analyze_caching_opportunities, calibrate_vcache_threshold
+from awo.optimizers.consolidation_combiner import materialize_consolidated_graph
+from awo.optimizers.consolidation_dp import analyze_agent_consolidation, verify_consolidation_counterfactually
+from awo.optimizers.consolidation_models import ConsolidationConfig, ConsolidationPlan
 from awo.optimizers.context_window import compute_optimal_history_window
 from awo.optimizers.handoff import ArtifactStore, analyze_data_handoffs
 from awo.optimizers.handoff_jsonpath import project_payload_by_jsonpaths
@@ -19,7 +22,10 @@ from awo.optimizers.topology import analyze_topology
 
 __all__ = [
     "ArtifactStore",
+    "ConsolidationConfig",
+    "ConsolidationPlan",
     "OptimizationOrchestrator",
+    "analyze_agent_consolidation",
     "analyze_agent_prune",
     "analyze_caching_opportunities",
     "analyze_data_handoffs",
@@ -35,8 +41,10 @@ __all__ = [
     "compute_optimal_history_window",
     "count_tokens",
     "detect_plan_conflicts",
+    "materialize_consolidated_graph",
     "project_payload_by_jsonpaths",
     "run_gepa_evolution",
     "score_task_complexity",
     "select_pareto_candidates",
+    "verify_consolidation_counterfactually",
 ]
