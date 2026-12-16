@@ -1,5 +1,5 @@
 import React from 'react';
-import { Volume2, VolumeX, Building2, ShieldCheck, BarChart3, FileText, Trash2, PlugZap } from 'lucide-react';
+import { Building2, FileDiff, PlugZap, Trash2 } from 'lucide-react';
 import { isStaticDemoMode } from '../services/staticMode';
 import type { NavTab, WorkflowSummary } from '../types/workplace';
 
@@ -10,17 +10,12 @@ interface HeaderProps {
   selectedWorkflowId: string;
   onSelectWorkflow: (wfId: string) => void;
   onDeleteWorkflow?: (wfId: string) => void;
-  onConnectClick?: () => void;
-  soundMuted: boolean;
-  onToggleSound: () => void;
 }
 
 const TABS: { id: NavTab; label: string; icon: React.ReactNode }[] = [
+  { id: 'enterprise', label: 'Connect', icon: <PlugZap size={15} /> },
   { id: 'office', label: 'Office', icon: <Building2 size={15} /> },
-  { id: 'enterprise', label: 'MCP & Skill', icon: <PlugZap size={15} /> },
-  { id: 'quality_lab', label: 'Quality Lab', icon: <ShieldCheck size={15} /> },
-  { id: 'performance_review', label: 'Performance', icon: <BarChart3 size={15} /> },
-  { id: 'reports', label: 'Reports', icon: <FileText size={15} /> },
+  { id: 'results', label: 'Results & Diffs', icon: <FileDiff size={15} /> },
 ];
 
 export const Header: React.FC<HeaderProps> = ({
@@ -30,65 +25,57 @@ export const Header: React.FC<HeaderProps> = ({
   selectedWorkflowId,
   onSelectWorkflow,
   onDeleteWorkflow,
-  onConnectClick,
-  soundMuted,
-  onToggleSound,
 }) => {
   return (
     <header
       className="pixel-panel"
       style={{
-        padding: '12px 18px',
+        padding: '10px 16px',
         background: '#1f3a2e',
         color: '#faf6ea',
         display: 'flex',
         flexWrap: 'wrap',
         alignItems: 'center',
         justifyContent: 'space-between',
-        gap: 14,
+        gap: 12,
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
         <div
           style={{
-            width: 38,
-            height: 38,
+            width: 34,
+            height: 34,
             background: '#d9822b',
             border: '3px solid #faf6ea',
             display: 'grid',
             placeItems: 'center',
             fontFamily: 'var(--font-pixel)',
-            fontSize: 13,
+            fontSize: 12,
             color: '#1f3a2e',
             fontWeight: 700,
           }}
         >
           AW
         </div>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <h1 className="pixel-title" style={{ fontSize: 13, color: '#faf6ea' }}>
-              AGENTIC WORKPLACE
-            </h1>
-            {isStaticDemoMode() && (
-              <span
-                className="mono"
-                style={{
-                  fontSize: 10,
-                  padding: '2px 7px',
-                  background: '#d9822b',
-                  color: '#1f3a2e',
-                  fontWeight: 700,
-                  borderRadius: 3,
-                }}
-              >
-                SIMULATION DEMO
-              </span>
-            )}
-          </div>
-          <div className="mono" style={{ fontSize: 11, color: '#d4e2d4', marginTop: 3 }}>
-            Where Multi-Agent Systems go to work.
-          </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <h1 className="pixel-title" style={{ fontSize: 13, color: '#faf6ea', margin: 0 }}>
+            AWO
+          </h1>
+          {isStaticDemoMode() && (
+            <span
+              className="mono"
+              style={{
+                fontSize: 10,
+                padding: '2px 7px',
+                background: '#d9822b',
+                color: '#1f3a2e',
+                fontWeight: 700,
+                borderRadius: 3,
+              }}
+            >
+              DEMO
+            </span>
+          )}
         </div>
       </div>
 
@@ -106,7 +93,7 @@ export const Header: React.FC<HeaderProps> = ({
                 color: active ? '#1f3a2e' : '#faf6ea',
                 borderColor: '#faf6ea',
                 boxShadow: active ? '2px 2px 0 #0d1c15' : 'none',
-                padding: '7px 11px',
+                padding: '7px 12px',
               }}
             >
               {t.icon}
@@ -116,74 +103,39 @@ export const Header: React.FC<HeaderProps> = ({
         })}
       </nav>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <label className="mono" style={{ fontSize: 11, display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span>Session:</span>
-          <select
-            aria-label="Analyzed Codebase"
-            className="pixel-select"
-            value={selectedWorkflowId}
-            disabled={workflows.length === 0}
-            onChange={(e) => onSelectWorkflow(e.target.value)}
-            style={{ fontSize: 12, padding: '5px 8px', maxWidth: 260 }}
-          >
-            {workflows.length === 0 ? (
-              <option value="">No MCP session synced yet</option>
-            ) : (
-              workflows.map((wf) => {
-                const srcTag = (wf.source || 'mcp').replace(/_ui|_api|_agent/g, '').toUpperCase();
-                return (
-                  <option key={wf.workflow_id} value={wf.workflow_id}>
-                    {wf.workflow_name} [{srcTag}] ({wf.agent_count} agents)
-                  </option>
-                );
-              })
-            )}
-          </select>
-        </label>
+      {workflows.length > 0 && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <label className="mono" style={{ fontSize: 11, display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span>Workflow:</span>
+            <select
+              aria-label="Analyzed Codebase"
+              className="pixel-select"
+              value={selectedWorkflowId}
+              onChange={(e) => onSelectWorkflow(e.target.value)}
+              style={{ fontSize: 12, padding: '5px 8px', maxWidth: 260 }}
+            >
+              {workflows.map((wf) => (
+                <option key={wf.workflow_id} value={wf.workflow_id}>
+                  {wf.workflow_name} ({wf.agent_count} agents)
+                </option>
+              ))}
+            </select>
+          </label>
 
-        {workflows.length === 0 && onConnectClick && (
-          <button
-            type="button"
-            onClick={onConnectClick}
-            className="pixel-btn"
-            style={{ padding: '6px 9px', background: '#e8b339', color: '#1f3a2e', borderColor: '#faf6ea', fontSize: 11 }}
-          >
-            <PlugZap size={13} /> Connect MCP
-          </button>
-        )}
-
-        {workflows.length > 0 && selectedWorkflowId && onDeleteWorkflow && (
-          <button
-            type="button"
-            onClick={() => onDeleteWorkflow(selectedWorkflowId)}
-            title="Remove current dynamic session from Office"
-            aria-label="Delete Current Session"
-            className="pixel-btn"
-            style={{ padding: '6px 8px', background: '#2a4e3e', color: '#faf6ea', borderColor: '#faf6ea' }}
-          >
-            <Trash2 size={14} />
-          </button>
-        )}
-
-        <button
-          type="button"
-          onClick={onToggleSound}
-          title={soundMuted ? 'Enable retro sound effects' : 'Mute sound effects'}
-          className="pixel-btn"
-          style={{
-            padding: '6px 9px',
-            background: '#2a4e3e',
-            color: '#faf6ea',
-            borderColor: '#faf6ea',
-          }}
-        >
-          {soundMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
-          <span className="mono" style={{ fontSize: 11 }}>
-            {soundMuted ? 'Muted' : 'SFX On'}
-          </span>
-        </button>
-      </div>
+          {selectedWorkflowId && onDeleteWorkflow && (
+            <button
+              type="button"
+              onClick={() => onDeleteWorkflow(selectedWorkflowId)}
+              title="Remove session"
+              aria-label="Delete Current Session"
+              className="pixel-btn"
+              style={{ padding: '6px 8px', background: '#2a4e3e', color: '#faf6ea', borderColor: '#faf6ea' }}
+            >
+              <Trash2 size={14} />
+            </button>
+          )}
+        </div>
+      )}
     </header>
   );
 };

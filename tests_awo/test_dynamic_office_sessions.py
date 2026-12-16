@@ -62,7 +62,12 @@ def test_dynamic_sessions_empty_by_default_and_drop_upload_populates_office(tmp_
         bundle = client.get(f"/api/v2/sessions/{sid}").json()
         assert bundle["overview"]["workflow_name"] == "support_bot"
         assert len(bundle["overview"]["agents"]) >= 1
-        assert len(bundle["baseline"]["replay_traces"]) >= 1
+        assert bundle["overview"]["agents"][0]["source_file"]
+        assert bundle["overview"]["agents"][0]["historical_mean_latency_seconds"] is None
+        assert bundle["baseline"]["replay_traces"] == []
+        assert bundle["summary"]["telemetry_mode"] == "static_estimate"
+        assert bundle["report_bundle"]["json_report_path"] is None
+        assert bundle["report_bundle"]["markdown_report_path"] is None
         assert len(bundle["review"]["candidates"]) >= 1
         assert bundle["results"]["evaluation_mode"] == "equivalence"
         assert "AWO Cost & Latency Optimization Audit (`support_bot`)" in bundle["report_bundle"]["markdown_report"]

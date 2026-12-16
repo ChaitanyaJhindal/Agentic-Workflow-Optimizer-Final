@@ -139,18 +139,20 @@ def _adapt_candidate(cand: Dict[str, Any], approved_set: set[str]) -> Dict[str, 
 
 
 def _baseline_averages(stats: Dict[str, Any], agents: List[Dict[str, Any]]) -> Tuple[float, float, float, float, float]:
-    n_cnt = max(1, len(agents))
     lat_s = float(stats.get("mean_latency_ms") or 0.0) / 1000.0
     if lat_s <= 0:
-        lat_s = round(sum(float(a.get("historical_mean_latency_seconds") or 0.9) for a in agents), 3)
+        measured_lats = [float(a["historical_mean_latency_seconds"]) for a in agents if a.get("historical_mean_latency_seconds") is not None]
+        lat_s = sum(measured_lats) if measured_lats else 0.0
     tot_tok = float(stats.get("mean_tokens") or 0.0)
     if tot_tok <= 0:
-        tot_tok = round(sum(float(a.get("historical_mean_tokens") or 420.0) for a in agents), 1)
-    p_tok = round(tot_tok * 0.72, 1)
-    c_tok = round(tot_tok * 0.28, 1)
+        measured_toks = [float(a["historical_mean_tokens"]) for a in agents if a.get("historical_mean_tokens") is not None]
+        tot_tok = sum(measured_toks) if measured_toks else 0.0
+    p_tok = round(tot_tok * 0.72, 1) if tot_tok > 0 else 0.0
+    c_tok = round(tot_tok * 0.28, 1) if tot_tok > 0 else 0.0
     cost = float(stats.get("mean_cost_usd") or 0.0)
     if cost <= 0:
-        cost = round(sum(float(a.get("historical_mean_cost_usd") or (0.0004 * n_cnt / n_cnt)) for a in agents), 6)
+        measured_costs = [float(a["historical_mean_cost_usd"]) for a in agents if a.get("historical_mean_cost_usd") is not None]
+        cost = sum(measured_costs) if measured_costs else 0.0
     return round(lat_s, 3), p_tok, c_tok, round(tot_tok, 1), round(cost, 6)
 
 
@@ -213,9 +215,18 @@ def build_session_summary(session: Dict[str, Any]) -> Dict[str, Any]:
     plan = session.get("plan") or {}
     traces = session.get("traces") or []
     stats = session.get("stats") or {}
+    ver = session.get("verification") or {}
     provider = str(session.get("provider") or "openrouter")
     approved_ids = _effective_approved_ids(session)
+    approved_set = set(approved_ids)
+    all_cands = [c for c in (plan.get("candidates") or []) if isinstance(c, dict)]
+    eff_cands = [c for c in all_cands if str(c.get("candidate_id")) in approved_set] or all_cands
+    n_agents = max(1, len(nodes))
+    est_cost_red = round(min(90.0, sum(float(c.get("estimated_cost_reduction_pct") or 0.0) for c in eff_cands) / n_agents), 1)
+    est_tok_red = round(min(85.0, sum(float(c.get("estimated_token_reduction_pct") or 0.0) for c in eff_cands) / n_agents), 1)
+    est_lat_red = round(min(85.0, sum(float(c.get("estimated_latency_reduction_pct") or 0.0) for c in eff_cands) / n_agents), 1)
     trace_cnt = max(len(traces), int(stats.get("trace_count") or 0))
+    has_ver = bool(ver and "passed" in ver)
     return {
         "workflow_id": str(session["session_id"]),
         "session_id": str(session["session_id"]),
@@ -228,11 +239,18 @@ def build_session_summary(session: Dict[str, Any]) -> Dict[str, Any]:
         "llm_provider": provider,
         "has_historical_traces": trace_cnt > 0,
         "historical_trace_count": trace_cnt,
+        "telemetry_mode": "measured" if trace_cnt > 0 else "static_estimate",
+        "verification_status": ("passed" if ver.get("passed") else "failed") if has_ver else "pending",
+        "decision_flips": int(ver.get("tier1_decision_flips") or 0) if ver else 0,
+        "verification_sample_count": int(ver.get("sample_count") or 0) if ver else 0,
+        "estimated_cost_reduction_pct": est_cost_red,
+        "estimated_token_reduction_pct": est_tok_red,
+        "estimated_latency_reduction_pct": est_lat_red,
         "has_approved_scope": len(approved_ids) > 0,
         "approved_candidate_count": len(approved_ids),
         "has_discovery_report": True,
         "estimated_monthly_savings_usd": float(plan.get("estimated_total_monthly_savings_usd") or 0.0),
-        "candidate_count": len(plan.get("candidates") or []),
+        "candidate_count": len(all_cands),
         "frameworks_detected": list(graph.get("frameworks_detected") or []),
         "languages": list(graph.get("languages") or []),
     }
@@ -266,16 +284,25 @@ def build_dynamic_workplace_bundle(session: Dict[str, Any]) -> Dict[str, Any]:
         prompt_obj = n.get("prompt") or {}
         tools = [str(t.get("name")) for t in (n.get("tools") or []) if isinstance(t, dict) and t.get("name")]
         sys_p = str(prompt_obj.get("system_prompt") or prompt_obj.get("user_prompt_template") or "").strip()
-        p_tok = float(ns.get("mean_prompt_tokens") or prompt_obj.get("estimated_prompt_tokens") or 320.0)
-        tot_tok = float(ns.get("mean_total_tokens") or (p_tok + 110.0))
-        lat_s = round(float(ns.get("mean_latency_ms") or 850.0) / 1000.0, 3)
-        cost_u = float(ns.get("mean_cost_usd") or 0.0)
+        raw_lat_ms = ns.get("mean_latency_ms")
+        lat_s = round(float(raw_lat_ms) / 1000.0, 3) if raw_lat_ms not in (None, 0, 0.0) else None
+        raw_tot_tok = ns.get("mean_total_tokens")
+        est_p_tok = prompt_obj.get("estimated_prompt_tokens")
+        tot_tok = (
+            round(float(raw_tot_tok), 1)
+            if raw_tot_tok not in (None, 0, 0.0)
+            else (round(float(est_p_tok), 1) if est_p_tok not in (None, 0, 0.0) else None)
+        )
+        raw_cost = ns.get("mean_cost_usd")
+        cost_u = float(raw_cost) if raw_cost not in (None, 0, 0.0) else None
         agents.append({
             "agent_id": nid,
             "agent_name": str(n.get("label") or nid.replace("_", " ").title()),
             "role": str(prompt_obj.get("role") or f"{n.get('framework', 'code')} • {n.get('kind', 'llm_call')}"),
             "goal": prompt_obj.get("goal"),
             "responsibilities": [str(prompt_obj.get("goal"))] if prompt_obj.get("goal") else [f"Source: {n.get('source_file') or 'dynamic'}:{n.get('start_line') or 1}"],
+            "source_file": n.get("source_file") or None,
+            "start_line": n.get("start_line") or None,
             "dependencies": deps_by_id.get(nid, []),
             "input_fields": list(n.get("input_fields") or []),
             "output_fields": list(n.get("output_fields") or []),
@@ -284,7 +311,7 @@ def build_dynamic_workplace_bundle(session: Dict[str, Any]) -> Dict[str, Any]:
             "execution_style": "hybrid_python_plus_llm" if (tools or n.get("kind") == "deterministic") else "pure_llm",
             "helper_functions": tools,
             "historical_mean_latency_seconds": lat_s,
-            "historical_mean_tokens": round(tot_tok, 1),
+            "historical_mean_tokens": tot_tok,
             "historical_mean_cost_usd": cost_u,
         })
 
@@ -298,16 +325,7 @@ def build_dynamic_workplace_bundle(session: Dict[str, Any]) -> Dict[str, Any]:
 
     b_lat, b_pt, b_ct, b_tok, b_cost = _baseline_averages(stats, agents)
     traces = list(session.get("traces") or [])
-    walkthrough = [{
-        "run_id": "static_code_walkthrough",
-        "duration_seconds": b_lat,
-        "total_tokens": int(b_tok),
-        "total_cost_usd": b_cost,
-        "agent_executions": [
-            {"agent_id": a["agent_id"], "model": a["model"], "duration_seconds": a["historical_mean_latency_seconds"], "tokens": int(a["historical_mean_tokens"] or 320), "output": f"Outputs: {', '.join(a['output_fields'] or ['result'])}"}
-            for a in agents
-        ],
-    }] if (not traces and agents) else traces
+    walkthrough = list(traces)
 
     overview = {
         "workflow_id": sid,
@@ -409,7 +427,11 @@ def build_dynamic_workplace_bundle(session: Dict[str, Any]) -> Dict[str, Any]:
                 "semantic_cosine_similarity": ver.get("tier2_semantic_cosine") if has_ver else None,
                 "llm_judge_equivalence": ver.get("tier3_swap_judge_score") if has_ver else None,
                 "decision_flip_count": ver.get("tier1_decision_flips", 0) if has_ver else 0,
-                "samples": [{"agent_id": (dc["target_agents"][0] if dc["target_agents"] else wf_name), "reference": dc["observed_problem"], "response": dc["title"]} for dc in dcands[:6]],
+                "samples": (
+                    ver.get("samples")
+                    if isinstance(ver.get("samples"), list)
+                    else (ver.get("sample_comparisons") if isinstance(ver.get("sample_comparisons"), list) else [])
+                ),
             },
         }
 
@@ -441,6 +463,7 @@ def build_dynamic_workplace_bundle(session: Dict[str, Any]) -> Dict[str, Any]:
         "workflow_id": sid,
         "experiment_type": f"{summary['source']}_dynamic_analysis",
         "evaluation_mode": "equivalence",
+        "telemetry_mode": summary["telemetry_mode"],
         "status": "completed",
         "fixed_optimization_foundation": [c["candidate_id"] for c in approved_candidates if c["dimension"] in ("communication_data_handoff", "workflow_parallelization")],
         "baseline_runtime_results": comp_rows[0],
@@ -449,11 +472,11 @@ def build_dynamic_workplace_bundle(session: Dict[str, Any]) -> Dict[str, Any]:
         "phase_c_combined": per_dim_results.get("model_selection") or {"quality_gate_passed": ver_passed, "ragas_evaluation": {"evaluation_mode": "equivalence", "status": q_status, **ver}},
         "comparative_configurations": comp_rows,
         "pareto_selection": _pareto_metrics_summary(comp_rows),
-        "ragas_evaluation_model_usage": {"api_calls": 1 if ver.get("tier3_swap_judge_score") is not None else 0, "total_tokens": 0, "estimated_cost_usd": 0.0},
+        "ragas_evaluation_model_usage": ver.get("judge_usage") or {},
         "per_dimension_results": per_dim_results,
         "combined_result": combined_row,
         "single_experiment_result": combined_row,
-        "limitations": [] if traces else ["Static code IR projection: connect live traces or Proxy API for runtime latency/token empirical calibration."],
+        "limitations": [] if traces else ["Static code analysis estimate: attach runtime traces for measured latency and cost calibration."],
     }
 
     sess_meta = session.get("metadata") or {}
@@ -464,8 +487,8 @@ def build_dynamic_workplace_bundle(session: Dict[str, Any]) -> Dict[str, Any]:
     report_bundle = {
         "experiment_id": sid,
         "workflow_id": sid,
-        "json_report_path": f"sqlite://awo_sessions/{sid}",
-        "markdown_report_path": f"sqlite://awo_sessions/{sid}#markdown",
+        "json_report_path": None,
+        "markdown_report_path": None,
         "json_report": {"session": summary, "graph": graph, "stats": stats, "plan": plan, "diagnostics": diagnostics, "verification": ver, "diffs": diffs, "context_audit": ctx_audit},
         "markdown_report": md_report,
         "context_audit": ctx_audit,

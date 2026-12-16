@@ -207,7 +207,7 @@ export const useWorkplaceStore = create<WorkplaceState>((set, get) => ({
   events: [],
   enterpriseEvents: [],
   agentTelemetry: {},
-  activeTab: 'office',
+  activeTab: 'enterprise',
   enterpriseOption: 'skill_mcp',
   activeDimension: 'all_combined',
   comparisonMode: false,
@@ -247,11 +247,15 @@ export const useWorkplaceStore = create<WorkplaceState>((set, get) => ({
         set({
           selectedWorkflowId: '', activeSessionBundle: null, overview: null, baseline: null,
           reviewData: null, experiments: [], activeExperimentId: null, activeExperimentStatus: null,
-          activeExperimentResults: null, activeReportBundle: null, agentTelemetry: {}, loading: false,
+          activeExperimentResults: null, activeReportBundle: null, agentTelemetry: {}, selectedAgentId: null,
+          activeTab: 'enterprise', loading: false,
         });
         return;
       }
       const curSelected = get().selectedWorkflowId;
+      if (!curSelected && get().activeTab === 'enterprise') {
+        set({ activeTab: 'office' });
+      }
       const targetId =
         (preferSessionId && sessions.some((s) => s.workflow_id === preferSessionId) ? preferSessionId : undefined) ||
         (curSelected && sessions.some((s) => s.workflow_id === curSelected) ? curSelected : undefined) ||
@@ -291,7 +295,10 @@ export const useWorkplaceStore = create<WorkplaceState>((set, get) => ({
         activeExperimentResults: bundle.results,
         activeReportBundle: bundle.report_bundle,
         agentTelemetry: buildInitialTelemetry(bundle.overview.agents, bundle.overview.baseline_model),
-        selectedAgentId: get().selectedAgentId && bundle.overview.agents.some((a) => a.agent_id === get().selectedAgentId) ? get().selectedAgentId : null,
+        selectedAgentId:
+          get().selectedAgentId && bundle.overview.agents.some((a) => a.agent_id === get().selectedAgentId)
+            ? get().selectedAgentId
+            : (bundle.overview.agents[0]?.agent_id ?? null),
         simPlaying: false,
         simTraceIndex: 0,
         simStepIndex: -1,
@@ -415,8 +422,8 @@ export const useWorkplaceStore = create<WorkplaceState>((set, get) => ({
     } else if (aid) {
       const cur = ensureEntry(aid);
       const stateMap: Record<string, AgentVisualState> = {
-        agent_started: 'working', groq_request_started: 'working', agent_thinking: 'thinking',
-        agent_completed: 'completed', groq_request_completed: 'completed', agent_failed: 'failed',
+        agent_started: 'working', llm_request_started: 'working', agent_thinking: 'thinking',
+        agent_completed: 'completed', llm_request_completed: 'completed', agent_failed: 'failed',
       };
       nextTelemetry[aid] = {
         ...cur,
@@ -425,8 +432,8 @@ export const useWorkplaceStore = create<WorkplaceState>((set, get) => ({
         latency_seconds: typeof ev.payload?.latency_seconds === 'number' ? ev.payload.latency_seconds : cur.latency_seconds,
         tokens_used: typeof ev.payload?.total_tokens === 'number' ? ev.payload.total_tokens : cur.tokens_used,
         error_message: ev.event_type === 'agent_failed' ? String(ev.payload?.error || 'Execution error') : cur.error_message,
-        current_task: (ev.payload?.summary as string) || (ev.event_type === 'groq_request_started' ? `LLM call (${ev.payload?.model || 'live'})` : ev.event_type === 'agent_completed' ? `Finished (${ev.payload?.latency_seconds ?? '?'}s)` : ev.event_type === 'agent_failed' ? `Failed: ${ev.payload?.error || 'error'}` : cur.current_task),
-        speech_bubble: ev.event_type === 'groq_request_started' ? `Calling (${ev.payload?.model || ''})` : ev.event_type === 'agent_completed' ? `Done in ${ev.payload?.latency_seconds ?? '?'}s` : ev.event_type === 'agent_failed' ? 'Run blocked!' : cur.speech_bubble,
+        current_task: (ev.payload?.summary as string) || (ev.event_type === 'llm_request_started' ? `LLM call (${ev.payload?.model || 'live'})` : ev.event_type === 'agent_completed' ? `Finished (${ev.payload?.latency_seconds ?? '?'}s)` : ev.event_type === 'agent_failed' ? `Failed: ${ev.payload?.error || 'error'}` : cur.current_task),
+        speech_bubble: ev.event_type === 'llm_request_started' ? `Calling (${ev.payload?.model || ''})` : ev.event_type === 'agent_completed' ? `Done in ${ev.payload?.latency_seconds ?? '?'}s` : ev.event_type === 'agent_failed' ? 'Run blocked!' : cur.speech_bubble,
       };
     }
     set({ events: nextEvents, agentTelemetry: nextTelemetry });

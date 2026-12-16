@@ -42,6 +42,13 @@ function makeBundle(sid: string, name: string, source: string, agentName: string
       llm_provider: 'openrouter',
       has_historical_traces: false,
       historical_trace_count: 0,
+      telemetry_mode: 'static_estimate',
+      verification_status: 'passed',
+      decision_flips: 0,
+      verification_sample_count: 12,
+      estimated_cost_reduction_pct: 40,
+      estimated_token_reduction_pct: 25,
+      estimated_latency_reduction_pct: 15,
       has_approved_scope: true,
       approved_candidate_count: 1,
       has_discovery_report: true,
@@ -61,12 +68,14 @@ function makeBundle(sid: string, name: string, source: string, agentName: string
           agent_name: agentName,
           role: 'openai-sdk • llm_call',
           responsibilities: ['Extract JSON'],
+          source_file: 'agents/extractor.py',
+          start_line: 12,
           dependencies: [],
           input_fields: ['doc'],
           output_fields: ['json'],
           model: 'openai/gpt-oss-120b',
-          historical_mean_latency_seconds: 0.9,
-          historical_mean_tokens: 400,
+          historical_mean_latency_seconds: null,
+          historical_mean_tokens: null,
         },
       ],
       execution_order: ['extractor_node'],
@@ -75,7 +84,7 @@ function makeBundle(sid: string, name: string, source: string, agentName: string
         re_executed: false,
         groq_api_calls: 0,
         matched_input_count: 0,
-        metrics: { mean_latency_seconds: 0.9, mean_tokens: 400 },
+        metrics: { mean_latency_seconds: 0, mean_tokens: 0 },
       },
       approved_candidates: [],
       discovered_candidates_by_dimension: {
@@ -84,6 +93,7 @@ function makeBundle(sid: string, name: string, source: string, agentName: string
             candidate_id: 'cache_prefix_extractor_node',
             dimension: 'caching',
             optimization_type: 'caching',
+            title: 'Enable prefix caching on extractor prompt',
             target_agents: ['extractor_node'],
             estimated_cost_reduction_pct: 40,
           },
@@ -102,7 +112,7 @@ function makeBundle(sid: string, name: string, source: string, agentName: string
       excluded_records: [],
       execution_order: ['extractor_node'],
       historical_model: 'openai/gpt-oss-120b',
-      metrics: { workflow_mean_latency_seconds: 0.9, workflow_mean_tokens: 400 },
+      metrics: { workflow_mean_latency_seconds: 0, workflow_mean_tokens: 0 },
       traces: [],
       replay_traces: [],
     },
@@ -113,7 +123,23 @@ function makeBundle(sid: string, name: string, source: string, agentName: string
       approved_candidate_ids: [],
       summary: {},
       dimension_counts: [],
-      candidates: [],
+      candidates: [
+        {
+          candidate_id: 'cache_prefix_extractor_node',
+          dimension: 'caching',
+          dimension_label: 'KV Prefix & Semantic Caching',
+          title: 'Enable prefix caching on extractor prompt',
+          tier: 'Tier 1',
+          target_agents: ['extractor_node'],
+          estimated_cost_reduction_pct: 40,
+          estimated_savings_usd_per_1k_runs: 2.91,
+          risk_level: 'low',
+          requires_validation: false,
+          requires_risk_acknowledgement: false,
+          eligible: true,
+          already_approved: true,
+        },
+      ],
     },
     results: {
       experiment_id: sid,
@@ -136,19 +162,24 @@ function makeBundle(sid: string, name: string, source: string, agentName: string
     report_bundle: {
       experiment_id: sid,
       workflow_id: sid,
-      json_report: {},
-      markdown_report: '# Audit',
+      json_report_path: null,
+      markdown_report_path: null,
+      json_report: { workflow: name },
+      markdown_report: '# Audit Summary\n\n- Saved $145.50/mo via prefix caching.',
       sub_reports: [],
     },
-    diffs: [],
+    diffs: [
+      { file_path: 'agents/extractor.py', modified: true, unified_diff: '--- a/agents/extractor.py\n+++ b/agents/extractor.py\n+cache_control=True' },
+      { file_path: 'agents/other_unrelated.py', modified: true, unified_diff: '--- a/agents/other_unrelated.py\n+++ b/agents/other_unrelated.py\n+unrelated_change=1' },
+    ],
     diagnostics: {},
-    verification: {},
-    pr_markdown: '# Audit',
+    verification: { passed: true, tier1_decision_flips: 0, sample_count: 12 },
+    pr_markdown: '# Audit Summary',
     detected_files: [],
   };
 }
 
-describe('Dynamic 2D Office & Zero Hardcoded Workflows', () => {
+describe('Streamlined 3-Tab SWE UI & Dynamic 2D Office', () => {
   beforeEach(() => {
     CREATED_INSTANCES.length = 0;
     vi.stubGlobal('WebSocket', MockWs as unknown as typeof WebSocket);
@@ -161,7 +192,7 @@ describe('Dynamic 2D Office & Zero Hardcoded Workflows', () => {
       reviewData: null,
       activeExperimentResults: null,
       activeReportBundle: null,
-      activeTab: 'office',
+      activeTab: 'enterprise',
       enterpriseOption: 'skill_mcp',
       events: [],
       enterpriseEvents: [],
@@ -178,7 +209,7 @@ describe('Dynamic 2D Office & Zero Hardcoded Workflows', () => {
     vi.unstubAllGlobals();
   });
 
-  it('shows MCP-only empty state with 0 hardcoded workflows and opens MCP & Skill tab on click', async () => {
+  it('lands cleanly on Connect when 0 sessions exist with no legacy tabs or SFX button', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const u = String(input);
       if (u.includes('/api/v2/sessions')) return new Response('[]', { status: 200 });
@@ -186,22 +217,19 @@ describe('Dynamic 2D Office & Zero Hardcoded Workflows', () => {
     });
 
     render(<App />);
-    expect(await screen.findByText(/DYNAMIC AGENTIC OFFICE — READY FOR YOUR CODING AGENT/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Connect Your Coding Agent/i)).toBeInTheDocument();
     expect(screen.queryByText(/recruitment_screening/i)).toBeNull();
-    expect(screen.queryByText(/Drop Anything/i)).toBeNull();
-    expect(screen.queryByText(/Live Proxy/i)).toBeNull();
-    expect(screen.queryByText('Experiments')).toBeNull();
+    expect(screen.queryByText('Quality Lab')).toBeNull();
+    expect(screen.queryByText('Performance')).toBeNull();
+    expect(screen.queryByText('Reports')).toBeNull();
+    expect(screen.queryByText(/SFX On|Muted/i)).toBeNull();
     expect(fetchSpy.mock.calls.some(([u]) => String(u).includes('/api/workflows'))).toBe(false);
-
-    fireEvent.click(screen.getByText(/Connect Coding Agent \(MCP \+ SKILL\.md\)/i));
-    expect(useWorkplaceStore.getState().activeTab).toBe('enterprise');
-    expect(useWorkplaceStore.getState().enterpriseOption).toBe('skill_mcp');
   });
 
-  it('hydrates Pixel Office from /api/v2/sessions and auto-switches on live WebSocket session_updated', async () => {
-    let sessionsList = [makeBundle('sess_first', 'first_drop_app', 'drop_ui', 'Intake Worker').summary];
+  it('auto-opens 2D Pixel Office on active session, shows only active lenses, filters diffs per agent, and renders Results & Diffs cleanly', async () => {
+    let sessionsList = [makeBundle('sess_first', 'first_app', 'mcp_agent', 'Intake Worker').summary];
     const bundles: Record<string, any> = {
-      sess_first: makeBundle('sess_first', 'first_drop_app', 'drop_ui', 'Intake Worker'),
+      sess_first: makeBundle('sess_first', 'first_app', 'mcp_agent', 'Intake Worker'),
       sess_mcp_new: makeBundle('sess_mcp_new', 'mcp_repo_live', 'mcp_agent', 'Live MCP Agent'),
     };
 
@@ -214,10 +242,19 @@ describe('Dynamic 2D Office & Zero Hardcoded Workflows', () => {
     });
 
     render(<App />);
-    expect(await screen.findByText(/Canvas:first_drop_app:1/i)).toBeInTheDocument();
-    expect(screen.getByText('6. Caching / KV')).toBeInTheDocument();
+    expect(await screen.findByText(/Canvas:first_app:1/i)).toBeInTheDocument();
+    // Only active lenses shown without 1..7 numbering
+    expect(screen.getByText('Caching (1)')).toBeInTheDocument();
+    expect(screen.queryByText('6. Caching / KV')).toBeNull();
+    expect(screen.queryByText(/Model Routing/)).toBeNull();
+    // No OPENROUTER leak or Unavailable spam
+    expect(screen.queryByText(/OPENROUTER/i)).toBeNull();
+    expect(screen.queryByText('Unavailable')).toBeNull();
+    // AgentInspector filters diffs strictly to extractor.py (not other_unrelated.py)
+    expect(screen.getByText(/cache_control=True/)).toBeInTheDocument();
+    expect(screen.queryByText(/unrelated_change=1/)).toBeNull();
 
-    // Simulate a live external MCP agent optimization pushing a new session via WS /ws/enterprise
+    // Live WebSocket switch
     sessionsList = [bundles.sess_mcp_new.summary, ...sessionsList];
     const ws = CREATED_INSTANCES[0];
     ws.onmessage?.({
@@ -238,5 +275,15 @@ describe('Dynamic 2D Office & Zero Hardcoded Workflows', () => {
     await waitFor(() => {
       expect(screen.getByText(/Canvas:mcp_repo_live:1/i)).toBeInTheDocument();
     });
+
+    // Switch to Results & Diffs tab
+    fireEvent.click(screen.getByRole('button', { name: /Results & Diffs/i }));
+    expect(screen.getByText('Verified — Passed')).toBeInTheDocument();
+    expect(screen.getByText('$145.50/mo')).toBeInTheDocument();
+    expect(screen.getByText('Audit Summary')).toBeInTheDocument();
+    expect(screen.queryByText(/RAGAS/i)).toBeNull();
+    expect(screen.queryByText(/Pareto/i)).toBeNull();
+    expect(screen.queryByText(/sqlite:\/\//i)).toBeNull();
+    expect(screen.queryByText(/tfidf/i)).toBeNull();
   });
 });

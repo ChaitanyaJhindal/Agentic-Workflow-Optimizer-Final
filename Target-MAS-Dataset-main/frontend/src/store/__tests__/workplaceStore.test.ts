@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { AgentInspector } from '../../components/AgentInspector';
 import { useWorkplaceStore } from '../workplaceStore';
 
-describe('workplaceStore runtime event updates & audio defaults', () => {
+describe('workplaceStore runtime event updates & AgentInspector diff filtering', () => {
   beforeEach(() => {
     useWorkplaceStore.setState({
       events: [],
@@ -37,9 +37,9 @@ describe('workplaceStore runtime event updates & audio defaults', () => {
       event_id: 'ev_1',
       experiment_id: 'exp_live',
       timestamp: '2026-11-24T12:00:00Z',
-      event_type: 'groq_request_started',
+      event_type: 'llm_request_started',
       agent_id: 'resume_intake_agent',
-      payload: { model: 'llama-3.1-8b-instant', summary: 'Live Groq prompt' },
+      payload: { model: 'openai/gpt-oss-20b', summary: 'Live LLM prompt' },
     });
 
     // Duplicate event should be ignored cleanly
@@ -47,9 +47,9 @@ describe('workplaceStore runtime event updates & audio defaults', () => {
       event_id: 'ev_1',
       experiment_id: 'exp_live',
       timestamp: '2026-11-24T12:00:00Z',
-      event_type: 'groq_request_started',
+      event_type: 'llm_request_started',
       agent_id: 'resume_intake_agent',
-      payload: { model: 'llama-3.1-8b-instant', summary: 'Live Groq prompt' },
+      payload: { model: 'openai/gpt-oss-20b', summary: 'Live LLM prompt' },
     });
 
     expect(useWorkplaceStore.getState().events).toHaveLength(1);
@@ -83,13 +83,13 @@ describe('workplaceStore runtime event updates & audio defaults', () => {
     );
   });
 
-  it('steps through historical trace simulation waves cleanly without Groq calls', () => {
+  it('steps through recorded trace simulation waves cleanly', () => {
     useWorkplaceStore.setState({
       overview: {
         workflow_id: 'customer_support',
         workflow_name: 'customer_support',
         baseline_model: 'openai/gpt-oss-120b',
-        llm_provider: 'Groq',
+        llm_provider: 'openrouter',
         execution_order: ['ticket_classification_agent', 'policy_retrieval_agent'],
         agents: [
           {
@@ -121,7 +121,7 @@ describe('workplaceStore runtime event updates & audio defaults', () => {
           source: 'historical_runtime_traces',
           re_executed: false,
           groq_api_calls: 0,
-          matched_input_count: 0,
+          matched_input_count: 1,
           metrics: {},
         },
         approved_candidates: [],
@@ -134,8 +134,8 @@ describe('workplaceStore runtime event updates & audio defaults', () => {
         re_executed: false,
         groq_api_calls: 0,
         total_historical_traces_found: 30,
-        matched_input_count: 0,
-        unmatched_input_count: 30,
+        matched_input_count: 1,
+        unmatched_input_count: 29,
         excluded_records: [],
         execution_order: ['ticket_classification_agent', 'policy_retrieval_agent'],
         historical_model: 'openai/gpt-oss-120b',
@@ -171,7 +171,7 @@ describe('workplaceStore runtime event updates & audio defaults', () => {
     expect(useWorkplaceStore.getState().agentTelemetry.policy_retrieval_agent.tokens_used).toBe(800);
   });
 
-  it('renders AgentInspector with hybrid helper badge and never crashes on string responsibilities', () => {
+  it('filters diffs per agent, hides Unavailable metrics, and handles string responsibilities', () => {
     render(
       React.createElement(AgentInspector, {
         agent: {
@@ -179,6 +179,8 @@ describe('workplaceStore runtime event updates & audio defaults', () => {
           agent_name: 'Issue Investigation Agent',
           role: 'Technical Support Investigator',
           responsibilities: 'Investigate ticket details' as unknown as string[],
+          source_file: 'agents/investigator.py',
+          start_line: 25,
           dependencies: ['policy_retrieval_agent'],
           input_fields: ['ticket_data'],
           output_fields: ['investigation_findings'],
@@ -186,6 +188,8 @@ describe('workplaceStore runtime event updates & audio defaults', () => {
           execution_style: 'hybrid_python_plus_llm',
           helper_functions: ['deterministic_customer_lookup'],
           original_prompt_preview: 'Goal: Investigate root causes',
+          historical_mean_latency_seconds: null,
+          historical_mean_tokens: null,
         },
         telemetry: {
           agent_id: 'issue_investigation_agent',
@@ -193,10 +197,23 @@ describe('workplaceStore runtime event updates & audio defaults', () => {
           current_task: 'Completed',
           output_preview: '{"root_cause_hypothesis":"AUTH-403"}',
         },
+        diffs: [
+          {
+            file_path: 'agents/investigator.py',
+            unified_diff: '--- a/agents/investigator.py\n+++ b/agents/investigator.py\n+model="openai/gpt-oss-20b"',
+          },
+          {
+            file_path: 'agents/billing.py',
+            unified_diff: '--- a/agents/billing.py\n+++ b/agents/billing.py\n+billing_only_diff=True',
+          },
+        ],
       })
     );
-    expect(screen.getByText('Hybrid: Python Helper + LLM')).toBeInTheDocument();
+    expect(screen.getByText('agents/investigator.py:25')).toBeInTheDocument();
     expect(screen.getByText('fn: deterministic_customer_lookup()')).toBeInTheDocument();
     expect(screen.getByText('Investigate ticket details')).toBeInTheDocument();
+    expect(screen.getByText(/gpt-oss-20b/)).toBeInTheDocument();
+    expect(screen.queryByText(/billing_only_diff/)).toBeNull();
+    expect(screen.queryByText('Unavailable')).toBeNull();
   });
 });

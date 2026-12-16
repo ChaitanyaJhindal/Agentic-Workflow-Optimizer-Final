@@ -2,11 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { KeyRound } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header } from './components/Header';
-import { OfficePage } from './pages/OfficePage';
-import { PerformanceReviewPage } from './pages/PerformanceReviewPage';
-import { QualityLabPage } from './pages/QualityLabPage';
-import { ReportsPage } from './pages/ReportsPage';
 import { EnterprisePage } from './pages/EnterprisePage';
+import { OfficePage } from './pages/OfficePage';
+import { ResultsPage } from './pages/ResultsPage';
 import { getStoredApiKey, setStoredApiKey } from './services/apiConfig';
 import { isStaticDemoMode } from './services/staticMode';
 import { useWorkplaceStore } from './store/workplaceStore';
@@ -16,7 +14,6 @@ export const App: React.FC = () => {
     workflows,
     selectedWorkflowId,
     activeTab,
-    soundMuted,
     loading,
     error,
     authRequired,
@@ -24,9 +21,7 @@ export const App: React.FC = () => {
     reconnectWithApiKey,
     selectWorkflow,
     deleteSession,
-    openConnectOption,
     setActiveTab,
-    toggleSoundMuted,
     clearError,
     disconnectSocket,
   } = useWorkplaceStore();
@@ -48,9 +43,6 @@ export const App: React.FC = () => {
         selectedWorkflowId={selectedWorkflowId}
         onSelectWorkflow={(wfId) => void selectWorkflow(wfId)}
         onDeleteWorkflow={(wfId) => void deleteSession(wfId)}
-        onConnectClick={() => openConnectOption('skill_mcp')}
-        soundMuted={soundMuted}
-        onToggleSound={toggleSoundMuted}
       />
 
       {authRequired && !isStaticDemoMode() && (
@@ -67,12 +59,12 @@ export const App: React.FC = () => {
           }}
         >
           <KeyRound size={14} color="#8c4a0f" />
-          <strong>AWO_API_KEY Required (Hosted Security):</strong>
+          <strong>API Key Required:</strong>
           <input
             type="password"
             className="pixel-input mono"
             style={{ width: 240, fontSize: 11 }}
-            placeholder="Paste AWO_API_KEY to unlock live Office"
+            placeholder="Enter your API key"
             value={apiKeyInput}
             onChange={(e) => setApiKeyInput(e.target.value)}
           />
@@ -85,7 +77,7 @@ export const App: React.FC = () => {
               void reconnectWithApiKey();
             }}
           >
-            Unlock &amp; Reconnect
+            Connect
           </button>
         </div>
       )}
@@ -113,17 +105,15 @@ export const App: React.FC = () => {
 
       {loading && (
         <div className="pixel-panel mono" style={{ padding: 12, fontSize: 12 }}>
-          Loading dynamic Agentic Workplace sessions...
+          Loading sessions...
         </div>
       )}
 
       <main style={{ flex: 1 }}>
         <ErrorBoundary>
-          {activeTab === 'office' && <OfficePage />}
           {activeTab === 'enterprise' && <EnterprisePage />}
-          {activeTab === 'quality_lab' && <QualityLabPage />}
-          {activeTab === 'performance_review' && <PerformanceReviewPage />}
-          {activeTab === 'reports' && <ReportsPage />}
+          {activeTab === 'office' && <OfficePage />}
+          {activeTab === 'results' && <ResultsPage />}
         </ErrorBoundary>
       </main>
     </div>

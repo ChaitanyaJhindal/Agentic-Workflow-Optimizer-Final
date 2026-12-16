@@ -1,47 +1,64 @@
 import React, { useEffect, useState } from 'react';
-import { Bot, Copy, Download, ArrowRight } from 'lucide-react';
+import { Copy, Download, Terminal } from 'lucide-react';
 import { isStaticDemoMode } from '../../services/staticMode';
 import { enterpriseFetch } from '../../services/apiConfig';
 import type { SkillBundleResponse } from '../../types/enterprise';
 
-const IDE_TABS: { id: string; label: string; targetFile: string }[] = [
-  { id: 'antigravity', label: 'Antigravity', targetFile: '.gemini/antigravity/mcp_config.json' },
-  { id: 'cursor', label: 'Cursor', targetFile: '.cursor/mcp.json' },
-  { id: 'claude_code', label: 'Claude Code', targetFile: '.mcp.json' },
-  { id: 'windsurf', label: 'Windsurf', targetFile: '~/.codeium/windsurf/mcp_config.json' },
+const IDE_TABS: { id: string; label: string; targetFile: string; skillPath: string }[] = [
+  {
+    id: 'antigravity',
+    label: 'Antigravity',
+    targetFile: '~/.gemini/antigravity/mcp_config.json',
+    skillPath: '~/.gemini/config/skills/awo-optimize/SKILL.md',
+  },
+  {
+    id: 'cursor',
+    label: 'Cursor',
+    targetFile: '.cursor/mcp.json',
+    skillPath: '.cursor/rules/awo-optimize.mdc',
+  },
+  {
+    id: 'claude_code',
+    label: 'Claude Code',
+    targetFile: '.mcp.json',
+    skillPath: '.claude/skills/awo-optimize/SKILL.md',
+  },
+  {
+    id: 'windsurf',
+    label: 'Windsurf',
+    targetFile: '~/.codeium/windsurf/mcp_config.json',
+    skillPath: '.windsurf/skills/awo-optimize/SKILL.md',
+  },
 ];
+
+const RUN_PROMPT = 'Use the awo-optimize skill to optimize this agentic workflow and verify equivalence.';
 
 const FALLBACK_BUNDLE: SkillBundleResponse = {
   skill_name: 'awo-optimize',
   version: '2.1.0',
   repo_root: '.',
   python_executable: 'python',
-  skill_markdown: '# AWO Closed-Loop Executor Protocol\nAttach via awo mcp and call awo_begin_optimization.',
+  skill_markdown: '# AWO Optimization Skill\nRun AWO via MCP against the active repository.',
   mcp_configs: {
     antigravity: { mcpServers: { 'awo-optimizer': { command: 'python', args: ['-m', 'awo', 'mcp'] } } },
     cursor: { mcpServers: { 'awo-optimizer': { command: 'python', args: ['-m', 'awo', 'mcp'] } } },
     claude_code: { mcpServers: { 'awo-optimizer': { command: 'python', args: ['-m', 'awo', 'mcp'] } } },
     windsurf: { mcpServers: { 'awo-optimizer': { command: 'python', args: ['-m', 'awo', 'mcp'] } } },
   },
-  mcp_tools: [
-    { name: 'awo_begin_optimization', role: 'Start stateful closed-loop optimization and get first local inspection instruction' },
-    { name: 'awo_submit_observation', role: 'Submit compact local observation or sandbox verification results to receive next directive' },
-    { name: 'awo_get_session_status', role: 'Inspect current phase and resume active optimization directive' },
-    { name: 'awo_abort_session', role: 'Abort an optimization loop and clean up temporary sandbox state' },
-    { name: 'awo_get_savings_report', role: 'SHA-256 verified savings & gain-share audit report' },
-  ],
+  mcp_tools: [],
   cli_commands: ['awo mcp'],
 };
 
 interface AgentSkillMcpPanelProps {
+  hasSession?: boolean;
   onViewOffice?: () => void;
 }
 
 export const AgentSkillMcpPanel: React.FC<AgentSkillMcpPanelProps> = ({
+  hasSession = false,
   onViewOffice,
 }) => {
   const [bundle, setBundle] = useState<SkillBundleResponse>(FALLBACK_BUNDLE);
-  const [mcpMode, setMcpMode] = useState<'remote' | 'local'>('remote');
   const [activeIde, setActiveIde] = useState<string>('antigravity');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -71,23 +88,141 @@ export const AgentSkillMcpPanel: React.FC<AgentSkillMcpPanelProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  const activeConfigMap = mcpMode === 'remote' && bundle.remote_mcp_configs
-    ? bundle.remote_mcp_configs
-    : bundle.mcp_configs;
-  const currentCfgJson = JSON.stringify(activeConfigMap?.[activeIde] ?? FALLBACK_BUNDLE.mcp_configs.antigravity, null, 2);
   const currentIdeMeta = IDE_TABS.find((t) => t.id === activeIde) ?? IDE_TABS[0];
+  const hostedConfig = bundle.remote_mcp_configs?.[activeIde] ?? bundle.mcp_configs?.[activeIde] ?? FALLBACK_BUNDLE.mcp_configs.antigravity;
+  const localConfig = bundle.mcp_configs?.[activeIde] ?? FALLBACK_BUNDLE.mcp_configs.antigravity;
+  const hostedJson = JSON.stringify(hostedConfig, null, 2);
+  const localJson = JSON.stringify(localConfig, null, 2);
 
   return (
-    <section className="pixel-panel" style={{ padding: 14 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-        <h2 className="pixel-title" style={{ fontSize: 12 }}>
-          CONNECT YOUR CODING AGENT (MCP + SKILL.md)
-        </h2>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+    <section className="pixel-panel" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+        <div>
+          <h2 className="pixel-title" style={{ fontSize: 12, margin: 0 }}>
+            Connect Your Coding Agent
+          </h2>
+          <div className="mono" style={{ fontSize: 11, color: 'var(--ink-muted)', marginTop: 4 }}>
+            Add the AWO MCP server and SKILL.md to your IDE, then run optimization locally in your repo.
+          </div>
+        </div>
+        {hasSession && onViewOffice && (
+          <button
+            type="button"
+            className="pixel-btn pixel-btn-primary"
+            style={{ padding: '6px 12px', fontSize: 11 }}
+            onClick={onViewOffice}
+          >
+            Open Office →
+          </button>
+        )}
+      </div>
+
+      {/* Step 1: Add MCP Server */}
+      <div className="pixel-panel-inset" style={{ padding: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+          <strong className="mono" style={{ fontSize: 12 }}>
+            Step 1 — Add MCP Server
+          </strong>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {IDE_TABS.map((t) => {
+              const active = activeIde === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  className="pixel-btn"
+                  style={{
+                    padding: '4px 10px',
+                    fontSize: 11,
+                    background: active ? '#1f3a2e' : 'var(--bg-paper)',
+                    color: active ? '#faf6ea' : 'var(--ink-primary)',
+                  }}
+                  onClick={() => setActiveIde(t.id)}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
+          <span className="mono" style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
+            Paste into <code>{currentIdeMeta.targetFile}</code>
+          </span>
           <button
             type="button"
             className="pixel-btn"
             style={{ padding: '4px 10px', fontSize: 11 }}
+            onClick={() => copyText('mcp', hostedJson)}
+          >
+            <Copy size={12} /> {copiedKey === 'mcp' ? 'Copied JSON!' : 'Copy JSON'}
+          </button>
+        </div>
+
+        <pre
+          className="mono"
+          style={{
+            background: '#17231e',
+            color: '#d8f3dc',
+            padding: 10,
+            fontSize: 11,
+            borderRadius: 4,
+            overflowX: 'auto',
+            margin: 0,
+          }}
+        >
+          {hostedJson}
+        </pre>
+
+        <details style={{ marginTop: 8 }}>
+          <summary className="mono" style={{ cursor: 'pointer', fontSize: 11, color: 'var(--ink-muted)' }}>
+            Advanced: Run Local Stdio MCP
+          </summary>
+          <div style={{ marginTop: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
+              <button
+                type="button"
+                className="pixel-btn"
+                style={{ padding: '4px 10px', fontSize: 11 }}
+                onClick={() => copyText('local_mcp', localJson)}
+              >
+                <Copy size={12} /> {copiedKey === 'local_mcp' ? 'Copied Local JSON!' : 'Copy Local JSON'}
+              </button>
+            </div>
+            <pre
+              className="mono"
+              style={{
+                background: '#17231e',
+                color: '#d8f3dc',
+                padding: 10,
+                fontSize: 11,
+                borderRadius: 4,
+                overflowX: 'auto',
+                margin: 0,
+              }}
+            >
+              {localJson}
+            </pre>
+          </div>
+        </details>
+      </div>
+
+      {/* Step 2: Add SKILL.md */}
+      <div className="pixel-panel-inset" style={{ padding: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+        <div>
+          <strong className="mono" style={{ fontSize: 12 }}>
+            Step 2 — Add <code>SKILL.md</code>
+          </strong>
+          <div className="mono" style={{ fontSize: 11, color: 'var(--ink-muted)', marginTop: 3 }}>
+            Save to <code>{currentIdeMeta.skillPath}</code>
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="pixel-btn"
+            style={{ padding: '5px 10px', fontSize: 11 }}
             onClick={() => copyText('skill', bundle.skill_markdown)}
           >
             <Copy size={12} /> {copiedKey === 'skill' ? 'Copied SKILL.md!' : 'Copy SKILL.md'}
@@ -95,152 +230,41 @@ export const AgentSkillMcpPanel: React.FC<AgentSkillMcpPanelProps> = ({
           <button
             type="button"
             className="pixel-btn"
-            style={{ padding: '4px 10px', fontSize: 11, background: '#e8b339' }}
+            style={{ padding: '5px 10px', fontSize: 11, background: '#e8b339' }}
             onClick={handleDownloadSkill}
           >
             <Download size={12} /> Download SKILL.md
           </button>
-          {onViewOffice && (
-            <button
-              type="button"
-              className="pixel-btn pixel-btn-primary"
-              style={{ padding: '4px 10px', fontSize: 11 }}
-              onClick={onViewOffice}
-            >
-              Open Office →
-            </button>
-          )}
         </div>
       </div>
 
-      {/* 4-Step Instructor-Executor Loop Visual Diagram */}
-      <div
-        className="mono"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
-          gap: 8,
-          marginBottom: 14,
-          fontSize: 11,
-        }}
-      >
-        {[
-          { n: '1. Start Session', d: 'Starts an optimization session via MCP' },
-          { n: '2. Inspect & Observe', d: 'Reads compact structure & telemetry locally' },
-          { n: '3. Verify in Sandbox', d: 'Tests changes in an isolated sandbox' },
-          { n: '4. Synced to Office', d: 'Streams verified results live into the Office' },
-        ].map((s, i) => (
-          <div
-            key={s.n}
-            style={{
-              background: 'var(--bg-inset)',
-              border: '2px solid var(--border-pixel)',
-              borderRadius: 4,
-              padding: 8,
-            }}
+      {/* Step 3: Optimize Your Repo */}
+      <div className="pixel-panel-inset" style={{ padding: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
+          <strong className="mono" style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Terminal size={13} /> Step 3 — Optimize Your Repo
+          </strong>
+          <button
+            type="button"
+            className="pixel-btn"
+            style={{ padding: '4px 10px', fontSize: 11 }}
+            onClick={() => copyText('prompt', RUN_PROMPT)}
           >
-            <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>
-              <Bot size={13} color="#246a49" />
-              <span>{s.n}</span>
-              {i < 3 && <ArrowRight size={11} style={{ marginLeft: 'auto' }} />}
-            </div>
-            <div style={{ color: 'var(--ink-muted)', marginTop: 4, fontSize: 10 }}>{s.d}</div>
-          </div>
-        ))}
-      </div>
-
-      {/* Remote vs Local Transport Toggle */}
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8, alignItems: 'center' }}>
-        <button
-          type="button"
-          className="pixel-btn"
+            <Copy size={12} /> {copiedKey === 'prompt' ? 'Copied Prompt!' : 'Copy Prompt'}
+          </button>
+        </div>
+        <div
+          className="mono"
           style={{
-            padding: '4px 10px',
+            background: '#17231e',
+            color: '#d8f3dc',
+            padding: '8px 10px',
+            borderRadius: 4,
             fontSize: 11,
-            background: mcpMode === 'remote' ? '#246a49' : 'var(--bg-paper)',
-            color: mcpMode === 'remote' ? '#faf6ea' : 'var(--ink-primary)',
           }}
-          onClick={() => setMcpMode('remote')}
         >
-          Remote Hosted MCP (Zero Install)
-        </button>
-        <button
-          type="button"
-          className="pixel-btn"
-          style={{
-            padding: '4px 10px',
-            fontSize: 11,
-            background: mcpMode === 'local' ? '#246a49' : 'var(--bg-paper)',
-            color: mcpMode === 'local' ? '#faf6ea' : 'var(--ink-primary)',
-          }}
-          onClick={() => setMcpMode('local')}
-        >
-          Local Stdio MCP
-        </button>
-        {bundle.remote_mcp_url && mcpMode === 'remote' && (
-          <span className="mono" style={{ fontSize: 11, color: '#1b5c3b' }}>
-            Endpoint: <code>{bundle.remote_mcp_url}</code>
-          </span>
-        )}
-      </div>
-
-      {/* IDE Tabs */}
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
-        {IDE_TABS.map((t) => {
-          const active = activeIde === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              className="pixel-btn"
-              style={{
-                padding: '5px 10px',
-                fontSize: 11,
-                background: active ? '#1f3a2e' : 'var(--bg-paper)',
-                color: active ? '#faf6ea' : 'var(--ink-primary)',
-              }}
-              onClick={() => setActiveIde(t.id)}
-            >
-              {t.label}
-            </button>
-          );
-        })}
-        <span className="mono" style={{ fontSize: 11, alignSelf: 'center', color: 'var(--ink-muted)', marginLeft: 4 }}>
-          Paste into <code>{currentIdeMeta.targetFile}</code>
-        </span>
-        <button
-          type="button"
-          className="pixel-btn"
-          style={{ marginLeft: 'auto', padding: '4px 10px', fontSize: 11 }}
-          onClick={() => copyText('mcp', currentCfgJson)}
-        >
-          <Copy size={12} /> {copiedKey === 'mcp' ? 'Copied Config!' : 'Copy MCP Config'}
-        </button>
-      </div>
-
-      <pre
-        className="mono"
-        style={{
-          background: '#17231e',
-          color: '#d8f3dc',
-          padding: 10,
-          fontSize: 11,
-          borderRadius: 4,
-          overflowX: 'auto',
-          marginBottom: 10,
-        }}
-      >
-        {currentCfgJson}
-      </pre>
-
-      {/* Exposed MCP Tools */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 6 }}>
-        {bundle.mcp_tools.map((t) => (
-          <div key={t.name} className="mono" style={{ fontSize: 11, background: 'var(--bg-inset)', padding: '6px 8px', borderRadius: 4 }}>
-            <strong>{t.name}</strong>
-            <div style={{ fontSize: 10, color: 'var(--ink-muted)' }}>{t.role}</div>
-          </div>
-        ))}
+          {RUN_PROMPT}
+        </div>
       </div>
     </section>
   );

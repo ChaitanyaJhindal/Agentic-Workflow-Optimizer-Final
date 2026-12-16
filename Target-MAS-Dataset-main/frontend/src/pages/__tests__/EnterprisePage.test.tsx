@@ -8,7 +8,7 @@ vi.mock('../../services/staticMode', () => ({
 
 class MockWebSocket {
   onopen: (() => void) | null = null;
-  onclose: (() => void) | null = null;
+  onclose: ((ev: { code: number }) => void) | null = null;
   onerror: (() => void) | null = null;
   onmessage: ((ev: { data: string }) => void) | null = null;
   close = vi.fn();
@@ -17,7 +17,7 @@ class MockWebSocket {
   }
 }
 
-describe('EnterprisePage MCP & Skill Streamlined UI', () => {
+describe('EnterprisePage Streamlined Connect UI', () => {
   beforeEach(() => {
     vi.stubGlobal('WebSocket', MockWebSocket as unknown as typeof WebSocket);
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -48,7 +48,6 @@ describe('EnterprisePage MCP & Skill Streamlined UI', () => {
             },
             mcp_tools: [
               { name: 'awo_begin_optimization', role: 'Start stateful closed-loop optimization' },
-              { name: 'awo_submit_observation', role: 'Submit compact observation' },
             ],
             cli_commands: ['awo mcp'],
           }),
@@ -64,36 +63,34 @@ describe('EnterprisePage MCP & Skill Streamlined UI', () => {
     vi.unstubAllGlobals();
   });
 
-  it('renders only MCP + Skill onboarding and live pipeline stream without ZIP/Proxy/Groq clutter', async () => {
+  it('renders 3-step Connect setup and 4-stage MCP pipeline without internal tool cards or legacy clutter', async () => {
     render(<EnterprisePage />);
 
-    expect(screen.getByText(/CONNECT YOUR CODING AGENT \(MCP \+ SKILL\.md\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Connect Your Coding Agent/i)).toBeInTheDocument();
+    expect(screen.getByText(/Step 1 — Add MCP Server/i)).toBeInTheDocument();
+    expect(screen.getByText(/Step 2 — Add/i)).toBeInTheDocument();
+    expect(screen.getByText(/Step 3 — Optimize Your Repo/i)).toBeInTheDocument();
     expect(screen.getByText(/Copy SKILL\.md/i)).toBeInTheDocument();
     expect(screen.getByText(/Download SKILL\.md/i)).toBeInTheDocument();
-    expect(screen.getByText('Remote Hosted MCP (Zero Install)')).toBeInTheDocument();
-    expect(screen.getByText('Local Stdio MCP')).toBeInTheDocument();
-    expect(screen.getByText('Antigravity')).toBeInTheDocument();
-    expect(screen.getByText('Cursor')).toBeInTheDocument();
-    expect(screen.getByText('Claude Code')).toBeInTheDocument();
-    expect(screen.getByText('Windsurf')).toBeInTheDocument();
-    expect(await screen.findByText('awo_begin_optimization')).toBeInTheDocument();
-    expect(screen.getByText(/LIVE OPTIMIZATION PIPELINE/i)).toBeInTheDocument();
+
+    // 4-stage MCP pipeline
+    expect(screen.getByText('1. Inspect')).toBeInTheDocument();
+    expect(screen.getByText('2. Optimize')).toBeInTheDocument();
+    expect(screen.getByText('3. Verify')).toBeInTheDocument();
+    expect(screen.getByText('4. Ready')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Cursor'));
     expect(screen.getByText('.cursor/mcp.json')).toBeInTheDocument();
+    expect(screen.getByText('.cursor/rules/awo-optimize.mdc')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByText('Local Stdio MCP'));
+    fireEvent.click(screen.getByText('Advanced: Run Local Stdio MCP'));
     await waitFor(() => expect(screen.getByText(/"command": "python"/i)).toBeInTheDocument());
 
-    // Removed clutter assertions
+    // Internal tool cards and legacy clutter removed
+    expect(screen.queryByText('awo_begin_optimization')).toBeNull();
+    expect(screen.queryByText('3. Index')).toBeNull();
     expect(screen.queryByText(/Drop Anything/i)).toBeNull();
-    expect(screen.queryByText(/\.zip/i)).toBeNull();
-    expect(screen.queryByText(/Choose Whole Folder/i)).toBeNull();
-    expect(screen.queryByText(/Live Proxy/i)).toBeNull();
-    expect(screen.queryByText(/PR Bot/i)).toBeNull();
-    expect(screen.queryByText(/Groq Pool/i)).toBeNull();
-    expect(screen.queryByText(/Gain-Share/i)).toBeNull();
-    expect(screen.queryByText(/Simulate Decision Flip/i)).toBeNull();
-    expect(screen.queryByText(/Render/i)).toBeNull();
+    expect(screen.queryByText(/RAGAS/i)).toBeNull();
+    expect(screen.queryByText(/Groq/i)).toBeNull();
   });
 });

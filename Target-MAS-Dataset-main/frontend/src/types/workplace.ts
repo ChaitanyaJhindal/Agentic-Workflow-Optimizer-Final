@@ -1,4 +1,4 @@
-export type NavTab = 'office' | 'enterprise' | 'quality_lab' | 'performance_review' | 'reports';
+export type NavTab = 'enterprise' | 'office' | 'results';
 
 export type OptimizationDimension =
   | 'communication_data_handoff'
@@ -36,6 +36,13 @@ export interface WorkflowSummary {
   llm_provider: string;
   has_historical_traces: boolean;
   historical_trace_count: number;
+  telemetry_mode?: 'measured' | 'static_estimate';
+  verification_status?: 'passed' | 'failed' | 'pending';
+  decision_flips?: number;
+  verification_sample_count?: number;
+  estimated_cost_reduction_pct?: number;
+  estimated_token_reduction_pct?: number;
+  estimated_latency_reduction_pct?: number;
   has_approved_scope: boolean;
   approved_candidate_count: number;
   has_discovery_report: boolean;
@@ -47,6 +54,8 @@ export interface AgentProfile {
   role: string;
   goal?: string;
   responsibilities: string[];
+  source_file?: string | null;
+  start_line?: number | null;
   dependencies: string[];
   input_fields: string[];
   output_fields: string[];

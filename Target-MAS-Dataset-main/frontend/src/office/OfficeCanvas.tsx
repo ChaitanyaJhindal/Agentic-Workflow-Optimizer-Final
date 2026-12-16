@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Play, Pause, SkipForward, RotateCcw } from 'lucide-react';
 import { buildOfficeLayout, type OfficeLayoutModel } from './officeLayout';
 import { OfficeSceneController } from './officeScene';
 import type {
@@ -8,24 +9,44 @@ import type {
 } from '../types/workplace';
 import type { DimensionViewMode } from '../store/workplaceStore';
 
+const LENS_HUMAN_LABELS: Record<string, string> = {
+  all_combined: 'All changes',
+  baseline: 'Original',
+  communication_data_handoff: 'Data Handoff',
+  workflow_parallelization: 'Parallelization',
+  model_selection: 'Model Routing',
+  agent_consolidation: 'Consolidation',
+  prompt_optimization: 'Prompts',
+  caching: 'Caching',
+  context_bloat: 'Context Bloat',
+};
+
+interface ReplayControlsProps {
+  simPlaying: boolean;
+  onPlay?: () => void;
+  onPause?: () => void;
+  onStep?: () => void;
+  onReset?: () => void;
+}
+
 interface OfficeCanvasPaneProps {
   title: string;
   subtitle: string;
-  providerName?: string;
   layout: OfficeLayoutModel;
   selectedAgentId: string | null;
   isBaseline: boolean;
   onSelectAgent: (id: string) => void;
+  replayControls?: ReplayControlsProps | null;
 }
 
 const OfficeCanvasPane: React.FC<OfficeCanvasPaneProps> = ({
   title,
   subtitle,
-  providerName = 'openrouter',
   layout,
   selectedAgentId,
   isBaseline,
   onSelectAgent,
+  replayControls,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<OfficeSceneController | null>(null);
@@ -59,6 +80,8 @@ const OfficeCanvasPane: React.FC<OfficeCanvasPaneProps> = ({
           padding: '8px 12px',
           borderBottom: '2px solid var(--border-pixel)',
           background: isBaseline ? 'var(--bg-inset)' : '#dce8dc',
+          gap: 8,
+          flexWrap: 'wrap',
         }}
       >
         <div>
@@ -69,14 +92,48 @@ const OfficeCanvasPane: React.FC<OfficeCanvasPaneProps> = ({
             {subtitle}
           </div>
         </div>
-        <span className={`pixel-badge ${isBaseline ? 'pixel-badge-warn' : 'pixel-badge-pass'}`}>
-          {isBaseline ? 'BASELINE GRAPH (0 EXTRA LLM CALLS)' : `OPTIMIZED (${providerName.toUpperCase()})`}
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {replayControls && (
+            <>
+              <button
+                type="button"
+                className="pixel-btn"
+                style={{ padding: '3px 7px', fontSize: 10 }}
+                onClick={replayControls.simPlaying ? replayControls.onPause : replayControls.onPlay}
+                title={replayControls.simPlaying ? 'Pause trace replay' : 'Replay recorded trace'}
+              >
+                {replayControls.simPlaying ? <Pause size={11} /> : <Play size={11} />}
+                {replayControls.simPlaying ? 'Pause' : 'Replay'}
+              </button>
+              <button
+                type="button"
+                className="pixel-btn"
+                style={{ padding: '3px 6px', fontSize: 10 }}
+                onClick={replayControls.onStep}
+                title="Step replay"
+              >
+                <SkipForward size={11} />
+              </button>
+              <button
+                type="button"
+                className="pixel-btn"
+                style={{ padding: '3px 6px', fontSize: 10 }}
+                onClick={replayControls.onReset}
+                title="Reset replay"
+              >
+                <RotateCcw size={11} />
+              </button>
+            </>
+          )}
+          <span className={`pixel-badge ${isBaseline ? 'pixel-badge-warn' : 'pixel-badge-pass'}`}>
+            {isBaseline ? 'ORIGINAL' : 'OPTIMIZED'}
+          </span>
+        </div>
       </div>
 
       {webglError ? (
         <div style={{ padding: 16 }}>
-          <div className="pixel-badge pixel-badge-warn">SVG/HTML Fallback Office View</div>
+          <div className="pixel-badge pixel-badge-warn">Office Layout View</div>
           <div
             style={{
               display: 'grid',
@@ -103,9 +160,6 @@ const OfficeCanvasPane: React.FC<OfficeCanvasPaneProps> = ({
                 <div className="mono" style={{ fontSize: 11, color: 'var(--ink-muted)' }}>
                   {d.modelAssigned}
                 </div>
-                <div className="mono" style={{ fontSize: 11, marginTop: 4 }}>
-                  State: {d.telemetry.state}
-                </div>
               </button>
             ))}
           </div>
@@ -125,6 +179,12 @@ interface OfficeCanvasProps {
   comparisonMode: boolean;
   selectedAgentId: string | null;
   onSelectAgent: (agentId: string) => void;
+  replayTraces?: Record<string, any>[];
+  simPlaying?: boolean;
+  onPlayReplay?: () => void;
+  onPauseReplay?: () => void;
+  onStepReplay?: () => void;
+  onResetReplay?: () => void;
 }
 
 export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
@@ -135,6 +195,12 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
   comparisonMode,
   selectedAgentId,
   onSelectAgent,
+  replayTraces = [],
+  simPlaying = false,
+  onPlayReplay,
+  onPauseReplay,
+  onStepReplay,
+  onResetReplay,
 }) => {
   const baselineLayout = useMemo(
     () =>
@@ -160,6 +226,21 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
     [overview, results, telemetry, activeDimension]
   );
 
+  const traceCount = overview?.historical_baseline?.matched_input_count ?? 0;
+  const baselineSub = traceCount > 0
+    ? `${baselineLayout.desks.length} agents • ${traceCount} traces`
+    : `${baselineLayout.desks.length} agents`;
+  const lensLabel = LENS_HUMAN_LABELS[activeDimension] || activeDimension.replace(/_/g, ' ');
+  const replayControls = replayTraces.length > 0 && onPlayReplay
+    ? {
+        simPlaying,
+        onPlay: onPlayReplay,
+        onPause: onPauseReplay,
+        onStep: onStepReplay,
+        onReset: onResetReplay,
+      }
+    : null;
+
   if (comparisonMode) {
     return (
       <div
@@ -170,22 +251,21 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
         }}
       >
         <OfficeCanvasPane
-          title="LEFT: ORIGINAL CODEBASE"
-          subtitle={`Recorded / static graph (${overview?.historical_baseline?.matched_input_count ?? 0} traces) • Model: ${overview?.baseline_model ?? '-'}`}
-          providerName={overview?.llm_provider}
+          title="Original Architecture"
+          subtitle={baselineSub}
           layout={baselineLayout}
           selectedAgentId={selectedAgentId}
           isBaseline={true}
           onSelectAgent={onSelectAgent}
         />
         <OfficeCanvasPane
-          title="RIGHT: OPTIMIZED CODEBASE"
-          subtitle={`Dimension lens: ${activeDimension.replace(/_/g, ' ')} • Dynamic AWO IR`}
-          providerName={overview?.llm_provider}
+          title="Optimized Architecture"
+          subtitle={`View: ${lensLabel}`}
           layout={optimizedLayout}
           selectedAgentId={selectedAgentId}
           isBaseline={false}
           onSelectAgent={onSelectAgent}
+          replayControls={replayControls}
         />
       </div>
     );
@@ -194,17 +274,13 @@ export const OfficeCanvas: React.FC<OfficeCanvasProps> = ({
   const singleIsBaseline = activeDimension === 'baseline';
   return (
     <OfficeCanvasPane
-      title={singleIsBaseline ? 'ORIGINAL CODEBASE BASELINE OFFICE' : 'DYNAMIC CODEBASE OFFICE FLOOR'}
-      subtitle={
-        singleIsBaseline
-          ? `Read-only baseline graph (${overview?.historical_baseline?.matched_input_count ?? 0} traces) — 0 extra LLM calls`
-          : `Active lens: ${activeDimension.replace(/_/g, ' ')} — click any desk or agent sprite to inspect`
-      }
-      providerName={overview?.llm_provider}
+      title={singleIsBaseline ? 'Original Architecture' : 'Optimized Architecture'}
+      subtitle={singleIsBaseline ? baselineSub : `View: ${lensLabel} • click any desk to inspect`}
       layout={singleIsBaseline ? baselineLayout : optimizedLayout}
       selectedAgentId={selectedAgentId}
       isBaseline={singleIsBaseline}
       onSelectAgent={onSelectAgent}
+      replayControls={replayControls}
     />
   );
 };

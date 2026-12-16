@@ -7,7 +7,7 @@ import { useWorkplaceStore } from '../store/workplaceStore';
 import type { ActivityEvent } from '../types/enterprise';
 
 export const EnterprisePage: React.FC = () => {
-  const { refreshDynamicSessions, setActiveTab } = useWorkplaceStore();
+  const { workflows, refreshDynamicSessions, setActiveTab } = useWorkplaceStore();
   const [events, setEvents] = useState<ActivityEvent[]>([]);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
 
@@ -65,7 +65,7 @@ export const EnterprisePage: React.FC = () => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <AgentSkillMcpPanel onViewOffice={() => setActiveTab('office')} />
+      <AgentSkillMcpPanel hasSession={workflows.length > 0} onViewOffice={() => setActiveTab('office')} />
       <LivePipelineStream events={events} wsConnected={wsConnected} />
     </div>
   );

@@ -5,28 +5,30 @@ import type { DimensionViewMode } from '../store/workplaceStore';
 interface DimensionToolbarProps {
   activeDimension: DimensionViewMode;
   comparisonMode: boolean;
+  dimensionCounts?: Record<string, number>;
   onSelectDimension: (dim: DimensionViewMode) => void;
   onToggleComparison: (enabled: boolean) => void;
 }
 
-const DIMENSION_BUTTONS: { id: DimensionViewMode; label: string; icon: React.ReactNode }[] = [
-  { id: 'all_combined', label: 'All Optimized', icon: <Layers size={14} /> },
-  { id: 'baseline', label: 'Baseline Graph', icon: <History size={14} /> },
-  { id: 'communication_data_handoff', label: '1. Data Handoff', icon: <FileText size={14} /> },
-  { id: 'workflow_parallelization', label: '2. Parallelization', icon: <Columns size={14} /> },
-  { id: 'model_selection', label: '3. Model Routing', icon: <Cpu size={14} /> },
-  { id: 'agent_consolidation', label: '4. Topology / Merge', icon: <GitMerge size={14} /> },
-  { id: 'prompt_optimization', label: '5. Prompt Opt.', icon: <Scissors size={14} /> },
-  { id: 'caching', label: '6. Caching / KV', icon: <Zap size={14} /> },
-  { id: 'context_bloat', label: '7. Context Bloat', icon: <Filter size={14} /> },
+const OPTIMIZATION_LENSES: { id: DimensionViewMode; label: string; icon: React.ReactNode }[] = [
+  { id: 'communication_data_handoff', label: 'Data Handoff', icon: <FileText size={14} /> },
+  { id: 'workflow_parallelization', label: 'Parallelization', icon: <Columns size={14} /> },
+  { id: 'model_selection', label: 'Model Routing', icon: <Cpu size={14} /> },
+  { id: 'agent_consolidation', label: 'Consolidation', icon: <GitMerge size={14} /> },
+  { id: 'prompt_optimization', label: 'Prompts', icon: <Scissors size={14} /> },
+  { id: 'caching', label: 'Caching', icon: <Zap size={14} /> },
+  { id: 'context_bloat', label: 'Context Bloat', icon: <Filter size={14} /> },
 ];
 
 export const DimensionToolbar: React.FC<DimensionToolbarProps> = ({
   activeDimension,
   comparisonMode,
+  dimensionCounts = {},
   onSelectDimension,
   onToggleComparison,
 }) => {
+  const activeLenses = OPTIMIZATION_LENSES.filter((lens) => (dimensionCounts[lens.id] ?? 0) > 0);
+
   return (
     <div
       className="pixel-panel"
@@ -40,21 +42,39 @@ export const DimensionToolbar: React.FC<DimensionToolbarProps> = ({
       }}
     >
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-        <span className="pixel-title" style={{ fontSize: '9px', marginRight: 4 }}>
-          Office Lens:
-        </span>
-        {DIMENSION_BUTTONS.map((btn) => {
+        <button
+          type="button"
+          onClick={() => onSelectDimension('all_combined')}
+          className={`pixel-btn ${activeDimension === 'all_combined' ? 'pixel-btn-primary' : ''}`}
+          style={{ padding: '6px 10px', fontSize: 12 }}
+        >
+          <Layers size={14} />
+          All Changes
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onSelectDimension('baseline')}
+          className={`pixel-btn ${activeDimension === 'baseline' ? 'pixel-btn-primary' : ''}`}
+          style={{ padding: '6px 10px', fontSize: 12 }}
+        >
+          <History size={14} />
+          Original
+        </button>
+
+        {activeLenses.map((btn) => {
           const active = activeDimension === btn.id;
+          const count = dimensionCounts[btn.id] ?? 0;
           return (
             <button
               key={btn.id}
               type="button"
               onClick={() => onSelectDimension(btn.id)}
               className={`pixel-btn ${active ? 'pixel-btn-primary' : ''}`}
-              style={{ padding: '6px 9px', fontSize: 12 }}
+              style={{ padding: '6px 10px', fontSize: 12 }}
             >
               {btn.icon}
-              {btn.label}
+              {btn.label} ({count})
             </button>
           );
         })}
@@ -67,7 +87,7 @@ export const DimensionToolbar: React.FC<DimensionToolbarProps> = ({
         style={{ padding: '6px 11px', fontSize: 12 }}
       >
         <Columns size={14} />
-        {comparisonMode ? 'Split Comparison: ON' : 'Compare Before / After'}
+        {comparisonMode ? 'Exit Comparison' : 'Compare Before / After'}
       </button>
     </div>
   );
