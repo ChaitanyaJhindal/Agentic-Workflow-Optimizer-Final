@@ -42,6 +42,7 @@ FORBIDDEN_IP_TERMS = (
     "textgrad", "optoprime", "miprov2", "protegi", "promptwizard",
     "longllmlingua", "llmlingua", "ccot", "ttft", "tpot", "anti_overfit",
     "backward_credit", "opro", "evoprompt",
+    "flowcompile", "cognify", "adaseek", "equality_saturation", "pass_manager", "optimas",
 )
 
 LOCAL_TRACE_AGG_SNIPPET = """import glob, json, statistics

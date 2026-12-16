@@ -11,6 +11,8 @@ from awo.optimizers.handoff_jsonpath import project_payload_by_jsonpaths
 from awo.optimizers.model_routing import analyze_model_routing, analyze_model_routing_async, score_task_complexity
 from awo.optimizers.orchestrator import OptimizationOrchestrator, detect_plan_conflicts, select_pareto_candidates
 from awo.optimizers.parallelization import analyze_parallelization, analyze_parallelization_async
+from awo.optimizers.pass_manager import AWOPassManager
+from awo.optimizers.pass_models import AppliedPassStep, CompiledBranchPlan, CompilerPipelineResult, WorkflowState
 from awo.optimizers.prompt_eval import PromptReflectionLedger
 from awo.optimizers.prompt_gepa import run_gepa_evolution, run_gepa_evolution_async
 from awo.optimizers.prompt_invariants import preserves_semantic_invariants
@@ -25,11 +27,16 @@ from awo.optimizers.prompt_opt import (
 from awo.optimizers.topology import analyze_topology
 
 __all__ = [
+    "AWOPassManager",
+    "AppliedPassStep",
     "ArtifactStore",
+    "CompiledBranchPlan",
+    "CompilerPipelineResult",
     "ConsolidationConfig",
     "ConsolidationPlan",
     "OptimizationOrchestrator",
     "PromptReflectionLedger",
+    "WorkflowState",
     "analyze_agent_consolidation",
     "analyze_agent_prune",
     "analyze_caching_opportunities",

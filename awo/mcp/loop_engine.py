@@ -48,6 +48,8 @@ from awo.mcp.loop_verifier import (
     create_loop_provider,
     evaluate_wave_samples,
     merge_wave_diffs,
+    recompile_wave_two_on_post_wave_one,
+    record_verification_causal_pins,
     record_verified_wave,
     resolve_optimizer_provider as _resolve_optimizer_provider,
 )
@@ -89,14 +91,17 @@ class InstructorLoopEngine:
     def _db_path(self) -> Path:
         return self._explicit_db if self._explicit_db is not None else AWOSettings.from_env().resolved_db_path()
 
-    def _run_plan(self, graph: WorkflowGraph, stats: WorkflowStats, traces: List[ExecutionTrace], provider: str, volume: int, cfg: AWOSettings) -> OptimizationPlan:
+    def _run_plan(
+        self, graph: WorkflowGraph, stats: WorkflowStats, traces: List[ExecutionTrace], provider: str, volume: int, cfg: AWOSettings,
+        *, causal_pins: Optional[List[str]] = None,
+    ) -> OptimizationPlan:
         prov = create_loop_provider(provider, cfg)
         reflect_fn = build_openrouter_reflect_fn(prov, db_path=self._db_path()) if prov is not None else None
         try:
             return OptimizationOrchestrator().build_plan(
                 graph, stats, traces, provider=provider, monthly_run_volume=volume,
                 reflect_fn=reflect_fn, llm_provider=prov, use_llm_reasoning=(prov is not None),
-                routing_db_path=self._db_path(),
+                routing_db_path=self._db_path(), causal_pins=causal_pins,
             )
         finally:
             if prov is not None:
@@ -250,7 +255,8 @@ class InstructorLoopEngine:
         return self._plan_and_emit_wave(rec, graph, stats, syn_traces, db, cfg)
 
     def _plan_and_emit_wave(self, rec: LoopStateRecord, graph: WorkflowGraph, stats: WorkflowStats, traces: List[ExecutionTrace], db: Path, cfg: AWOSettings) -> DirectiveEnvelope:
-        plan = self._run_plan(graph, stats, traces, rec.provider, rec.monthly_run_volume, cfg)
+        pins = [str(p) for p in (rec.metadata.get("causal_pins") or []) if p]
+        plan = self._run_plan(graph, stats, traces, rec.provider, rec.monthly_run_volume, cfg, causal_pins=pins or None)
         waves = _partition_waves(plan, constraints=rec.metadata.get("constraints"))
         rec.plan = plan.model_dump()
         rec.waves = waves
@@ -308,12 +314,19 @@ class InstructorLoopEngine:
         record_verified_wave(db, rec, pairs, rep, list(rec.metadata.get("collected_diffs") or []))
 
         if not rep.passed:
+            record_verification_causal_pins(rec, wave_cands, pairs, rep)
             emit_activity(db_path=db, session_id=rec.session_id, source="mcp_agent", stage="verify", status="failed", title=f"Wave {rec.current_wave_idx + 1} Verification Rejected", detail="Behavioral discrepancy detected")
             rej = format_verification_rejection(rep, sandbox_id=rec.sandbox_workspace_id)
             return self._remediate_or_abort(rec, db, rej["reason_code"], f"{rej['remediation_steps']} Make fixes strictly inside sandbox '{rec.sandbox_workspace_id}' and resubmit.", rej["remediation_steps"], rej)
 
         emit_activity(db_path=db, session_id=rec.session_id, source="mcp_agent", stage="verify", status="completed", title=f"Wave {rec.current_wave_idx + 1} Verified", detail=f"{len(pairs)} samples verified in sandbox")
         rec.remediation_attempts = 0
+        if rec.current_wave_idx == 0 and len(rec.waves) > 1:
+            fresh_w2 = recompile_wave_two_on_post_wave_one(rec, wave_cands, pairs, cfg, db)
+            if fresh_w2:
+                rec.waves[1] = fresh_w2
+            else:
+                rec.waves = rec.waves[:1]
         rec.current_wave_idx += 1
         if rec.current_wave_idx < len(rec.waves):
             rec.current_phase = LoopPhase.PHASE_3_WAVE_APPLY.value

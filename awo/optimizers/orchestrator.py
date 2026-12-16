@@ -12,20 +12,11 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import uuid
 
 from awo.ir.models import ExecutionTrace, OptimizationCandidate, OptimizationPlan, WorkflowGraph, WorkflowStats
-from awo.optimizers.caching import analyze_caching_opportunities
-from awo.optimizers.context_bloat import analyze_context_bloat
-from awo.optimizers.handoff import analyze_data_handoffs
-from awo.optimizers.model_routing import analyze_model_routing
-from awo.optimizers.parallelization import analyze_parallelization, analyze_parallelization_async
-from awo.optimizers.prompt_opt import (
-    analyze_prompt_optimization,
-    analyze_prompt_optimization_async,
-    build_async_openrouter_reflect_fn,
-    build_openrouter_reflect_fn,
-)
-from awo.optimizers.routing_models import CatalogSnapshot, RoutingAuditReport, RoutingPolicyConfig
+from awo.optimizers.pass_manager import AWOPassManager
+from awo.optimizers.pass_models import BranchKind, CompiledBranchPlan, CompilerPipelineResult
+from awo.optimizers.routing_models import CatalogSnapshot
+from awo.optimizers.routing_models import RoutingPolicyConfig
 from awo.optimizers.routing_tournament import ShadowRunnerCallable
-from awo.optimizers.topology import analyze_topology
 from awo.providers.base import BaseLLMProvider, estimate_cost_usd
 
 
@@ -162,56 +153,14 @@ def _node_baseline_cost_1k(graph: WorkflowGraph, stats: WorkflowStats) -> Dict[s
 
 
 class OptimizationOrchestrator:
-    """Runs all 7 AWO optimization engines in causal order and synthesizes a non-dominated ROI plan."""
-
-    @staticmethod
-    def _run_stage_one(
-        graph: WorkflowGraph, stats: WorkflowStats, tr_list: List[ExecutionTrace], *,
-        provider: str, reflect_fn: Optional[Callable[[str, str], str]], llm_provider: Optional[BaseLLMProvider],
-        use_llm_reasoning: bool, max_context_passes: int, catalog_snapshot: Optional[CatalogSnapshot],
-        routing_policy: Optional[RoutingPolicyConfig], routing_db_path: Optional[Path], shadow_runner: Optional[ShadowRunnerCallable],
-        prompt_eval_fn: Optional[Callable[[str, str, Dict[str, Any]], float]] = None,
-    ) -> Tuple[List[OptimizationCandidate], Any, RoutingAuditReport]:
-        ctx_cands, ctx_report = analyze_context_bloat(
-            graph, stats, tr_list, provider=provider, llm_provider=llm_provider,
-            use_llm_reasoning=use_llm_reasoning, max_passes=max_context_passes,
-        )
-        eff_prompt_by_node = {
-            bk.node_id: max(128, bk.total_tokens - bk.estimated_waste_tokens)
-            for bk in ctx_report.bucket_table if bk.total_tokens > 0
-        }
-        route_cands, route_audit = analyze_model_routing(
-            graph, stats, tr_list, provider=provider, catalog_snapshot=catalog_snapshot,
-            routing_policy=routing_policy, db_path=routing_db_path, effective_prompt_tokens_by_node=eff_prompt_by_node,
-            shadow_runner=shadow_runner, llm_provider=llm_provider if use_llm_reasoning else None,
-            allow_live_fetch=False, allow_legacy_fallback=True, return_audit=True,
-        )
-        eff_reflect = reflect_fn or (build_openrouter_reflect_fn(llm_provider, db_path=routing_db_path) if (llm_provider is not None and use_llm_reasoning) else None)
-        pins = [p.block_id for p in ctx_report.causal_pin_ledger]
-        routed_m = {c.target_nodes[0]: str(c.codemod_specs[0].get("to_model") or "") for c in route_cands if c.target_nodes and c.codemod_specs and c.codemod_specs[0].get("to_model")}
-        all_cands: List[OptimizationCandidate] = []
-        all_cands.extend(analyze_caching_opportunities(graph, stats, tr_list, provider=provider))
-        all_cands.extend(route_cands)
-        all_cands.extend(analyze_prompt_optimization(graph, stats, tr_list, reflect_fn=eff_reflect, eval_fn=prompt_eval_fn, effective_prompt_tokens_by_node=eff_prompt_by_node, catalog_snapshot=catalog_snapshot, pinned_block_ids=pins, effective_model_by_node=routed_m))
-        topo_cands, cons_plan = analyze_topology(
-            graph,
-            stats,
-            tr_list,
-            catalog_snapshot=catalog_snapshot,
-            llm_provider=llm_provider if use_llm_reasoning else None,
-            return_plan=True,
-        )
-        all_cands.extend(topo_cands)
-        all_cands.extend(analyze_data_handoffs(graph, stats, tr_list))
-        all_cands.extend(ctx_cands)
-        return all_cands, ctx_report, route_audit, cons_plan  # type: ignore[return-value]
+    """Runs the 4-Tier AWOPassManager IR compiler and synthesizes a non-dominated ROI plan."""
 
     @staticmethod
     def _assemble_plan(
-        graph: WorkflowGraph, stats: WorkflowStats, all_cands: List[OptimizationCandidate], *,
-        provider: str, monthly_run_volume: int, ctx_report: Any, parallel_diag: Any = None,
-        route_audit: Optional[RoutingAuditReport] = None, cons_plan: Any = None,
+        graph: WorkflowGraph, stats: WorkflowStats, compiled: CompilerPipelineResult, *,
+        provider: str, monthly_run_volume: int,
     ) -> OptimizationPlan:
+        all_cands = list(compiled.all_discovered_candidates)
         conflicts = detect_plan_conflicts(all_cands)
         _score = lambda c: (-round(round(c.estimated_savings_usd_per_1k_runs * 100.0 + c.estimated_latency_reduction_pct * 0.5, 4) * c.confidence, 6), c.candidate_id)
         speculative = [c for c in all_cands if c.estimated_savings_usd_per_1k_runs < 0 or (c.evidence or {}).get("subtype") == "speculative_readonly_overlap"]
@@ -250,19 +199,26 @@ class OptimizationOrchestrator:
                 ratio = capped / avail
                 for n in tgts:
                     rem_node_budget[n] = max(0.0, rem_node_budget[n] * (1.0 - ratio))
+        sel_b: Optional[CompiledBranchPlan] = next((b for b in compiled.branches if b.branch_id == compiled.selected_branch_id), None)
+        if sel_b is not None and sel_b.exact_savings_1k_usd > 0:
+            sav_1k_total = max(sav_1k_total, sel_b.exact_savings_1k_usd) if sav_1k_total == 0 else sav_1k_total
         monthly_sav = round(sav_1k_total * (monthly_run_volume / 1000.0), 2)
 
         by_dim: Dict[str, int] = {}
         for c in all_cands:
             by_dim[c.dimension] = by_dim.get(c.dimension, 0) + 1
 
+        route_audit = compiled.routing_audit or {}
+        cons_plan = compiled.consolidation_plan or {}
         return OptimizationPlan(
             plan_id=f"plan_{uuid.uuid4().hex[:10]}", workflow_id=graph.workflow_id, provider_mode=provider,
             baseline_stats=stats, candidates=all_cands, pareto_candidate_ids=pareto_ids, conflicts=conflicts,
-            estimated_total_monthly_savings_usd=monthly_sav, context_audit=ctx_report.model_dump(),
-            parallel_diagnostics=parallel_diag.model_dump() if parallel_diag is not None else None,
-            routing_audit=route_audit.model_dump() if route_audit is not None else None,
-            consolidation_plan=cons_plan.model_dump() if cons_plan is not None else None,
+            estimated_total_monthly_savings_usd=monthly_sav, context_audit=compiled.context_audit,
+            parallel_diagnostics=compiled.parallel_diagnostics, routing_audit=compiled.routing_audit,
+            consolidation_plan=compiled.consolidation_plan,
+            compiled_branches=[b.model_dump(exclude={"final_graph", "final_stats"}) for b in compiled.branches],
+            pass_lineage=[s.model_dump() for s in (sel_b.lineage if sel_b else [])],
+            selected_branch_id=compiled.selected_branch_id,
             summary={
                 "total_candidates": len(all_cands),
                 "non_conflicting_candidates": len(non_conflicting),
@@ -271,9 +227,17 @@ class OptimizationOrchestrator:
                 "counts_by_dimension": by_dim,
                 "estimated_savings_usd_per_1k_runs": round(sav_1k_total, 4),
                 "assumed_monthly_run_volume": monthly_run_volume,
-                "routing_catalog_hash": route_audit.catalog_hash if route_audit is not None else "",
-                "routing_policy_hash": route_audit.policy_hash if route_audit is not None else "",
-                "consolidation_status": cons_plan.status if cons_plan is not None else "already_optimal",
+                "routing_catalog_hash": str(route_audit.get("catalog_hash") or ""),
+                "routing_policy_hash": str(route_audit.get("policy_hash") or ""),
+                "consolidation_status": str(cons_plan.get("status") or "already_optimal"),
+                "compiler_mode": "4tier_ir_pass_manager",
+                "selected_branch_id": compiled.selected_branch_id,
+                "pareto_branch_ids": list(compiled.pareto_branch_ids),
+                "tier1_fixpoint_passes": compiled.tier1_fixpoint_passes,
+                "tier3_recheck_triggered": compiled.tier3_recheck_triggered,
+                "exact_compiled_savings_1k_usd": sel_b.exact_savings_1k_usd if sel_b else 0.0,
+                "exact_compiled_latency_reduction_pct": sel_b.latency_reduction_pct if sel_b else 0.0,
+                "causal_pins_count": len(compiled.causal_pins),
             },
         )
 
@@ -284,43 +248,16 @@ class OptimizationOrchestrator:
         catalog_snapshot: Optional[CatalogSnapshot] = None, routing_policy: Optional[RoutingPolicyConfig] = None,
         routing_db_path: Optional[Path] = None, shadow_runner: Optional[ShadowRunnerCallable] = None,
         prompt_eval_fn: Optional[Callable[[str, str, Dict[str, Any]], float]] = None,
+        objective: BranchKind | str = "balanced", causal_pins: Optional[List[str]] = None,
     ) -> OptimizationPlan:
-        tr_list = list(traces or [])
-        all_cands, ctx_report, route_audit, cons_plan = self._run_stage_one(
-            graph, stats, tr_list, provider=provider, reflect_fn=reflect_fn, llm_provider=llm_provider,
-            use_llm_reasoning=use_llm_reasoning, max_context_passes=max_context_passes,
-            catalog_snapshot=catalog_snapshot, routing_policy=routing_policy, routing_db_path=routing_db_path, shadow_runner=shadow_runner, prompt_eval_fn=prompt_eval_fn,
+        compiled = AWOPassManager().compile(
+            graph, stats, list(traces or []), provider=provider, objective=str(objective),
+            causal_pins=causal_pins, llm_provider=llm_provider, use_llm_reasoning=use_llm_reasoning,
+            max_context_passes=max_context_passes, catalog_snapshot=catalog_snapshot,
+            routing_policy=routing_policy, routing_db_path=routing_db_path,
+            shadow_runner=shadow_runner, reflect_fn=reflect_fn, prompt_eval_fn=prompt_eval_fn,
         )
-        par_cands, par_diag = analyze_parallelization(
-            graph, stats, tr_list, llm_provider=llm_provider, use_llm_reasoning=use_llm_reasoning,
-            return_diagnostics=True, catalog_snapshot=catalog_snapshot,
-        )
-        all_cands.extend(par_cands)
-        return self._assemble_plan(graph, stats, all_cands, provider=provider, monthly_run_volume=monthly_run_volume, ctx_report=ctx_report, parallel_diag=par_diag, route_audit=route_audit, cons_plan=cons_plan)
-
-    @staticmethod
-    async def _run_stage_one_async(
-        graph: WorkflowGraph, stats: WorkflowStats, tr_list: List[ExecutionTrace], *,
-        provider: str, reflect_fn: Optional[Callable[..., Any]], llm_provider: Optional[BaseLLMProvider],
-        use_llm_reasoning: bool, max_context_passes: int, catalog_snapshot: Optional[CatalogSnapshot],
-        routing_policy: Optional[RoutingPolicyConfig], routing_db_path: Optional[Path], shadow_runner: Optional[ShadowRunnerCallable],
-        prompt_eval_fn: Optional[Callable[[str, str, Dict[str, Any]], float]] = None,
-    ) -> Tuple[List[OptimizationCandidate], Any, RoutingAuditReport, Any]:
-        ctx_cands, ctx_report = analyze_context_bloat(graph, stats, tr_list, provider=provider, llm_provider=llm_provider, use_llm_reasoning=use_llm_reasoning, max_passes=max_context_passes)
-        eff_prompt_by_node = {bk.node_id: max(128, bk.total_tokens - bk.estimated_waste_tokens) for bk in ctx_report.bucket_table if bk.total_tokens > 0}
-        route_cands, route_audit = analyze_model_routing(graph, stats, tr_list, provider=provider, catalog_snapshot=catalog_snapshot, routing_policy=routing_policy, db_path=routing_db_path, effective_prompt_tokens_by_node=eff_prompt_by_node, shadow_runner=shadow_runner, llm_provider=llm_provider if use_llm_reasoning else None, allow_live_fetch=False, allow_legacy_fallback=True, return_audit=True)
-        eff_reflect = reflect_fn or (build_async_openrouter_reflect_fn(llm_provider, db_path=routing_db_path) if (llm_provider is not None and use_llm_reasoning) else None)
-        pins = [p.block_id for p in ctx_report.causal_pin_ledger]
-        routed_m = {c.target_nodes[0]: str(c.codemod_specs[0].get("to_model") or "") for c in route_cands if c.target_nodes and c.codemod_specs and c.codemod_specs[0].get("to_model")}
-        all_cands: List[OptimizationCandidate] = []
-        all_cands.extend(analyze_caching_opportunities(graph, stats, tr_list, provider=provider))
-        all_cands.extend(route_cands)
-        all_cands.extend(await analyze_prompt_optimization_async(graph, stats, tr_list, reflect_fn=eff_reflect, eval_fn=prompt_eval_fn, effective_prompt_tokens_by_node=eff_prompt_by_node, catalog_snapshot=catalog_snapshot, pinned_block_ids=pins, effective_model_by_node=routed_m))
-        topo_cands, cons_plan = analyze_topology(graph, stats, tr_list, catalog_snapshot=catalog_snapshot, llm_provider=llm_provider if use_llm_reasoning else None, return_plan=True)
-        all_cands.extend(topo_cands)
-        all_cands.extend(analyze_data_handoffs(graph, stats, tr_list))
-        all_cands.extend(ctx_cands)
-        return all_cands, ctx_report, route_audit, cons_plan
+        return self._assemble_plan(graph, stats, compiled, provider=provider, monthly_run_volume=monthly_run_volume)
 
     async def build_plan_async(
         self, graph: WorkflowGraph, stats: WorkflowStats, traces: Optional[List[ExecutionTrace]] = None, *,
@@ -329,17 +266,14 @@ class OptimizationOrchestrator:
         catalog_snapshot: Optional[CatalogSnapshot] = None, routing_policy: Optional[RoutingPolicyConfig] = None,
         routing_db_path: Optional[Path] = None, shadow_runner: Optional[ShadowRunnerCallable] = None,
         prompt_eval_fn: Optional[Callable[[str, str, Dict[str, Any]], float]] = None,
+        objective: BranchKind | str = "balanced", causal_pins: Optional[List[str]] = None,
     ) -> OptimizationPlan:
-        """Async coordinator running Engine 3 & 4 natively on an active ASGI event loop."""
-        tr_list = list(traces or [])
-        all_cands, ctx_report, route_audit, cons_plan = await self._run_stage_one_async(
-            graph, stats, tr_list, provider=provider, reflect_fn=reflect_fn, llm_provider=llm_provider,
-            use_llm_reasoning=use_llm_reasoning, max_context_passes=max_context_passes,
-            catalog_snapshot=catalog_snapshot, routing_policy=routing_policy, routing_db_path=routing_db_path, shadow_runner=shadow_runner, prompt_eval_fn=prompt_eval_fn,
+        """Async coordinator running the 4-Tier AWOPassManager natively on an active ASGI event loop."""
+        compiled = await AWOPassManager().compile_async(
+            graph, stats, list(traces or []), provider=provider, objective=str(objective),
+            causal_pins=causal_pins, llm_provider=llm_provider, use_llm_reasoning=use_llm_reasoning,
+            max_context_passes=max_context_passes, catalog_snapshot=catalog_snapshot,
+            routing_policy=routing_policy, routing_db_path=routing_db_path,
+            shadow_runner=shadow_runner, reflect_fn=reflect_fn, prompt_eval_fn=prompt_eval_fn,
         )
-        par_cands, par_diag = await analyze_parallelization_async(
-            graph, stats, tr_list, llm_provider=llm_provider, use_llm_reasoning=use_llm_reasoning,
-            return_diagnostics=True, catalog_snapshot=catalog_snapshot,
-        )
-        all_cands.extend(par_cands)
-        return self._assemble_plan(graph, stats, all_cands, provider=provider, monthly_run_volume=monthly_run_volume, ctx_report=ctx_report, parallel_diag=par_diag, route_audit=route_audit, cons_plan=cons_plan)
+        return self._assemble_plan(graph, stats, compiled, provider=provider, monthly_run_volume=monthly_run_volume)

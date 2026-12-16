@@ -207,6 +207,9 @@ class OptimizationPlan(BaseModel):
     parallel_diagnostics: Optional[Dict[str, Any]] = None
     routing_audit: Optional[Dict[str, Any]] = None
     consolidation_plan: Optional[Dict[str, Any]] = None
+    compiled_branches: List[Dict[str, Any]] = Field(default_factory=list)
+    pass_lineage: List[Dict[str, Any]] = Field(default_factory=list)
+    selected_branch_id: str = "balanced"
     summary: Dict[str, Any] = Field(default_factory=dict)
 
 
