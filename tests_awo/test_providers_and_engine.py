@@ -55,13 +55,14 @@ def test_config_defaults_and_secret_masking(monkeypatch, tmp_path: Path):
 
     monkeypatch.setenv("AWO_SKIP_DOTENV", "1")
     settings = AWOSettings(explicit_groq_keys=_dummy_groq_keys(3))
-    assert settings.llm_provider == "groq"
-    summary = settings.masked_summary()
+    assert settings.llm_provider == "openrouter"
+    groq_settings = AWOSettings(llm_provider="groq", explicit_groq_keys=_dummy_groq_keys(3))
+    summary = groq_settings.masked_summary()
     dumped = json.dumps(summary)
     assert "abcdefghijklmnop" not in dumped
     assert mask_secret("gsk_1234567890abcdef") == "gsk_...cdef"
 
-    prov = create_provider(settings)
+    prov = create_provider(groq_settings)
     assert isinstance(prov, GroqPoolProvider)
 
     with pytest.raises(OpenRouterConfigError):
@@ -417,6 +418,7 @@ def test_gemini_provider_mocked_completions_scrubbing_and_openrouter_jev_fastpas
         llm_provider="gemini",
         gemini_api_key="AIzaSyDummyGoogleKey1234567890abcdef",
         openrouter_api_key="sk-or-v1-testjevkey1234567890",
+        typesafe_api_key=None,
         explicit_groq_keys=[],
     )
     prov = create_provider(settings, gemini_transport=httpx.MockTransport(handler))
@@ -435,9 +437,15 @@ def test_gemini_provider_mocked_completions_scrubbing_and_openrouter_jev_fastpas
         assert "systemone" in seen_calls[1]["url"]
         assert "sk-or-v1-testjevkey1234567890" in seen_calls[1]["auth"]
 
-        # Without OpenRouter key, call_jev raises OpenRouterConfigError and gate judge falls back to Gemini complete()
+        # Without TypeSafe or OpenRouter key, call_jev raises OpenRouterConfigError and gate judge falls back to Gemini complete()
         no_or_prov = GeminiProvider(
-            AWOSettings(llm_provider="gemini", gemini_api_key="AIzaSyDummyGoogleKey1234567890abcdef", explicit_groq_keys=[]),
+            AWOSettings(
+                llm_provider="gemini",
+                gemini_api_key="AIzaSyDummyGoogleKey1234567890abcdef",
+                typesafe_api_key=None,
+                openrouter_api_key=None,
+                explicit_groq_keys=[],
+            ),
             transport=httpx.MockTransport(handler),
         )
         try:
@@ -447,6 +455,26 @@ def test_gemini_provider_mocked_completions_scrubbing_and_openrouter_jev_fastpas
             assert fb_verdict["equivalent"] is True
         finally:
             asyncio.run(no_or_prov.aclose())
+        # When TypeSafe key is present, call_jev routes to TypeSafe direct credits first
+        ts_prov = GeminiProvider(
+            AWOSettings(
+                llm_provider="gemini",
+                gemini_api_key="AIzaSyDummyGoogleKey1234567890abcdef",
+                typesafe_api_key="apikey_dummy_typesafe_1234567890",
+                openrouter_api_key="sk-or-v1-testjevkey1234567890",
+                explicit_groq_keys=[],
+            ),
+            transport=httpx.MockTransport(handler),
+        )
+        try:
+            seen_calls.clear()
+            ts_verdict = asyncio.run(ts_prov.call_jev({"a": 1}, {"is_equivalent": {"options": ["true", "false"]}}))
+            assert ts_verdict["answers"]["is_equivalent"]["probabilities"]["true"] == 0.94
+            assert "api.typesafe.ai/v1/systemone" in seen_calls[0]["url"]
+            assert "apikey_dummy_typesafe_1234567890" in seen_calls[0]["auth"]
+            assert seen_calls[0]["body"]["model"] == "jev-latest"
+        finally:
+            asyncio.run(ts_prov.aclose())
     finally:
         asyncio.run(prov.aclose())
 

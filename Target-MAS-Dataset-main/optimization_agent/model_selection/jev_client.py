@@ -52,6 +52,15 @@ def _resolve_jev_targets(
 
     targets: List[Tuple[str, str, str, str]] = []
     cfg = AWOSettings.from_env()
+    ts_key = (cfg.typesafe_api_key.get_secret_value().strip() if cfg.typesafe_api_key else "") or os.getenv("TYPESAFE_API_KEY", "").strip()
+    if cfg.typesafe_enabled and ts_key and not ts_key.startswith("your_"):
+        targets.append((
+            "typesafe_direct",
+            os.getenv("TYPESAFE_BASE_URL", cfg.typesafe_base_url or DEFAULT_JEV_ENDPOINT),
+            model or os.getenv("TYPESAFE_MODEL", cfg.typesafe_model or DEFAULT_JEV_MODEL),
+            ts_key,
+        ))
+
     or_key = cfg.openrouter_api_key.get_secret_value().strip() if cfg.openrouter_api_key else ""
     pref = os.getenv("OPTIMIZER_LLM_PROVIDER", "").strip().lower()
     if pref != "groq" and or_key and not or_key.startswith("your_"):
@@ -60,15 +69,6 @@ def _resolve_jev_targets(
             os.getenv("OPENROUTER_JEV_URL", cfg.openrouter_jev_url or DEFAULT_OPENROUTER_JEV_ENDPOINT),
             model or os.getenv("OPENROUTER_JEV_MODEL", cfg.openrouter_jev_model or DEFAULT_OPENROUTER_JEV_MODEL),
             or_key,
-        ))
-
-    ts_key = os.getenv("TYPESAFE_API_KEY", "").strip()
-    if ts_key and not ts_key.startswith("your_"):
-        targets.append((
-            "typesafe_direct",
-            os.getenv("TYPESAFE_BASE_URL", DEFAULT_JEV_ENDPOINT),
-            model or os.getenv("TYPESAFE_MODEL", DEFAULT_JEV_MODEL),
-            ts_key,
         ))
     return targets
 

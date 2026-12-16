@@ -313,13 +313,13 @@ def create_provider(
         return OpenRouterProvider(settings=settings, transport=openrouter_transport)
     if choice == "groq":
         return GroqPoolProvider(settings=settings, transport=groq_transport)
-    # "auto": prefer Groq pool, then Gemini, then OpenRouter
-    if groq_entries:
-        return GroqPoolProvider(settings=settings, transport=groq_transport)
-    if has_gem:
-        return GeminiProvider(settings=settings, transport=gemini_transport)
+    # "auto": prefer OpenRouter, then Gemini, then Groq
     if has_or:
         return OpenRouterProvider(settings=settings, transport=openrouter_transport)
+    if has_gem:
+        return GeminiProvider(settings=settings, transport=gemini_transport)
+    if groq_entries:
+        return GroqPoolProvider(settings=settings, transport=groq_transport)
     raise ProviderError(
         "No LLM provider credentials configured. Set GROQ_API_KEY(_1..N), GEMINI_API_KEY, or OPENROUTER_API_KEY."
     )

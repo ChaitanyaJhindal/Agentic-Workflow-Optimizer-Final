@@ -107,7 +107,7 @@ class AWOSettings(BaseSettings):
         arbitrary_types_allowed=True,
     )
 
-    llm_provider: Literal["groq", "openrouter", "gemini", "auto"] = Field(default="groq")
+    llm_provider: Literal["groq", "openrouter", "gemini", "auto"] = Field(default="openrouter")
     groq_base_url: str = Field(default="https://api.groq.com/openai/v1")
     default_groq_model: str = Field(default="openai/gpt-oss-120b")
     groq_fast_model: str = Field(default="openai/gpt-oss-20b")
@@ -123,6 +123,10 @@ class AWOSettings(BaseSettings):
     openrouter_autofix_model: str = Field(default="openai/gpt-4.1-mini")
     openrouter_jev_url: str = Field(default="https://openrouter.ai/api/v1/systemone")
     openrouter_jev_model: str = Field(default="typesafe/jev-1.14")
+    typesafe_api_key: Optional[SecretStr] = Field(default=None)
+    typesafe_base_url: str = Field(default="https://api.typesafe.ai/v1/systemone")
+    typesafe_model: str = Field(default="jev-latest")
+    typesafe_enabled: bool = Field(default=True)
     gemini_api_key: Optional[SecretStr] = Field(default=None)
     gemini_base_url: str = Field(default="https://generativelanguage.googleapis.com/v1beta/openai")
     default_gemini_model: str = Field(default="gemini-2.5-flash")
@@ -181,6 +185,10 @@ class AWOSettings(BaseSettings):
             "OPENROUTER_AUTOFIX_MODEL": "openrouter_autofix_model",
             "OPENROUTER_JEV_URL": "openrouter_jev_url",
             "OPENROUTER_JEV_MODEL": "openrouter_jev_model",
+            "TYPESAFE_API_KEY": "typesafe_api_key",
+            "TYPESAFE_BASE_URL": "typesafe_base_url",
+            "TYPESAFE_MODEL": "typesafe_model",
+            "TYPESAFE_ENABLED": "typesafe_enabled",
             "GEMINI_API_KEY": "gemini_api_key",
             "GEMINI_BASE_URL": "gemini_base_url",
             "DEFAULT_GEMINI_MODEL": "default_gemini_model",
@@ -231,6 +239,7 @@ class AWOSettings(BaseSettings):
         entries = self.groq_key_entries()
         or_key = self.openrouter_api_key.get_secret_value() if self.openrouter_api_key else None
         gem_key = self.gemini_api_key.get_secret_value() if self.gemini_api_key else None
+        ts_key = self.typesafe_api_key.get_secret_value() if self.typesafe_api_key else None
         return {
             "llm_provider": self.llm_provider,
             "groq_key_count": len(entries),
@@ -239,6 +248,8 @@ class AWOSettings(BaseSettings):
             "openrouter_key_masked": mask_secret(or_key) if or_key else "<unset>",
             "gemini_configured": bool(gem_key and not gem_key.startswith("your_")),
             "gemini_key_masked": mask_secret(gem_key) if gem_key else "<unset>",
+            "typesafe_configured": bool(ts_key and not ts_key.startswith("your_")),
+            "typesafe_key_masked": mask_secret(ts_key) if ts_key else "<unset>",
             "storage_dir": str(self.storage_dir),
             "cache_enabled": self.cache_enabled,
             "awo_api_key_configured": bool(self.awo_api_key and self.awo_api_key.get_secret_value().strip()),

@@ -221,7 +221,18 @@ class OpenRouterProvider(BaseLLMProvider):
         model: Optional[str] = None,
         timeout: float = 15.0,
     ) -> Dict[str, Any]:
-        """Call OpenRouter-hosted TypeSafe JEV System One (`typesafe/jev-1.14`) using the same OpenRouter key."""
+        """Call TypeSafe JEV directly using TypeSafe credits first, falling back to OpenRouter JEV."""
+        ts_key = self.settings.typesafe_api_key.get_secret_value().strip() if self.settings.typesafe_api_key else ""
+        if self.settings.typesafe_enabled and ts_key and not ts_key.startswith("your_"):
+            ts_payload = {"model": model or self.settings.typesafe_model, "state": state, "questions": questions}
+            ts_headers = {"Authorization": f"Bearer {ts_key}", "Content-Type": "application/json"}
+            try:
+                ts_resp = await self._ensure_client().post(self.settings.typesafe_base_url, json=ts_payload, headers=ts_headers, timeout=timeout)
+                if ts_resp.is_success:
+                    return ts_resp.json()
+            except Exception:
+                pass
+
         target_url = self.settings.openrouter_jev_url
         payload = {
             "model": model or self.settings.openrouter_jev_model,
@@ -236,7 +247,7 @@ class OpenRouterProvider(BaseLLMProvider):
         }
         resp = await self._ensure_client().post(target_url, json=payload, headers=headers, timeout=timeout)
         if not resp.is_success:
-            err = scrub_secrets(resp.text[:300], (self._api_key,))
+            err = scrub_secrets(resp.text[:300], (self._api_key, ts_key))
             raise ProviderError(f"OpenRouter JEV failed ({resp.status_code}): {err}")
         return resp.json()
 

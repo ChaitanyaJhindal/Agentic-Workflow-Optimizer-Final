@@ -162,10 +162,21 @@ class GeminiProvider(BaseLLMProvider):
         model: Optional[str] = None,
         timeout: float = 15.0,
     ) -> Dict[str, Any]:
-        """Use ultra-cheap OpenRouter JEV (`typesafe/jev-1.14`) when OPENROUTER_API_KEY is configured."""
+        """Use Direct TypeSafe credits (`TYPESAFE_API_KEY`) first, falling back to OpenRouter JEV."""
+        ts_key = self.settings.typesafe_api_key.get_secret_value().strip() if self.settings.typesafe_api_key else ""
+        if self.settings.typesafe_enabled and ts_key and not ts_key.startswith("your_"):
+            ts_payload = {"model": model or self.settings.typesafe_model, "state": state, "questions": questions}
+            ts_headers = {"Authorization": f"Bearer {ts_key}", "Content-Type": "application/json"}
+            try:
+                ts_resp = await self._ensure_client().post(self.settings.typesafe_base_url, json=ts_payload, headers=ts_headers, timeout=timeout)
+                if ts_resp.is_success:
+                    return ts_resp.json()
+            except Exception:
+                pass
+
         or_key = self.settings.openrouter_api_key.get_secret_value().strip() if self.settings.openrouter_api_key else ""
         if not or_key or or_key.startswith("your_"):
-            raise OpenRouterConfigError("OPENROUTER_API_KEY not configured for JEV fast-pass.")
+            raise OpenRouterConfigError("Neither TYPESAFE_API_KEY nor OPENROUTER_API_KEY configured for JEV fast-pass.")
         payload = {"model": model or self.settings.openrouter_jev_model, "state": state, "questions": questions}
         headers = {
             "Authorization": f"Bearer {or_key}",
@@ -175,7 +186,7 @@ class GeminiProvider(BaseLLMProvider):
         }
         resp = await self._ensure_client().post(self.settings.openrouter_jev_url, json=payload, headers=headers, timeout=timeout)
         if not resp.is_success:
-            err = scrub_secrets(resp.text[:300], (self._api_key, or_key))
+            err = scrub_secrets(resp.text[:300], (self._api_key, or_key, ts_key))
             raise ProviderError(f"OpenRouter JEV failed ({resp.status_code}): {err}")
         return resp.json()
 
