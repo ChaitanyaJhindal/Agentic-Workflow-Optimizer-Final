@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { KeyRound } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header } from './components/Header';
-import { ExperimentsPage } from './pages/ExperimentsPage';
 import { OfficePage } from './pages/OfficePage';
 import { PerformanceReviewPage } from './pages/PerformanceReviewPage';
 import { QualityLabPage } from './pages/QualityLabPage';
@@ -49,7 +48,7 @@ export const App: React.FC = () => {
         selectedWorkflowId={selectedWorkflowId}
         onSelectWorkflow={(wfId) => void selectWorkflow(wfId)}
         onDeleteWorkflow={(wfId) => void deleteSession(wfId)}
-        onConnectClick={() => openConnectOption('drop')}
+        onConnectClick={() => openConnectOption('skill_mcp')}
         soundMuted={soundMuted}
         onToggleSound={toggleSoundMuted}
       />
@@ -121,11 +120,10 @@ export const App: React.FC = () => {
       <main style={{ flex: 1 }}>
         <ErrorBoundary>
           {activeTab === 'office' && <OfficePage />}
-          {activeTab === 'experiments' && <ExperimentsPage />}
+          {activeTab === 'enterprise' && <EnterprisePage />}
           {activeTab === 'quality_lab' && <QualityLabPage />}
           {activeTab === 'performance_review' && <PerformanceReviewPage />}
           {activeTab === 'reports' && <ReportsPage />}
-          {activeTab === 'enterprise' && <EnterprisePage />}
         </ErrorBoundary>
       </main>
     </div>

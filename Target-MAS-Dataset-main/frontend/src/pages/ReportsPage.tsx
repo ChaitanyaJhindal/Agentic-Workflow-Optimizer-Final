@@ -11,10 +11,10 @@ export const ReportsPage: React.FC = () => {
     return (
       <div className="pixel-panel" style={{ padding: 20 }}>
         <div className="pixel-title" style={{ fontSize: 11, marginBottom: 8 }}>
-          Experiment & Study Reports
+          Optimization Reports
         </div>
         <div className="mono" style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-          Select a completed experiment or study in the Experiments tab to view its full generated Markdown and JSON report bundle.
+          Run an optimization via your connected MCP coding agent to view the Markdown report, Deep Context Audit, and JSON output here.
         </div>
       </div>
     );
@@ -58,10 +58,12 @@ export const ReportsPage: React.FC = () => {
           <div className="pixel-title" style={{ fontSize: 11 }}>
             Report Artifact Viewer: {activeExperimentId}
           </div>
-          <div className="mono" style={{ fontSize: 11, color: 'var(--ink-muted)', marginTop: 4 }}>
-            JSON: {activeReportBundle.json_report_path || 'N/A'} • MD:{' '}
-            {activeReportBundle.markdown_report_path || 'N/A'}
-          </div>
+          {(activeReportBundle.json_report_path || activeReportBundle.markdown_report_path) && (
+            <div className="mono" style={{ fontSize: 11, color: 'var(--ink-muted)', marginTop: 4 }}>
+              JSON: {activeReportBundle.json_report_path || 'N/A'} • MD:{' '}
+              {activeReportBundle.markdown_report_path || 'N/A'}
+            </div>
+          )}
         </div>
 
         <div style={{ display: 'flex', gap: 8 }}>

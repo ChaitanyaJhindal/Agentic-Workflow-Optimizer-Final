@@ -1,7 +1,6 @@
 import React from 'react';
 import { Radio, Activity } from 'lucide-react';
 import type { OfficeEvent } from '../types/workplace';
-import { formatExperimentModeLabel } from '../pages/ExperimentsPage';
 
 interface ActivityFeedProps {
   events: OfficeEvent[];
@@ -45,7 +44,7 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
       >
         {ordered.length === 0 ? (
           <div style={{ color: 'var(--ink-muted)' }}>
-            No live runtime events streamed yet. Start an experiment in the Experiments tab or inspect saved baseline/study reports.
+            No live MCP events streamed yet. Run an optimization from your connected coding agent to watch live updates here.
           </div>
         ) : (
           ordered.map((ev) => (
@@ -69,7 +68,7 @@ export const ActivityFeed: React.FC<ActivityFeedProps> = ({
                     ev.payload?.error ||
                     ev.payload?.model ||
                     (ev.payload?.experiment_type
-                      ? formatExperimentModeLabel(String(ev.payload.experiment_type))
+                      ? String(ev.payload.experiment_type).replace(/_/g, ' ')
                       : undefined) ||
                     JSON.stringify(ev.payload).slice(0, 90)
                 )}

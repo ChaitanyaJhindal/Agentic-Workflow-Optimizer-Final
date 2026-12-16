@@ -208,7 +208,7 @@ export const useWorkplaceStore = create<WorkplaceState>((set, get) => ({
   enterpriseEvents: [],
   agentTelemetry: {},
   activeTab: 'office',
-  enterpriseOption: 'drop',
+  enterpriseOption: 'skill_mcp',
   activeDimension: 'all_combined',
   comparisonMode: false,
   selectedAgentId: null,

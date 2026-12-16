@@ -75,7 +75,7 @@ export const PerformanceReviewPage: React.FC = () => {
           Performance Review & Pareto Frontier
         </div>
         <div className="mono" style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-          Select a completed experiment or study to compare Latency, Token Consumption, Cost, and Pareto-efficient workflow configurations against the fixed historical baseline.
+          Run an optimization via your connected MCP coding agent to compare latency, token usage, and cost here.
         </div>
       </div>
     );
@@ -97,9 +97,6 @@ export const PerformanceReviewPage: React.FC = () => {
               Pareto-Optimal Configuration Review ({activeExperimentId})
             </span>
           </div>
-          <span className="pixel-badge pixel-badge-pass">
-            Weighted Scoring Used: {String(Boolean(pareto.weighted_scoring_used))}
-          </span>
         </div>
 
         <div

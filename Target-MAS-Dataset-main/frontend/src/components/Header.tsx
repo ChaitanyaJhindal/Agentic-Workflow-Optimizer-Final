@@ -1,5 +1,5 @@
 import React from 'react';
-import { Volume2, VolumeX, Building2, FlaskConical, ShieldCheck, BarChart3, FileText, Cpu, Trash2, PlugZap } from 'lucide-react';
+import { Volume2, VolumeX, Building2, ShieldCheck, BarChart3, FileText, Trash2, PlugZap } from 'lucide-react';
 import { isStaticDemoMode } from '../services/staticMode';
 import type { NavTab, WorkflowSummary } from '../types/workplace';
 
@@ -17,11 +17,10 @@ interface HeaderProps {
 
 const TABS: { id: NavTab; label: string; icon: React.ReactNode }[] = [
   { id: 'office', label: 'Office', icon: <Building2 size={15} /> },
-  { id: 'experiments', label: 'Experiments', icon: <FlaskConical size={15} /> },
+  { id: 'enterprise', label: 'MCP & Skill', icon: <PlugZap size={15} /> },
   { id: 'quality_lab', label: 'Quality Lab', icon: <ShieldCheck size={15} /> },
-  { id: 'performance_review', label: 'Performance Review', icon: <BarChart3 size={15} /> },
+  { id: 'performance_review', label: 'Performance', icon: <BarChart3 size={15} /> },
   { id: 'reports', label: 'Reports', icon: <FileText size={15} /> },
-  { id: 'enterprise', label: 'Enterprise AWO v2', icon: <Cpu size={15} /> },
 ];
 
 export const Header: React.FC<HeaderProps> = ({
@@ -119,7 +118,7 @@ export const Header: React.FC<HeaderProps> = ({
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <label className="mono" style={{ fontSize: 11, display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span>Codebase:</span>
+          <span>Session:</span>
           <select
             aria-label="Analyzed Codebase"
             className="pixel-select"
@@ -129,10 +128,10 @@ export const Header: React.FC<HeaderProps> = ({
             style={{ fontSize: 12, padding: '5px 8px', maxWidth: 260 }}
           >
             {workflows.length === 0 ? (
-              <option value="">No codebase analyzed yet</option>
+              <option value="">No MCP session synced yet</option>
             ) : (
               workflows.map((wf) => {
-                const srcTag = (wf.source || 'drop').replace(/_ui|_api/g, '').toUpperCase();
+                const srcTag = (wf.source || 'mcp').replace(/_ui|_api|_agent/g, '').toUpperCase();
                 return (
                   <option key={wf.workflow_id} value={wf.workflow_id}>
                     {wf.workflow_name} [{srcTag}] ({wf.agent_count} agents)
@@ -150,7 +149,7 @@ export const Header: React.FC<HeaderProps> = ({
             className="pixel-btn"
             style={{ padding: '6px 9px', background: '#e8b339', color: '#1f3a2e', borderColor: '#faf6ea', fontSize: 11 }}
           >
-            <PlugZap size={13} /> Connect Codebase
+            <PlugZap size={13} /> Connect MCP
           </button>
         )}
 

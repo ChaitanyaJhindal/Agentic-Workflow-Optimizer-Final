@@ -107,10 +107,10 @@ export const QualityLabPage: React.FC = () => {
     return (
       <div className="pixel-panel" style={{ padding: 20 }}>
         <div className="pixel-title" style={{ fontSize: 11, marginBottom: 8 }}>
-          Quality Lab (3-Layer Equivalence & RAGAS Engine)
+          Quality Lab — Behavioral Equivalence Gate
         </div>
         <div className="mono" style={{ fontSize: 12, color: 'var(--ink-muted)' }}>
-          Select or run an experiment in the Experiments tab to inspect 3-Layer Behavioral Equivalence (Structural/Decision Match, Semantic Cosine Similarity, Optional Pairwise LLM Judge) or legacy RAGAS verdicts.
+          Run an optimization via your connected MCP coding agent to inspect behavioral equivalence gate verdicts here.
         </div>
       </div>
     );
@@ -138,7 +138,7 @@ export const QualityLabPage: React.FC = () => {
                 <HelpCircle size={15} /> Layer 1: Structural & Decision Match
               </div>
               <div className="mono" style={{ fontSize: 11, color: 'var(--ink-muted)', marginTop: 4 }}>
-                Deterministic Key F1, exact equality on boolean/enum decisions, and numeric tolerance vs. baseline output (catches decision flips instantly, 0 Groq calls).
+                Deterministic Key F1, exact equality on boolean/enum decisions, and numeric tolerance vs. baseline output (catches decision flips deterministically).
               </div>
             </div>
             <div className="pixel-panel" style={{ padding: 12 }}>
@@ -146,7 +146,7 @@ export const QualityLabPage: React.FC = () => {
                 <HelpCircle size={15} /> Layer 2: Semantic Cosine Similarity
               </div>
               <div className="mono" style={{ fontSize: 11, color: 'var(--ink-muted)', marginTop: 4 }}>
-                Compares Before vs. After narrative prose directly using local vector cosine similarity (0 Groq calls; never penalizes trimmed intermediate handoffs).
+                Compares Before vs. After narrative prose directly using local vector cosine similarity without altering intermediate handoffs.
               </div>
             </div>
             <div className="pixel-panel" style={{ padding: 12 }}>
@@ -187,25 +187,27 @@ export const QualityLabPage: React.FC = () => {
           </>
         )}
 
-        <div className="pixel-panel" style={{ padding: 12, background: '#ece6f4' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13 }}>
-            <Cpu size={15} /> Separate Judge Usage
+        {Number(judgeUsage.api_calls ?? 0) > 0 && (
+          <div className="pixel-panel" style={{ padding: 12, background: '#ece6f4' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13 }}>
+              <Cpu size={15} /> Separate Judge Usage
+            </div>
+            <div className="mono" style={{ fontSize: 11, marginTop: 4 }}>
+              Calls: <strong>{judgeUsage.api_calls ?? 0}</strong> • Tokens:{' '}
+              <strong>{judgeUsage.total_tokens ?? 0}</strong> • Cost:{' '}
+              <strong>
+                {typeof judgeUsage.estimated_cost_usd === 'number'
+                  ? `$${judgeUsage.estimated_cost_usd.toFixed(4)}`
+                  : '$0.0000'}
+              </strong>
+            </div>
+            <div className="mono" style={{ fontSize: 10, color: 'var(--ink-muted)', marginTop: 2 }}>
+              {isEquivalenceMode
+                ? 'Layers 1 & 2 run deterministically; optional Layer 3 is tracked separately.'
+                : 'Tracked separately — never mixed into optimization metrics.'}
+            </div>
           </div>
-          <div className="mono" style={{ fontSize: 11, marginTop: 4 }}>
-            Calls: <strong>{judgeUsage.api_calls ?? 0}</strong> • Tokens:{' '}
-            <strong>{judgeUsage.total_tokens ?? 0}</strong> • Cost:{' '}
-            <strong>
-              {typeof judgeUsage.estimated_cost_usd === 'number'
-                ? `$${judgeUsage.estimated_cost_usd.toFixed(4)}`
-                : '$0.0000'}
-            </strong>
-          </div>
-          <div className="mono" style={{ fontSize: 10, color: 'var(--ink-muted)', marginTop: 2 }}>
-            {isEquivalenceMode
-              ? 'Layers 1 & 2 require 0 Groq calls; optional Layer 3 is tracked separately.'
-              : 'Tracked separately — never mixed into MAS optimization metrics.'}
-          </div>
-        </div>
+        )}
       </div>
 
       {/* Comparative Quality Gate Table across All Configurations */}

@@ -1,4 +1,4 @@
-export type NavTab = 'office' | 'experiments' | 'quality_lab' | 'performance_review' | 'reports' | 'enterprise';
+export type NavTab = 'office' | 'enterprise' | 'quality_lab' | 'performance_review' | 'reports';
 
 export type OptimizationDimension =
   | 'communication_data_handoff'

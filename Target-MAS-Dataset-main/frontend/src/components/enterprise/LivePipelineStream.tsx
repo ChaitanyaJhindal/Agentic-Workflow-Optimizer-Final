@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { Radio, CheckCircle2, Clock, AlertCircle } from 'lucide-react';
 import type { ActivityEvent, PipelineStep } from '../../types/enterprise';
 
@@ -11,14 +11,6 @@ const SIX_STAGES = [
   { step: 'diffs', label: '6. Diffs & Gate' },
 ];
 
-const SOURCE_FILTERS = [
-  { id: 'all', label: 'All Sources' },
-  { id: 'drop_ui', label: 'Drop UI' },
-  { id: 'mcp_agent', label: 'MCP Agent' },
-  { id: 'proxy_api', label: 'Proxy API' },
-  { id: 'github_pr', label: 'GitHub PR' },
-];
-
 interface LivePipelineStreamProps {
   events: ActivityEvent[];
   pipelineSteps?: PipelineStep[];
@@ -27,18 +19,10 @@ interface LivePipelineStreamProps {
 }
 
 function sourceBadgeStyle(src: string): { bg: string; fg: string; label: string } {
-  switch (src) {
-    case 'mcp_agent':
-      return { bg: '#ede7f6', fg: '#4a2b7a', label: 'MCP' };
-    case 'proxy_api':
-      return { bg: '#dff2e3', fg: '#1b5c3b', label: 'PROXY' };
-    case 'github_pr':
-      return { bg: '#fcecd2', fg: '#8c4a0f', label: 'PR' };
-    case 'drop_ui':
-      return { bg: '#e0edf8', fg: '#234a78', label: 'DROP' };
-    default:
-      return { bg: '#e6e2d8', fg: '#4c463d', label: src.toUpperCase() };
+  if (src === 'mcp_agent') {
+    return { bg: '#ede7f6', fg: '#4a2b7a', label: 'MCP' };
   }
+  return { bg: '#e6e2d8', fg: '#4c463d', label: (src || 'MCP').toUpperCase() };
 }
 
 export const LivePipelineStream: React.FC<LivePipelineStreamProps> = ({
@@ -47,8 +31,6 @@ export const LivePipelineStream: React.FC<LivePipelineStreamProps> = ({
   wsConnected,
   busyLabel,
 }) => {
-  const [sourceFilter, setSourceFilter] = useState<string>('all');
-
   const stageMap = useMemo(() => {
     const out: Record<string, { status: string; duration_ms?: number; detail?: string }> = {};
     for (const s of pipelineSteps ?? []) {
@@ -68,10 +50,7 @@ export const LivePipelineStream: React.FC<LivePipelineStreamProps> = ({
     return out;
   }, [pipelineSteps, events]);
 
-  const filteredEvents = useMemo(() => {
-    const list = sourceFilter === 'all' ? events : events.filter((e) => e.source === sourceFilter);
-    return [...list].reverse().slice(0, 30);
-  }, [events, sourceFilter]);
+  const recentEvents = useMemo(() => [...events].reverse().slice(0, 30), [events]);
 
   return (
     <section className="pixel-panel" style={{ padding: 14 }}>
@@ -166,29 +145,6 @@ export const LivePipelineStream: React.FC<LivePipelineStreamProps> = ({
         })}
       </div>
 
-      {/* Source filter pills */}
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
-        {SOURCE_FILTERS.map((f) => {
-          const active = sourceFilter === f.id;
-          return (
-            <button
-              key={f.id}
-              type="button"
-              className="pixel-btn"
-              onClick={() => setSourceFilter(f.id)}
-              style={{
-                padding: '4px 9px',
-                fontSize: 11,
-                background: active ? '#1f3a2e' : 'var(--bg-paper)',
-                color: active ? '#faf6ea' : 'var(--ink-primary)',
-              }}
-            >
-              {f.label}
-            </button>
-          );
-        })}
-      </div>
-
       {/* Activity Feed Rows */}
       <div
         className="mono"
@@ -205,12 +161,12 @@ export const LivePipelineStream: React.FC<LivePipelineStreamProps> = ({
           gap: 6,
         }}
       >
-        {filteredEvents.length === 0 ? (
+        {recentEvents.length === 0 ? (
           <div style={{ color: '#9bb5a6' }}>
-            Waiting for live optimization activity (Drop UI upload, external MCP tool calls, Live Proxy hits, or PR Lint)...
+            Waiting for live MCP optimization activity from your connected coding agent...
           </div>
         ) : (
-          filteredEvents.map((ev) => {
+          recentEvents.map((ev) => {
             const badge = sourceBadgeStyle(ev.source);
             const tStr = new Date(ev.created_at * 1000).toLocaleTimeString();
             return (

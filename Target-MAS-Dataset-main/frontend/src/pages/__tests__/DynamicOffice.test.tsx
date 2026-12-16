@@ -162,7 +162,7 @@ describe('Dynamic 2D Office & Zero Hardcoded Workflows', () => {
       activeExperimentResults: null,
       activeReportBundle: null,
       activeTab: 'office',
-      enterpriseOption: 'drop',
+      enterpriseOption: 'skill_mcp',
       events: [],
       enterpriseEvents: [],
       agentTelemetry: {},
@@ -178,7 +178,7 @@ describe('Dynamic 2D Office & Zero Hardcoded Workflows', () => {
     vi.unstubAllGlobals();
   });
 
-  it('shows dynamic empty state with 0 hardcoded workflows and opens Option 2 on click', async () => {
+  it('shows MCP-only empty state with 0 hardcoded workflows and opens MCP & Skill tab on click', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const u = String(input);
       if (u.includes('/api/v2/sessions')) return new Response('[]', { status: 200 });
@@ -186,11 +186,14 @@ describe('Dynamic 2D Office & Zero Hardcoded Workflows', () => {
     });
 
     render(<App />);
-    expect(await screen.findByText(/DYNAMIC AGENTIC OFFICE — READY FOR ANY CODEBASE OR LIVE STREAM/i)).toBeInTheDocument();
+    expect(await screen.findByText(/DYNAMIC AGENTIC OFFICE — READY FOR YOUR CODING AGENT/i)).toBeInTheDocument();
     expect(screen.queryByText(/recruitment_screening/i)).toBeNull();
+    expect(screen.queryByText(/Drop Anything/i)).toBeNull();
+    expect(screen.queryByText(/Live Proxy/i)).toBeNull();
+    expect(screen.queryByText('Experiments')).toBeNull();
     expect(fetchSpy.mock.calls.some(([u]) => String(u).includes('/api/workflows'))).toBe(false);
 
-    fireEvent.click(screen.getByText(/2\. Connect Coding Agent \(SKILL \+ MCP\)/i));
+    fireEvent.click(screen.getByText(/Connect Coding Agent \(MCP \+ SKILL\.md\)/i));
     expect(useWorkplaceStore.getState().activeTab).toBe('enterprise');
     expect(useWorkplaceStore.getState().enterpriseOption).toBe('skill_mcp');
   });
