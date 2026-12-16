@@ -45,11 +45,11 @@ def _extract_prompt_str(row: Dict[str, Any]) -> str:
     if isinstance(raw, str):
         return raw
     if isinstance(raw, (dict, list)):
-        return json.dumps(raw, ensure_ascii=False, default=str)[:4000]
+        return json.dumps(raw, ensure_ascii=False, default=str)[:16000]
     msgs = row.get("messages")
     if isinstance(msgs, list):
         parts = [str(m.get("content") or "") for m in msgs if isinstance(m, dict)]
-        return "\n".join(p for p in parts if p)[:4000]
+        return "\n".join(p for p in parts if p)[:16000]
     return ""
 
 

@@ -46,7 +46,7 @@ _POLYGLOT_ENDPOINT_RE = re.compile(
     r"(openrouter\.ai|api\.openai\.com|api\.anthropic\.com|api\.groq\.com|generativelanguage\.googleapis\.com)",
     re.IGNORECASE,
 )
-_QUOTED_PROMPT_RE = re.compile(r'["`\']([^"`\']{40,1200})["`\']')
+_QUOTED_PROMPT_RE = re.compile(r'(?:"""([\s\S]{40,24000})"""|```[\s\S]*?```|["`\']([^"`\']{40,24000})["`\'])')
 
 
 def _is_trace_or_report_doc(doc: Any, name_low: str) -> bool:
@@ -62,14 +62,16 @@ def _is_trace_or_report_doc(doc: Any, name_low: str) -> bool:
     return False
 
 
-def _collect_yaml_json_prompts(obj: Any, rel_path: str, prefix: str = "") -> List[AgentNode]:
+def _collect_yaml_json_prompts(obj: Any, rel_path: str, prefix: str = "", key_path: str = "", fmt: str = "") -> List[AgentNode]:
     nodes: List[AgentNode] = []
     if isinstance(obj, dict):
         matched_text = ""
+        matched_key = ""
         for k in _PROMPT_KEYS:
             val = obj.get(k)
             if isinstance(val, str) and len(val.strip()) >= 40:
                 matched_text = val.strip()
+                matched_key = f"{key_path}.{k}" if key_path else str(k)
                 break
         if matched_text:
             nid = str(obj.get("node_id") or obj.get("agent_id") or obj.get("name") or prefix or Path(rel_path).stem)
@@ -89,12 +91,14 @@ def _collect_yaml_json_prompts(obj: Any, rel_path: str, prefix: str = "") -> Lis
                     end_line=max(1, len(matched_text.splitlines())),
                     call_site_id=f"{rel_path}:config:{nid}",
                     is_validation_gate=is_validation_name(nid, matched_text[:300]),
+                    metadata={"prompt_forensics": {"prompt_key_path": matched_key, "format": fmt}},
                 )
             )
             return nodes
 
         for k, v in obj.items():
             nxt = f"{prefix}_{k}" if prefix else str(k)
+            nxt_kp = f"{key_path}.{k}" if key_path else str(k)
             if isinstance(v, str) and len(v.strip()) >= 80 and (
                 any(h in k.lower() for h in ("prompt", "instruction", "system", "validator", "analyst", "judge", "rewriter"))
                 or any(d in v.lower() for d in _DIRECTIVE_HINTS)
@@ -113,14 +117,23 @@ def _collect_yaml_json_prompts(obj: Any, rel_path: str, prefix: str = "") -> Lis
                         end_line=max(1, len(v.splitlines())),
                         call_site_id=f"{rel_path}:key:{nid}",
                         is_validation_gate=is_validation_name(nid, v[:300]),
+                        metadata={"prompt_forensics": {"prompt_key_path": nxt_kp, "format": fmt}},
                     )
                 )
             elif isinstance(v, (dict, list)):
-                nodes.extend(_collect_yaml_json_prompts(v, rel_path, nxt))
+                nodes.extend(_collect_yaml_json_prompts(v, rel_path, nxt, nxt_kp, fmt))
     elif isinstance(obj, list):
         for idx, item in enumerate(obj[:50]):
             if isinstance(item, dict):
-                nodes.extend(_collect_yaml_json_prompts(item, rel_path, f"{prefix}_{idx}" if prefix else f"item_{idx}"))
+                nodes.extend(
+                    _collect_yaml_json_prompts(
+                        item,
+                        rel_path,
+                        f"{prefix}_{idx}" if prefix else f"item_{idx}",
+                        f"{key_path}[{idx}]",
+                        fmt,
+                    )
+                )
     return nodes
 
 
@@ -137,11 +150,11 @@ def _scan_generic_code_file(raw: str, file_path: Path, rel_path: str) -> List[Ag
         )
     )
     prompts = [
-        m.group(1).strip()
+        (m.group(1) or m.group(2) or "").strip()
         for m in _QUOTED_PROMPT_RE.finditer(raw)
-        if "http://" not in m.group(1) and "https://" not in m.group(1)
+        if (m.group(1) or m.group(2)) and "http://" not in (m.group(1) or m.group(2) or "") and "https://" not in (m.group(1) or m.group(2) or "")
     ]
-    sys_prompt = prompts[0] if prompts else ""
+    sys_prompt = max(prompts, key=len) if prompts else ""
     nid = f"{file_path.stem}_llm"
     return [
         AgentNode(
@@ -156,6 +169,7 @@ def _scan_generic_code_file(raw: str, file_path: Path, rel_path: str) -> List[Ag
             end_line=max(1, len(raw.splitlines())),
             call_site_id=f"{rel_path}:polyglot:{nid}",
             is_validation_gate=is_validation_name(nid, sys_prompt[:300]),
+            metadata={"prompt_forensics": {"additional_prompts": prompts[1:5], "format": file_path.suffix.lstrip(".")}} if len(prompts) > 1 else {"prompt_forensics": {"format": file_path.suffix.lstrip(".")}},
         )
     ]
 
@@ -178,7 +192,7 @@ def scan_prompt_file(file_path: Path, rel_path: str) -> List[AgentNode]:
             return []
         if _is_trace_or_report_doc(doc, name_low):
             return []
-        return _collect_yaml_json_prompts(doc, rel_path)
+        return _collect_yaml_json_prompts(doc, rel_path, fmt=suf.lstrip("."))
 
     if suf == ".json":
         try:
@@ -187,14 +201,14 @@ def scan_prompt_file(file_path: Path, rel_path: str) -> List[AgentNode]:
             return []
         if _is_trace_or_report_doc(doc, name_low):
             return []
-        return _collect_yaml_json_prompts(doc, rel_path)
+        return _collect_yaml_json_prompts(doc, rel_path, fmt="json")
 
     if suf == ".toml":
         try:
             doc = tomllib.loads(raw)
         except Exception:
             return []
-        return _collect_yaml_json_prompts(doc, rel_path)
+        return _collect_yaml_json_prompts(doc, rel_path, fmt="toml")
 
     if suf in _POLYGLOT_CODE_EXTS:
         return _scan_generic_code_file(raw, file_path, rel_path)
@@ -215,12 +229,13 @@ def scan_prompt_file(file_path: Path, rel_path: str) -> List[AgentNode]:
                     framework="prompt_template" if is_template_ext else "markdown_prompt",
                     kind="prompt_template",
                     model=ModelConfig(provider="unknown", model_id="openai/gpt-oss-120b"),
-                    prompt=build_prompt_template(system_prompt=raw.strip()[:12000]),
+                    prompt=build_prompt_template(system_prompt=raw.strip()[:32000]),
                     source_file=rel_path,
                     start_line=1,
                     end_line=max(1, len(raw.splitlines())),
                     call_site_id=f"{rel_path}:doc:{nid}",
                     is_validation_gate=is_validation_name(nid, raw[:300]),
+                    metadata={"prompt_forensics": {"format": suf.lstrip("."), "full_char_len": len(raw.strip())}},
                 )
             ]
     return []

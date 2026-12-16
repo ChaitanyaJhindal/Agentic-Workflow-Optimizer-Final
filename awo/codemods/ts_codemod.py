@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 from awo.codemods.python_codemod import CodemodResult, build_unified_diff
 
@@ -43,6 +43,27 @@ def _balanced_braces(src: str) -> bool:
     return depth_curly == 0 and depth_paren == 0
 
 
+def _replace_ts_prompt_scoped(updated: str, sp: Dict[str, Any]) -> Tuple[str, bool]:
+    orig_p = str(sp.get("original_prompt") or "")
+    opt_p = str(sp.get("optimized_prompt") or "")
+    if not orig_p or not opt_p or orig_p == opt_p:
+        return updated, False
+    st = sp.get("statement_start")
+    en = sp.get("statement_end")
+    lo, hi = (int(st), int(en)) if (isinstance(st, int) and isinstance(en, int) and 0 <= st < en <= len(updated)) else (0, len(updated))
+    seg = updated[lo:hi]
+    if orig_p in seg:
+        return updated[:lo] + seg.replace(orig_p, opt_p, 1) + updated[hi:], True
+    esc_orig = orig_p.replace("\n", "\\n")
+    if esc_orig in seg:
+        esc_opt = opt_p.replace("\n", "\\n")
+        return updated[:lo] + seg.replace(esc_orig, esc_opt, 1) + updated[hi:], True
+    if lo != 0 or hi != len(updated):
+        if orig_p in updated:
+            return updated.replace(orig_p, opt_p, 1), True
+    return updated, False
+
+
 def apply_ts_codemods(
     source: str,
     specs: List[Dict[str, Any]],
@@ -70,10 +91,9 @@ def apply_ts_codemods(
                 applied.append(sp)
 
         elif stype == "prompt_rewrite":
-            orig_p = str(sp.get("original_prompt") or "")
-            opt_p = str(sp.get("optimized_prompt") or "")
-            if orig_p and opt_p and orig_p in updated:
-                updated = updated.replace(orig_p, opt_p, 1)
+            new_u, ok = _replace_ts_prompt_scoped(updated, sp)
+            if ok:
+                updated = new_u
                 applied.append(sp)
 
         elif stype == "inject_proxy_base_url":

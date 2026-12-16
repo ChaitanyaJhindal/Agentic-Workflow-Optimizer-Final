@@ -91,7 +91,7 @@ class InstructorLoopEngine:
 
     def _run_plan(self, graph: WorkflowGraph, stats: WorkflowStats, traces: List[ExecutionTrace], provider: str, volume: int, cfg: AWOSettings) -> OptimizationPlan:
         prov = create_loop_provider(provider, cfg)
-        reflect_fn = build_openrouter_reflect_fn(prov) if prov is not None else None
+        reflect_fn = build_openrouter_reflect_fn(prov, db_path=self._db_path()) if prov is not None else None
         try:
             return OptimizationOrchestrator().build_plan(
                 graph, stats, traces, provider=provider, monthly_run_volume=volume,

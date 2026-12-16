@@ -16,7 +16,7 @@ from collections import defaultdict
 _num = lambda v: float(v) if isinstance(v, (int, float)) else 0.0
 _noise_re = re.compile(r"(?:\\{[\\s\\S]{80,}?\\}|^\\|[^\\n]+\\|\\s*$|Traceback \\(most recent)", re.MULTILINE)
 files = sorted(glob.glob("**/*trace*.jsonl", recursive=True) + glob.glob("**/*trace*.json", recursive=True))[:100]
-stats = defaultdict(lambda: {"lat": [], "pt": [], "ct": [], "cost": [], "cache": [], "errs": 0, "passes": 0, "prompts": set(), "outs": set(), "models": set(), "streams": [], "turns": defaultdict(list), "retries": 0, "idem": 0, "seen_io": set(), "branches": defaultdict(int), "noise": []})
+stats = defaultdict(lambda: {"lat": [], "pt": [], "ct": [], "cost": [], "cache": [], "errs": 0, "tool_errs": 0, "passes": 0, "prompts": set(), "outs": set(), "models": set(), "streams": [], "turns": defaultdict(list), "retries": 0, "idem": 0, "seen_io": set(), "branches": defaultdict(int), "noise": []})
 fstats = defaultdict(list)
 t_cnt, ok_cnt = 0, 0
 _reject_toks = ("reject", "deny", "block", "fail", "error")
@@ -75,6 +75,15 @@ for fp in files:
             is_err = bool(sp.get("error") or str(sp.get("status", "")).lower() == "error")
             if is_err:
                 b["errs"] += 1
+            for tc in (sp.get("tool_calls") or []):
+                if isinstance(tc, dict):
+                    fn = tc.get("function") if isinstance(tc.get("function"), dict) else tc
+                    args = (fn or {}).get("arguments")
+                    if isinstance(args, str):
+                        try:
+                            json.loads(args)
+                        except Exception:
+                            b["tool_errs"] += 1
             s_ns, e_ns = _ts_ns(sp)
             if s_ns > 0 and e_ns > s_ns:
                 iv_list.append((nid, s_ns, e_ns))
@@ -129,7 +138,7 @@ def _lcp(arr):
 _pct = lambda arr, q: sorted(arr)[int(q * (len(arr) - 1))] if arr else 0.0
 nodes = []
 for k, v in stats.items():
-    nodes.append({"node_id": k, "call_count": len(v["lat"]), "mean_latency_ms": statistics.mean(v["lat"]) if v["lat"] else 0.0, "p50_latency_ms": _pct(v["lat"], 0.5), "p95_latency_ms": _pct(v["lat"], 0.95), "mean_prompt_tokens": statistics.mean(v["pt"]) if v["pt"] else 0.0, "mean_completion_tokens": statistics.mean(v["ct"]) if v["ct"] else 0.0, "mean_cost_usd": statistics.mean(v["cost"]) if v["cost"] else 0.0, "cached_tokens_avg": statistics.mean(v["cache"]) if v["cache"] else 0.0, "error_count": v["errs"], "unique_prompt_count": len(v["prompts"]), "unique_output_count": len(v["outs"]), "observed_models": sorted(v["models"]), "context_forensics": {"lcp_tokens_est": _lcp(v["streams"]), "noise_ratio_avg": round(statistics.mean(v["noise"]), 3) if v["noise"] else 0.0, "retry_count": v["retries"], "idempotent_repeats": v["idem"], "branch_counts": dict(v["branches"]), "session_turn_counts": {sk: len(tv) for sk, tv in v["turns"].items()}, "pass_count": v["passes"], "total_count": len(v["lat"])}})
+    nodes.append({"node_id": k, "call_count": len(v["lat"]), "mean_latency_ms": statistics.mean(v["lat"]) if v["lat"] else 0.0, "p50_latency_ms": _pct(v["lat"], 0.5), "p95_latency_ms": _pct(v["lat"], 0.95), "mean_prompt_tokens": statistics.mean(v["pt"]) if v["pt"] else 0.0, "mean_completion_tokens": statistics.mean(v["ct"]) if v["ct"] else 0.0, "mean_cost_usd": statistics.mean(v["cost"]) if v["cost"] else 0.0, "cached_tokens_avg": statistics.mean(v["cache"]) if v["cache"] else 0.0, "error_count": v["errs"], "unique_prompt_count": len(v["prompts"]), "unique_output_count": len(v["outs"]), "observed_models": sorted(v["models"]), "context_forensics": {"lcp_tokens_est": _lcp(v["streams"]), "noise_ratio_avg": round(statistics.mean(v["noise"]), 3) if v["noise"] else 0.0, "retry_count": v["retries"], "idempotent_repeats": v["idem"], "branch_counts": dict(v["branches"]), "session_turn_counts": {sk: len(tv) for sk, tv in v["turns"].items()}, "pass_count": v["passes"], "total_count": len(v["lat"]), "tool_errors": v["tool_errs"], "p50_completion_tokens": _pct(v["ct"], 0.5), "p95_completion_tokens": _pct(v["ct"], 0.95)}})
 field_stats = [{"node_id": nid, "field_name": fn, "avg_bytes": round(statistics.mean(sz), 1), "max_bytes": max(sz)} for (nid, fn), sz in fstats.items() if max(sz) >= 512]
 global_cf = {}
 if ov_ratios: global_cf["telemetry_overlap_ratio"] = round(statistics.mean(ov_ratios), 3)

@@ -8,6 +8,7 @@ import ast
 import re
 from typing import Dict, List, Optional, Set, Tuple
 
+from awo.ingestion.prompt_polyglot import extract_polyglot_slot_names, first_dynamic_slot_offset
 from awo.ir.models import PromptTemplate, ToolSpec
 
 SKIP_DIRS: Set[str] = {
@@ -117,9 +118,6 @@ _LLM_URL_HINTS: Tuple[str, ...] = (
     "generativelanguage.googleapis.com",
 )
 
-_DYNAMIC_SLOT_RE = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_\.]*)\}|\$\{([a-zA-Z_][a-zA-Z0-9_\.]*)\}")
-
-
 def _ident_tokens(name: str) -> Tuple[Set[str], str]:
     """Split camelCase/snake_case/dotted identifiers into normalized whole tokens + underscore phrase."""
     if not name:
@@ -179,19 +177,10 @@ def build_prompt_template(
     backstory: Optional[str] = None,
     output_fields: Optional[List[str]] = None,
 ) -> PromptTemplate:
-    slots: List[str] = []
-    for m in _DYNAMIC_SLOT_RE.finditer(f"{system_prompt}\n{user_prompt}"):
-        s = m.group(1) or m.group(2)
-        if s and s not in slots:
-            slots.append(s)
-
-    static_chars = len(system_prompt)
-    for m in _DYNAMIC_SLOT_RE.finditer(system_prompt):
-        static_chars = min(static_chars, m.start())
-        break
+    slots = extract_polyglot_slot_names(f"{system_prompt}\n{user_prompt}")
+    static_chars = first_dynamic_slot_offset(system_prompt)
     if user_prompt and static_chars == len(system_prompt):
-        first_dyn = _DYNAMIC_SLOT_RE.search(user_prompt)
-        static_chars += first_dyn.start() if first_dyn else len(user_prompt)
+        static_chars += first_dynamic_slot_offset(user_prompt)
 
     combined_len = len(system_prompt) + len(user_prompt) + len(role or "") + len(goal or "") + len(backstory or "")
     return PromptTemplate(

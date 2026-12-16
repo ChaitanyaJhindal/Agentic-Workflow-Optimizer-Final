@@ -39,6 +39,9 @@ FORBIDDEN_IP_TERMS = (
     "abs_context_token_cap", "max_unique_tools", "max_external_output_fields",
     "max_cognitive_objectives", "clause_union", "agentmerge", "flowcompile",
     "safesieve", "consolidation_barriers",
+    "textgrad", "optoprime", "miprov2", "protegi", "promptwizard",
+    "longllmlingua", "llmlingua", "ccot", "ttft", "tpot", "anti_overfit",
+    "backward_credit", "opro", "evoprompt",
 )
 
 LOCAL_TRACE_AGG_SNIPPET = """import glob, json, statistics
@@ -121,11 +124,23 @@ def translate_candidate_to_directive(cand: OptimizationCandidate) -> Dict[str, A
     if stype == "model_swap":
         base = translate_routing_candidate_to_directive(cand, base)
     elif stype == "prompt_rewrite":
+        fmt = first.get("file_format") or "source"
+        kp = first.get("prompt_key_path")
+        surf = first.get("surface_kind") or "system_prompt"
+        verb = bool((cand.evidence or {}).get("estimated_output_tokens_saved"))
+        note = " Verify concise outputs preserve all required values." if verb else ""
+        loc = f" at key '{kp}'" if kp else ""
         base.update({
             "action_type": "update_prompt_text",
+            "file_format": fmt,
+            "surface_kind": surf,
+            "prompt_key_path": kp,
             "original_prompt_preview": str(first.get("original_prompt") or "")[:120],
             "replacement_prompt_text": str(first.get("optimized_prompt") or ""),
-            "instruction": f"Replace system prompt for {cand.target_nodes} with `replacement_prompt_text` while preserving dynamic placeholders and output fields.",
+            "instruction": (
+                f"Replace {surf}{loc} ({fmt}) for {cand.target_nodes} with `replacement_prompt_text` "
+                f"while preserving all template slots, numeric bounds, and required schema fields.{note}"
+            ),
         })
     elif stype == "jsonpath_project":
         base.update({

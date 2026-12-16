@@ -1,198 +1,215 @@
 """
-Engine 4 Helper (`<= 250L`): Trace-Guided GEPA Prompt Evolution
-(Agrawal et al., 2025 — Genetic-Pareto Reflective Evolution over Execution Traces).
+Engine 4 Helper (`<= 270L`): Multi-Objective Trace-Guided GEPA Prompt Evolution
+(Agrawal et al., 2025/2026 — Genetic-Pareto Reflective Evolution over Execution Traces).
+Coordinates variant pool initialization, evolutionary crossover, section-chunked reflection,
+and decoupled Pareto / ordinal winner selection.
 """
 
 from __future__ import annotations
 
-import inspect
-import json
-import re
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from pydantic import BaseModel, Field
+from awo.optimizers.prompt_economics import compute_kv_and_decode_cost_delta_1k
+from awo.optimizers.prompt_eval import (
+    PromptVariant,
+    evaluate_variant_metrics,
+    pareto_frontier,
+    select_winning_variant,
+    variant_passes_safety_gates,
+)
+from awo.optimizers.prompt_invariants import dedupe_ngrams_and_demos
+from awo.optimizers.prompt_mutations import (
+    crossover_pareto_variants,
+    mutate_failure_guard,
+    mutate_schema_compact,
+    reflect_chunked_async,
+    reflect_chunked_sync,
+)
+from awo.optimizers.prompt_signals import extract_trace_reflection_signals
 
-from awo.indexing.budget_packer import clip_on_line_boundary, minified_json
-from awo.ir.models import ExecutionTrace
+__all__ = [
+    "PromptVariant",
+    "crossover_pareto_variants",
+    "extract_trace_reflection_signals",
+    "mutate_failure_guard",
+    "mutate_schema_compact",
+    "run_gepa_evolution",
+    "run_gepa_evolution_async",
+]
 
 
-class PromptVariant(BaseModel):
-    variant_id: str
-    prompt_text: str
-    tokens: int = 0
-    eval_score: float = 0.0
-    failure_coverage: float = 0.0
-    generation: int = 0
-    operator: str = "original"
-    parents: List[str] = Field(default_factory=list)
+def _project_variant_cost(
+    orig_tokens: int,
+    cand_tokens: int,
+    operator: str,
+    *,
+    rates: Optional[Dict[str, Any]],
+    mean_prompt_tokens: float,
+    mean_completion_tokens: float,
+    prefix_cacheable_ratio: float,
+    est_verb_out_savings: int,
+) -> Tuple[float, int]:
+    saved_in = orig_tokens - cand_tokens
+    has_concise = operator in ("failure_guard", "trace_reflection", "pareto_crossover", "verbosity_guard")
+    saved_out = est_verb_out_savings if (has_concise and est_verb_out_savings > 0) else 0
+    if rates is None:
+        return float(max(1, cand_tokens)) / 1000.0, saved_out
+    _, new_1k, _ = compute_kv_and_decode_cost_delta_1k(
+        rates,
+        mean_prompt_tokens,
+        mean_completion_tokens,
+        saved_in,
+        saved_out,
+        prefix_cacheable_ratio,
+    )
+    return new_1k, saved_out
 
 
-def extract_trace_reflection_signals(
+def _build_initial_pool(
     node_id: str,
-    traces: Sequence[ExecutionTrace],
     raw_prompt: str,
     required_fields: Sequence[str],
-) -> Dict[str, Any]:
-    """Zero-LLM-token trace diagnostic mining for reflective prompt mutation."""
-    calls = 0
-    error_count = 0
-    retry_count = 0
-    json_failures = 0
-    comp_tokens: List[int] = []
-    failure_previews: List[str] = []
-    expects_json = ("json" in raw_prompt.lower()) or bool(required_fields)
+    signals: Dict[str, Any],
+    *,
+    compress_fn: Callable[[str, Optional[List[str]]], str],
+    invariant_fn: Callable[[str, str, Optional[List[str]]], bool],
+    token_fn: Callable[[str], int],
+    eval_fn: Optional[Callable[[str, str, Dict[str, Any]], float]],
+    rates: Optional[Dict[str, Any]],
+    mean_prompt_tokens: float,
+    mean_completion_tokens: float,
+    prefix_cacheable_ratio: float,
+    verbosity_eligible: bool,
+    est_verb_out_savings: int,
+) -> Tuple[Dict[str, PromptVariant], str, int, Any]:
+    req = list(required_fields) if required_fields else None
+    orig_tok = max(1, int(token_fn(raw_prompt)))
+    pool: Dict[str, PromptVariant] = {}
 
-    for tr in traces:
-        for sp in tr.spans:
-            if sp.node_id != node_id:
-                continue
-            calls += 1
-            if sp.completion_tokens > 0:
-                comp_tokens.append(int(sp.completion_tokens))
-            if sp.attempt_index > 0:
-                retry_count += 1
-            if sp.status != "ok" or sp.error:
-                error_count += 1
-                if sp.error and len(failure_previews) < 4:
-                    failure_previews.append(clip_on_line_boundary(str(sp.error), 180))
-            if expects_json and sp.output_payload is not None and not isinstance(sp.output_payload, (dict, list)):
-                s_out = str(sp.output_payload).strip()
-                try:
-                    parsed = json.loads(s_out)
-                    if not isinstance(parsed, (dict, list)):
-                        raise ValueError("not_json_container")
-                except Exception:
-                    json_failures += 1
-                    if len(failure_previews) < 4:
-                        failure_previews.append(f"non_json:{clip_on_line_boundary(s_out, 140)}")
+    def _try_add(txt: str, gen: int, op: str, parents: Optional[List[str]] = None, struct_elims: int = 0) -> None:
+        clean = (txt or "").strip()
+        if not clean or clean in pool:
+            return
+        if not variant_passes_safety_gates(raw_prompt, clean, required_fields, signals, invariant_fn):
+            return
+        toks = int(token_fn(clean))
+        sc, cov = evaluate_variant_metrics(
+            clean,
+            raw_prompt,
+            signals,
+            required_fields,
+            structural_defects_eliminated=struct_elims,
+            eval_fn=eval_fn,
+            node_id=node_id,
+        )
+        cost_1k, _ = _project_variant_cost(
+            orig_tok,
+            toks,
+            op,
+            rates=rates,
+            mean_prompt_tokens=mean_prompt_tokens,
+            mean_completion_tokens=mean_completion_tokens,
+            prefix_cacheable_ratio=prefix_cacheable_ratio,
+            est_verb_out_savings=est_verb_out_savings if ("be concise;" in clean.lower()) else 0,
+        )
+        pool[clean] = PromptVariant(
+            variant_id=f"v_{len(pool):02d}_{op}",
+            prompt_text=clean,
+            tokens=toks,
+            projected_cost_per_1k_usd=cost_1k,
+            eval_score=sc,
+            failure_coverage=cov,
+            structural_defects_eliminated=struct_elims,
+            all_invariants_ok=True,
+            generation=gen,
+            operator=op,
+            parents=list(parents or []),
+        )
 
-    verbose_outliers = 0
-    if len(comp_tokens) >= 4:
-        med = sorted(comp_tokens)[len(comp_tokens) // 2]
-        if med > 0:
-            verbose_outliers = sum(1 for c in comp_tokens if c > 2 * med)
+    _try_add(raw_prompt, 0, "original")
+    deduped, n_dedup = dedupe_ngrams_and_demos(raw_prompt)
+    stage1 = compress_fn(raw_prompt, req)
+    st1_defects = n_dedup + (1 if (deduped != raw_prompt or stage1 != raw_prompt) else 0)
+    _try_add(stage1, 0, "stage1_structural", ["original"], struct_elims=st1_defects)
+    _try_add(mutate_schema_compact(stage1, required_fields), 1, "schema_compact", ["stage1_structural"], struct_elims=st1_defects + 1)
+    fg = mutate_failure_guard(stage1, signals, verbosity_eligible=verbosity_eligible)
+    _try_add(fg, 1, "verbosity_guard" if (verbosity_eligible and "be concise;" in fg.lower()) else "failure_guard", ["stage1_structural"], struct_elims=st1_defects)
+    return pool, stage1, orig_tok, _try_add
 
-    card = clip_on_line_boundary(
-        minified_json({
-            "node_id": node_id,
-            "calls": calls,
-            "error_count": error_count,
-            "retry_count": retry_count,
-            "json_failures": json_failures,
-            "verbose_outliers": verbose_outliers,
-            "required_fields": list(required_fields)[:12],
-            "sample_failures": failure_previews,
-        }),
-        1400,
+
+def _finalize_gepa(
+    pool: Dict[str, PromptVariant],
+    raw_prompt: str,
+    signals: Dict[str, Any],
+    *,
+    eval_fn: Optional[Callable[[str, str, Dict[str, Any]], float]],
+    max_generations: int,
+    llm_calls: int,
+    verbosity_eligible: bool,
+) -> Tuple[str, Dict[str, Any]]:
+    frontier = pareto_frontier(list(pool.values()))
+    base_v = pool[raw_prompt]
+    has_defects = bool(signals.get("defect_classes_observed")) or verbosity_eligible
+    winner = select_winning_variant(
+        list(pool.values()),
+        base_v,
+        eval_fn_supplied=(eval_fn is not None),
+        signal_total=int(signals["signal_total"]),
+        has_defects=has_defects,
     )
-    return {
-        "calls": calls,
-        "error_count": error_count,
-        "retry_count": retry_count,
-        "json_failures": json_failures,
-        "verbose_outliers": verbose_outliers,
-        "signal_total": error_count + retry_count + json_failures + verbose_outliers,
-        "feedback_card": card,
+    return winner.prompt_text, {
+        "generations_run": max(1, max_generations),
+        "variants_evaluated": len(pool),
+        "pareto_frontier_size": len(frontier),
+        "winning_operator": winner.operator,
+        "eval_score_delta": round(winner.eval_score - base_v.eval_score, 4),
+        "failure_signals_count": int(signals["signal_total"]),
+        "defect_classes_observed": list(signals.get("defect_classes_observed") or []),
+        "upstream_credit_notes": list(signals.get("upstream_credit_notes") or []),
+        "structural_defects_found": int(signals.get("structural_defects") or 0),
+        "structural_defects_eliminated": int(winner.structural_defects_eliminated),
+        "feedback_card_chars": len(signals["feedback_card"]),
+        "reflection_calls": llm_calls,
+        "verbosity_optimized": verbosity_eligible and ("be concise;" in winner.prompt_text.lower()),
     }
 
 
-def mutate_schema_compact(prompt: str, required_fields: Sequence[str]) -> str:
-    """Compact redundant prose field explanations into terse schema listing if fields are present."""
-    fields = [str(f).strip() for f in required_fields if str(f).strip()]
-    if len(fields) < 2 or "```" in prompt or "\n  " in prompt:
-        return prompt
-    lines = prompt.splitlines()
-    kept: List[str] = []
-    removed = False
-    for ln in lines:
-        low = ln.lower()
-        hits = sum(1 for f in fields if f.lower() in low)
-        if hits >= 2 and re.search(r"\b(?:return|extract|include|fields?|keys?|format)\b", low) and "{" not in ln:
-            removed = True
-            continue
-        kept.append(ln)
-    if not removed:
-        return prompt
-    kept.append(f"JSON keys: {', '.join(fields)}.")
-    return "\n".join(x for x in kept if x.strip()).strip()
-
-
-def mutate_failure_guard(prompt: str, signals: Dict[str, Any]) -> str:
-    """Add compact JSON/schema compliance guard when runtime traces expose parse/retry failures."""
-    if signals.get("json_failures", 0) <= 0 and signals.get("error_count", 0) <= 0:
-        return prompt
-    low = prompt.lower()
-    if "valid json only" in low or "strictly valid json" in low:
-        return prompt
-    return f"{prompt.rstrip()}\nReturn strictly valid JSON only."
-
-
-def crossover_pareto_variants(
-    parent_a: PromptVariant,
-    parent_b: PromptVariant,
+def _prepare_reflection_seed(
+    pool: Dict[str, PromptVariant],
+    gen: int,
     raw_prompt: str,
     required_fields: Sequence[str],
-    invariant_fn: Callable[[str, str, Optional[List[str]]], bool],
-) -> Optional[str]:
-    """Combine non-overlapping concise lines from two Pareto variants while enforcing invariants."""
-    lines_a = [ln.rstrip() for ln in parent_a.prompt_text.splitlines() if ln.strip()]
-    lines_b = [ln.rstrip() for ln in parent_b.prompt_text.splitlines() if ln.strip()]
-    seen: set[str] = set()
-    merged: List[str] = []
-    for ln in (lines_a if len(lines_a) <= len(lines_b) else lines_b):
-        key = ln.strip().lower()
-        if key not in seen:
-            seen.add(key)
-            merged.append(ln)
-    for ln in (lines_b if len(lines_a) <= len(lines_b) else lines_a):
-        key = ln.strip().lower()
-        if key not in seen and ("return strictly" in key or "json keys:" in key or "{" in ln):
-            seen.add(key)
-            merged.append(ln)
-    cand = "\n".join(merged).strip()
-    if not cand or cand in (parent_a.prompt_text, parent_b.prompt_text):
-        return None
-    req = list(required_fields) if required_fields else None
-    return cand if invariant_fn(raw_prompt, cand, req) else None
-
-
-def _pareto_frontier(pool: Sequence[PromptVariant]) -> List[PromptVariant]:
-    frontier: List[PromptVariant] = []
-    for a in pool:
-        dom = any(
-            b is not a
-            and b.eval_score >= a.eval_score
-            and b.tokens <= a.tokens
-            and (b.eval_score > a.eval_score or b.tokens < a.tokens)
-            for b in pool
-        )
-        if not dom:
-            frontier.append(a)
-    frontier.sort(key=lambda v: (-round(v.eval_score, 4), v.tokens, v.variant_id))
-    return frontier
-
-
-def _invoke_reflect(
-    reflect_fn: Callable[..., str],
-    node_id: str,
-    prompt_text: str,
+    invariant_fn: Any,
     signals: Dict[str, Any],
-) -> str:
-    try:
-        sig = inspect.signature(reflect_fn)
-        n_args = len([p for p in sig.parameters.values() if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)])
-        if n_args >= 3:
-            return str(reflect_fn(node_id, prompt_text, signals) or "").strip()
-        return str(reflect_fn(node_id, prompt_text) or "").strip()
-    except Exception:
-        return ""
+    _try_add: Any,
+    reflect_fn: Any,
+    stage1_ratio: float,
+    reflected_seeds: set[str],
+    llm_calls: int,
+    max_llm_calls: int,
+) -> Optional[PromptVariant]:
+    frontier = pareto_frontier(list(pool.values()))
+    if len(frontier) >= 2:
+        xover = crossover_pareto_variants(frontier[0], frontier[1], raw_prompt, required_fields, invariant_fn, signals=signals)
+        if xover:
+            _try_add(xover, gen, "pareto_crossover", [frontier[0].variant_id, frontier[1].variant_id], struct_elims=max(frontier[0].structural_defects_eliminated, frontier[1].structural_defects_eliminated))
+    if reflect_fn is None or llm_calls >= max_llm_calls:
+        return None
+    seed_v = next((v for v in sorted(frontier, key=lambda x: (x.projected_cost_per_1k_usd, x.tokens, -x.eval_score)) if v.prompt_text not in reflected_seeds), None)
+    if seed_v is None:
+        return None
+    skip_thresh = getattr(reflect_fn, "_skip_if_stage1_ratio", None)
+    if skip_thresh is None or stage1_ratio < float(skip_thresh) or int(signals["signal_total"]) > 0:
+        reflected_seeds.add(seed_v.prompt_text)
+        return seed_v
+    return None
 
 
 def run_gepa_evolution(
     node_id: str,
     raw_prompt: str,
     required_fields: Sequence[str],
-    traces: Sequence[ExecutionTrace],
+    traces: Sequence[Any],
     *,
     compress_fn: Callable[[str, Optional[List[str]]], str],
     invariant_fn: Callable[[str, str, Optional[List[str]]], bool],
@@ -201,80 +218,74 @@ def run_gepa_evolution(
     eval_fn: Optional[Callable[[str, str, Dict[str, Any]], float]] = None,
     max_generations: int = 3,
     max_llm_calls: int = 3,
+    graph: Optional[Any] = None,
+    declared_tools: Sequence[str] = (),
+    rates: Optional[Dict[str, Any]] = None,
+    mean_prompt_tokens: float = 200.0,
+    mean_completion_tokens: float = 100.0,
+    prefix_cacheable_ratio: float = 0.0,
+    verbosity_eligible: bool = False,
+    est_verb_out_savings: int = 0,
 ) -> Tuple[str, Dict[str, Any]]:
-    """Evolve prompt variants across deterministic mutations, optional trace-guided reflection, and crossover."""
-    req = list(required_fields) if required_fields else None
-    signals = extract_trace_reflection_signals(node_id, traces, raw_prompt, required_fields)
-    orig_tok = max(1, int(token_fn(raw_prompt)))
+    """Evolve prompt variants across structural cleanup, optional chunked reflection & Pareto crossover."""
+    signals = extract_trace_reflection_signals(node_id, traces, raw_prompt, required_fields, graph=graph, declared_tools=declared_tools)
+    pool, stage1, orig_tok, _try_add = _build_initial_pool(
+        node_id, raw_prompt, required_fields, signals,
+        compress_fn=compress_fn, invariant_fn=invariant_fn, token_fn=token_fn, eval_fn=eval_fn,
+        rates=rates, mean_prompt_tokens=mean_prompt_tokens, mean_completion_tokens=mean_completion_tokens,
+        prefix_cacheable_ratio=prefix_cacheable_ratio, verbosity_eligible=verbosity_eligible, est_verb_out_savings=est_verb_out_savings,
+    )
+    llm_calls, reflected_seeds = 0, set()
+    stage1_ratio = (orig_tok - int(token_fn(stage1))) / orig_tok
 
-    def _score(txt: str) -> Tuple[float, float]:
-        cov = 1.0 if (signals["signal_total"] == 0 or "valid json" in txt.lower() or "json keys:" in txt.lower()) else 0.0
-        if eval_fn is not None:
-            try:
-                return float(eval_fn(node_id, txt, signals)), cov
-            except Exception:
-                pass
-        tok = max(1, int(token_fn(txt)))
-        ratio = max(0.0, (orig_tok - tok) / orig_tok)
-        return round(0.85 + 0.12 * ratio + 0.03 * cov, 4), cov
-
-    pool: Dict[str, PromptVariant] = {}
-
-    def _try_add(txt: str, gen: int, op: str, parents: Optional[List[str]] = None) -> None:
-        clean = (txt or "").strip()
-        if not clean or clean in pool:
-            return
-        if clean != raw_prompt and not invariant_fn(raw_prompt, clean, req):
-            return
-        sc, cov = _score(clean)
-        pool[clean] = PromptVariant(
-            variant_id=f"v_{len(pool):02d}_{op}",
-            prompt_text=clean,
-            tokens=int(token_fn(clean)),
-            eval_score=sc,
-            failure_coverage=cov,
-            generation=gen,
-            operator=op,
-            parents=list(parents or []),
-        )
-
-    _try_add(raw_prompt, 0, "original")
-    stage1 = compress_fn(raw_prompt, req)
-    _try_add(stage1, 0, "stage1_structural", ["original"])
-    _try_add(mutate_schema_compact(stage1, required_fields), 1, "schema_compact", ["stage1_structural"])
-    _try_add(mutate_failure_guard(stage1, signals), 1, "failure_guard", ["stage1_structural"])
-
-    llm_calls = 0
-    reflected_seeds: set[str] = set()
     for gen in range(1, max(1, max_generations) + 1):
-        frontier = _pareto_frontier(list(pool.values()))
-        if len(frontier) >= 2:
-            xover = crossover_pareto_variants(frontier[0], frontier[1], raw_prompt, required_fields, invariant_fn)
-            if xover:
-                _try_add(xover, gen, "pareto_crossover", [frontier[0].variant_id, frontier[1].variant_id])
-        if reflect_fn is not None and llm_calls < max_llm_calls:
-            seed_v = next((v for v in sorted(frontier, key=lambda x: (x.tokens, -x.eval_score)) if v.prompt_text not in reflected_seeds), None)
-            skip_thresh = getattr(reflect_fn, "_skip_if_stage1_ratio", None)
-            stage1_ratio = (orig_tok - int(token_fn(stage1))) / orig_tok
-            # Run reflection once per unique seed if skip threshold not reached or trace failures exist
-            if seed_v is not None and (skip_thresh is None or stage1_ratio < float(skip_thresh) or signals["signal_total"] > 0):
-                reflected_seeds.add(seed_v.prompt_text)
-                ref_txt = _invoke_reflect(reflect_fn, node_id, seed_v.prompt_text, signals)
-                llm_calls += 1
-                if ref_txt and (int(token_fn(ref_txt)) < seed_v.tokens or eval_fn is not None):
-                    _try_add(ref_txt, gen, "trace_reflection", [seed_v.variant_id])
+        seed_v = _prepare_reflection_seed(pool, gen, raw_prompt, required_fields, invariant_fn, signals, _try_add, reflect_fn, stage1_ratio, reflected_seeds, llm_calls, max_llm_calls)
+        if seed_v is not None and reflect_fn is not None:
+            ref_txt, llm_calls = reflect_chunked_sync(reflect_fn, node_id, seed_v.prompt_text, signals, token_fn, llm_calls=llm_calls, max_llm_calls=max_llm_calls)
+            if ref_txt and (int(token_fn(ref_txt)) < seed_v.tokens or eval_fn is not None or int(signals["signal_total"]) > 0):
+                _try_add(ref_txt, gen, "trace_reflection", [seed_v.variant_id], struct_elims=max(1, seed_v.structural_defects_eliminated))
 
-    frontier = _pareto_frontier(list(pool.values()))
-    base_v = pool[raw_prompt]
-    passing = [v for v in pool.values() if v.eval_score >= base_v.eval_score - 0.01 and (v.tokens < base_v.tokens or v.eval_score >= base_v.eval_score + 0.08)]
-    winner = min(passing, key=lambda v: (v.tokens, -v.eval_score, v.variant_id)) if passing else base_v
-    return winner.prompt_text, {
-        "generations_run": max(1, max_generations),
-        "variants_evaluated": len(pool),
-        "pareto_frontier_size": len(frontier),
-        "winning_operator": winner.operator,
-        "eval_score_delta": round(winner.eval_score - base_v.eval_score, 4),
-        "failure_signals_count": int(signals["signal_total"]),
-        "feedback_card_chars": len(signals["feedback_card"]),
-        "reflection_calls": llm_calls,
-    }
+    return _finalize_gepa(pool, raw_prompt, signals, eval_fn=eval_fn, max_generations=max_generations, llm_calls=llm_calls, verbosity_eligible=verbosity_eligible)
+
+
+async def run_gepa_evolution_async(
+    node_id: str,
+    raw_prompt: str,
+    required_fields: Sequence[str],
+    traces: Sequence[Any],
+    *,
+    compress_fn: Callable[[str, Optional[List[str]]], str],
+    invariant_fn: Callable[[str, str, Optional[List[str]]], bool],
+    token_fn: Callable[[str], int],
+    reflect_fn: Optional[Callable[..., Any]] = None,
+    eval_fn: Optional[Callable[[str, str, Dict[str, Any]], float]] = None,
+    max_generations: int = 3,
+    max_llm_calls: int = 3,
+    graph: Optional[Any] = None,
+    declared_tools: Sequence[str] = (),
+    rates: Optional[Dict[str, Any]] = None,
+    mean_prompt_tokens: float = 200.0,
+    mean_completion_tokens: float = 100.0,
+    prefix_cacheable_ratio: float = 0.0,
+    verbosity_eligible: bool = False,
+    est_verb_out_savings: int = 0,
+) -> Tuple[str, Dict[str, Any]]:
+    """Async GEPA evolution supporting live FastAPI/ASGI event loops without nested `asyncio.run`."""
+    signals = extract_trace_reflection_signals(node_id, traces, raw_prompt, required_fields, graph=graph, declared_tools=declared_tools)
+    pool, stage1, orig_tok, _try_add = _build_initial_pool(
+        node_id, raw_prompt, required_fields, signals,
+        compress_fn=compress_fn, invariant_fn=invariant_fn, token_fn=token_fn, eval_fn=eval_fn,
+        rates=rates, mean_prompt_tokens=mean_prompt_tokens, mean_completion_tokens=mean_completion_tokens,
+        prefix_cacheable_ratio=prefix_cacheable_ratio, verbosity_eligible=verbosity_eligible, est_verb_out_savings=est_verb_out_savings,
+    )
+    llm_calls, reflected_seeds = 0, set()
+    stage1_ratio = (orig_tok - int(token_fn(stage1))) / orig_tok
+
+    for gen in range(1, max(1, max_generations) + 1):
+        seed_v = _prepare_reflection_seed(pool, gen, raw_prompt, required_fields, invariant_fn, signals, _try_add, reflect_fn, stage1_ratio, reflected_seeds, llm_calls, max_llm_calls)
+        if seed_v is not None and reflect_fn is not None:
+            ref_txt, llm_calls = await reflect_chunked_async(reflect_fn, node_id, seed_v.prompt_text, signals, token_fn, llm_calls=llm_calls, max_llm_calls=max_llm_calls)
+            if ref_txt and (int(token_fn(ref_txt)) < seed_v.tokens or eval_fn is not None or int(signals["signal_total"]) > 0):
+                _try_add(ref_txt, gen, "trace_reflection", [seed_v.variant_id], struct_elims=max(1, seed_v.structural_defects_eliminated))
+
+    return _finalize_gepa(pool, raw_prompt, signals, eval_fn=eval_fn, max_generations=max_generations, llm_calls=llm_calls, verbosity_eligible=verbosity_eligible)

@@ -10,20 +10,13 @@ from typing import Any, Dict, List, Set, Tuple
 
 import libcst as cst
 
+from awo.ingestion.prompt_polyglot import (
+    extract_adk_instruction, extract_factory_agent_task_prompts, extract_python_call_prompts, resolve_python_prompt_expr,
+)
 from awo.ingestion.shared import (
-    IMPURE_HINTS,
-    LLM_CALL_METHODS,
-    build_prompt_template,
-    call_dotted_name,
-    classify_tool_purity,
-    extract_dict_keys_returned,
-    extract_json_payload_fields,
-    extract_messages_prompts,
-    extract_subscript_reads,
-    infer_provider,
-    is_http_llm_call,
-    is_validation_name,
-    safe_str,
+    IMPURE_HINTS, LLM_CALL_METHODS, build_prompt_template, call_dotted_name,
+    classify_tool_purity, extract_dict_keys_returned, extract_json_payload_fields,
+    extract_subscript_reads, infer_provider, is_http_llm_call, is_validation_name, safe_str,
 )
 from awo.ir.models import AgentNode, DataEdge, ModelConfig, ToolSpec
 
@@ -66,7 +59,7 @@ class _PythonModuleScanner:
         for stmt in tree.body:
             if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
                 name = stmt.targets[0].id
-                s_val = safe_str(stmt.value)
+                s_val = resolve_python_prompt_expr(stmt.value, self.module_consts)
                 if s_val is not None:
                     self.module_consts[name] = s_val
                 elif isinstance(stmt.value, ast.Call):
@@ -94,8 +87,12 @@ class _PythonModuleScanner:
         role = self.module_consts.get("ROLE")
         goal = self.module_consts.get("GOAL")
         backstory = self.module_consts.get("BACKSTORY")
+        usr_tpl = ""
+        if role is None and goal is None and backstory is None:
+            role, goal, backstory, usr_tpl = extract_factory_agent_task_prompts(tree, self.module_consts)
         prompt_tpl = build_prompt_template(
             system_prompt=f"{role or ''}\n{goal or ''}\n{backstory or ''}".strip(),
+            user_prompt=usr_tpl,
             role=role,
             goal=goal,
             backstory=backstory,
@@ -130,9 +127,9 @@ class _PythonModuleScanner:
 
         if cname.endswith("Agent"):
             role = safe_str(kws.get("role")) or safe_str(kws.get("name")) or var_name
-            goal = safe_str(kws.get("goal")) or safe_str(kws.get("instructions"))
-            backstory = safe_str(kws.get("backstory"))
-            sys_p = safe_str(kws.get("system_prompt")) or goal or ""
+            goal, sys_resolved = extract_adk_instruction(kws, self.module_consts)
+            backstory = resolve_python_prompt_expr(kws.get("backstory"), self.module_consts)
+            sys_p = sys_resolved or ""
             model_id = safe_str(kws.get("model")) or safe_str(kws.get("llm")) or "openai/gpt-oss-120b"
             if ":" in model_id and model_id.split(":")[0] in ("groq", "openai", "anthropic"):
                 model_id = model_id.split(":", 1)[1]
@@ -211,6 +208,7 @@ class _PythonModuleScanner:
                     first = llm_calls[0]
                     consumed = [k for ks in extract_subscript_reads(fn_node).values() for k in ks]
                     impure = self._detect_impure_calls(fn_node)
+                    extra_prompts = [{"call_site_id": c["call_site_id"], "system_prompt": c["prompt"].system_prompt, "user_prompt": c["prompt"].user_prompt_template} for c in llm_calls[1:] if c["prompt"].system_prompt or c["prompt"].user_prompt_template]
                     self.nodes.append(
                         AgentNode(
                             node_id=node_id,
@@ -228,6 +226,7 @@ class _PythonModuleScanner:
                             call_site_id=first["call_site_id"],
                             pure_computation=len(impure) == 0,
                             is_validation_gate=is_validation_name(fn_name, first["prompt"].system_prompt),
+                            metadata={"prompt_forensics": {"additional_calls": extra_prompts}} if extra_prompts else {},
                         )
                     )
                     callsite_nodes_by_fn[fn_name] = node_id
@@ -303,9 +302,8 @@ class _PythonModuleScanner:
             t_node, m_node = kws.get("temperature"), kws.get("max_tokens")
             temp_val = float(t_node.value) if isinstance(t_node, ast.Constant) and isinstance(t_node.value, (int, float)) else None
             max_tok = int(m_node.value) if isinstance(m_node, ast.Constant) and isinstance(m_node.value, int) else None
-            sys_p, usr_p = extract_messages_prompts(kws.get("messages"))
-            sys_p = sys_p or j_sys or (safe_str(kws.get("system")) or "")
-            usr_p = usr_p or j_usr or (safe_str(kws.get("prompt")) or "")
+            sys_p, usr_p = extract_python_call_prompts(kws, self.module_consts)
+            sys_p, usr_p = sys_p or j_sys, usr_p or j_usr
             url_hint = safe_str(sub.args[0]) if sub.args else (safe_str(kws.get("url")) or "")
             results.append({
                 "call_site_id": f"{self.rel_path}:{sub.lineno}:{cname}",

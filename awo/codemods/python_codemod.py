@@ -9,7 +9,7 @@ from __future__ import annotations
 import ast
 import difflib
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import libcst as cst
 from pydantic import BaseModel, Field
@@ -47,10 +47,20 @@ class _PythonOptimizationTransformer(cst.CSTTransformer):
         self.specs = specs
         self.applied: List[Dict[str, Any]] = []
         self._fn_stack: List[str] = []
+        self._cls_stack: List[str] = []
 
         self.model_swaps = [s for s in specs if s.get("type") == "model_swap"]
         self.prompt_rewrites = [s for s in specs if s.get("type") == "prompt_rewrite"]
         self.proxy_injects = [s for s in specs if s.get("type") == "inject_proxy_base_url"]
+
+    def visit_ClassDef(self, node: cst.ClassDef) -> Optional[bool]:
+        self._cls_stack.append(node.name.value)
+        return True
+
+    def leave_ClassDef(self, original_node: cst.ClassDef, updated_node: cst.ClassDef) -> cst.ClassDef:
+        if self._cls_stack:
+            self._cls_stack.pop()
+        return updated_node
 
     def visit_FunctionDef(self, node: cst.FunctionDef) -> Optional[bool]:
         self._fn_stack.append(node.name.value)
@@ -66,6 +76,16 @@ class _PythonOptimizationTransformer(cst.CSTTransformer):
     def _cur_fn(self) -> Optional[str]:
         return self._fn_stack[-1] if self._fn_stack else None
 
+    def _prompt_node_matches(self, sp: Dict[str, Any]) -> bool:
+        cur_fn = self._cur_fn()
+        if cur_fn is None:
+            return True
+        aliases = {str(a) for a in ([sp.get("node_id"), *(sp.get("node_aliases") or [])]) if a}
+        if not aliases:
+            return True
+        cur_full = f"{self._cls_stack[-1]}.{cur_fn}" if self._cls_stack else cur_fn
+        return cur_fn in aliases or cur_full in aliases
+
     @staticmethod
     def _unquote(expr: cst.BaseExpression) -> Optional[str]:
         if isinstance(expr, cst.SimpleString):
@@ -74,6 +94,10 @@ class _PythonOptimizationTransformer(cst.CSTTransformer):
                 return val if isinstance(val, str) else None
             except Exception:
                 return None
+        if isinstance(expr, cst.ConcatenatedString):
+            left = _PythonOptimizationTransformer._unquote(expr.left)
+            right = _PythonOptimizationTransformer._unquote(expr.right)
+            return (left + right) if (left is not None and right is not None) else None
         return None
 
     def _match_model_swap(self, cur_m: Optional[str]) -> Optional[str]:
@@ -143,27 +167,66 @@ class _PythonOptimizationTransformer(cst.CSTTransformer):
             return updated_node.with_changes(value=cst.SimpleString(repr(new_m)))
         return updated_node
 
+    def _rewrite_str_match(self, raw_val: str) -> Optional[str]:
+        for sp in self.prompt_rewrites:
+            orig_p, opt_p = sp.get("original_prompt"), sp.get("optimized_prompt")
+            if not orig_p or not opt_p or not self._prompt_node_matches(sp):
+                continue
+            if raw_val.strip() == str(orig_p).strip():
+                self.applied.append(sp)
+                return str(opt_p)
+        return None
+
     def leave_SimpleString(
         self, original_node: cst.SimpleString, updated_node: cst.SimpleString
     ) -> cst.SimpleString:
         if not self.prompt_rewrites:
             return updated_node
         raw_val = self._unquote(updated_node)
-        if raw_val is None:
+        new_p = self._rewrite_str_match(raw_val) if raw_val is not None else None
+        return cst.SimpleString(repr(new_p)) if new_p is not None else updated_node
+
+    def leave_ConcatenatedString(
+        self, original_node: cst.ConcatenatedString, updated_node: cst.ConcatenatedString
+    ) -> cst.BaseExpression:
+        if not self.prompt_rewrites:
             return updated_node
-        cur_fn = self._cur_fn()
-        for sp in self.prompt_rewrites:
-            target_node = sp.get("node_id")
-            orig_p = sp.get("original_prompt")
-            opt_p = sp.get("optimized_prompt")
-            if not orig_p or not opt_p:
-                continue
-            if target_node and cur_fn and cur_fn != target_node:
-                continue
-            if raw_val.strip() == str(orig_p).strip():
-                self.applied.append(sp)
-                return cst.SimpleString(repr(str(opt_p)))
-        return updated_node
+        raw_val = self._unquote(updated_node)
+        new_p = self._rewrite_str_match(raw_val) if raw_val is not None else None
+        return cst.SimpleString(repr(new_p)) if new_p is not None else updated_node
+
+    def leave_FormattedString(
+        self, original_node: cst.FormattedString, updated_node: cst.FormattedString
+    ) -> cst.BaseExpression:
+        if not self.prompt_rewrites:
+            return updated_node
+        raw_parts: List[str] = []
+        fvals: List[Tuple[str, cst.FormattedStringExpression]] = []
+        mod = cst.Module([])
+        for part in updated_node.parts:
+            if isinstance(part, cst.FormattedStringText):
+                raw_parts.append(part.value)
+            elif isinstance(part, cst.FormattedStringExpression):
+                tok = "{" + mod.code_for_node(part.expression) + "}"
+                raw_parts.append(tok)
+                fvals.append((tok, part))
+            else:
+                return updated_node
+        opt_p = self._rewrite_str_match("".join(raw_parts))
+        if opt_p is None:
+            return updated_node
+        rem = opt_p
+        new_parts: List[cst.BaseFormattedStringContent] = []
+        for tok, fv in fvals:
+            if tok not in rem:
+                return updated_node
+            head, rem = rem.split(tok, 1)
+            if head:
+                new_parts.append(cst.FormattedStringText(head.replace("{", "{{").replace("}", "}}")))
+            new_parts.append(fv)
+        if rem:
+            new_parts.append(cst.FormattedStringText(rem.replace("{", "{{").replace("}", "}}")))
+        return updated_node.with_changes(parts=new_parts)
 
 
 def apply_python_codemods(
@@ -229,7 +292,7 @@ def apply_codemods_to_repo(
     specs: List[Dict[str, Any]],
 ) -> List[CodemodResult]:
     """Generate lossless codemod patches across matching files inside `repo_dir`."""
-    from awo.codemods.ts_codemod import apply_ts_codemods
+    from awo.codemods.prompt_file_patcher import dispatch_repo_file_codemod
 
     root = Path(repo_dir).resolve()
     results: List[CodemodResult] = []
@@ -238,26 +301,19 @@ def apply_codemods_to_repo(
             sp for sp in specs
             if not sp.get("source_file") or Path(str(sp["source_file"])).name == root.name
         ]
-        if matched:
-            src = root.read_text(encoding="utf-8", errors="replace")
-            if root.suffix == ".py":
-                results.append(apply_python_codemods(src, matched, file_path=root.name))
-            elif root.suffix in (".ts", ".tsx", ".js", ".mjs"):
-                results.append(apply_ts_codemods(src, matched, file_path=root.name))
+        res = dispatch_repo_file_codemod(root, root.name, matched) if matched else None
+        if res is not None:
+            results.append(res)
         return results
 
     by_file: Dict[str, List[Dict[str, Any]]] = {}
     global_specs: List[Dict[str, Any]] = []
-
     for sp in specs:
         if sp.get("type") in _ADVISORY_SPEC_TYPES:
             continue
-        sf_list = sp.get("source_files")
-        sf = sp.get("source_file")
-        if sf:
-            by_file.setdefault(str(sf).replace("\\", "/"), []).append(sp)
-        elif isinstance(sf_list, list) and sf_list:
-            for item_sf in sf_list:
+        sfs = ([sp["source_file"]] if sp.get("source_file") else []) or list(sp.get("source_files") or [])
+        if sfs:
+            for item_sf in sfs:
                 if item_sf:
                     by_file.setdefault(str(item_sf).replace("\\", "/"), []).append(sp)
         else:
@@ -266,20 +322,16 @@ def apply_codemods_to_repo(
     target_files = sorted(by_file.keys())
     if not target_files and global_specs:
         for p in sorted(root.rglob("*.py")):
-            rel = str(p.relative_to(root)).replace("\\", "/")
             if not any(part in (".venv", "__pycache__", ".git", "node_modules") for part in p.parts):
-                by_file[rel] = list(global_specs)
+                by_file[str(p.relative_to(root)).replace("\\", "/")] = list(global_specs)
         target_files = sorted(by_file.keys())
 
     for rel in target_files:
         fp = (root / rel).resolve()
         if not fp.is_file():
             continue
-        file_specs = by_file[rel] + global_specs
-        src = fp.read_text(encoding="utf-8", errors="replace")
-        if fp.suffix == ".py":
-            results.append(apply_python_codemods(src, file_specs, file_path=rel))
-        elif fp.suffix in (".ts", ".tsx", ".js", ".mjs"):
-            results.append(apply_ts_codemods(src, file_specs, file_path=rel))
+        res = dispatch_repo_file_codemod(fp, rel, by_file[rel] + global_specs)
+        if res is not None:
+            results.append(res)
 
     return results

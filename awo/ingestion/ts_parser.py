@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 from typing import Dict, List, Set, Tuple
 
+from awo.ingestion.prompt_polyglot import extract_ts_call_prompts
 from awo.ingestion.shared import build_prompt_template, infer_provider, is_validation_name
 from awo.ir.models import AgentNode, DataEdge, ModelConfig, ToolSpec
 
@@ -28,7 +29,6 @@ _TS_HTTP_LLM_HINT_RE = re.compile(
     re.IGNORECASE,
 )
 _TS_MODEL_RE = re.compile(r"\bmodel\s*:\s*['\"`]([^'\"`]+)['\"`]")
-_TS_SYS_RE = re.compile(r"\b(?:system|role\s*:\s*['\"]system['\"]\s*,\s*content)\s*:\s*['\"`]([\s\S]*?)['\"`]")
 _TS_LG_NODE_RE = re.compile(r"\.addNode\(\s*['\"]([^'\"]+)['\"]\s*,\s*([a-zA-Z_][a-zA-Z0-9_]*)")
 _TS_LG_EDGE_RE = re.compile(r"\.addEdge\(\s*['\"]([^'\"]+)['\"]\s*,\s*['\"]([^'\"]+)['\"]")
 
@@ -100,8 +100,7 @@ def scan_ts_file(file_path: Path, rel_path: str) -> Tuple[List[AgentNode], List[
             continue
         model_m = _TS_MODEL_RE.search(snippet)
         model_id = model_m.group(1) if model_m else "gpt-4o-mini"
-        sys_m = _TS_SYS_RE.search(snippet)
-        sys_p = sys_m.group(1) if sys_m else ""
+        sys_p, usr_p = extract_ts_call_prompts(snippet)
         node_id = lg_map.get(var_name, var_name)
         fw = "vercel_ai_sdk" if "generate" in fn_call or "stream" in fn_call else infer_provider(fws, model_id)
         scan_snippet = (
@@ -119,15 +118,16 @@ def scan_ts_file(file_path: Path, rel_path: str) -> Tuple[List[AgentNode], List[
                 framework=fw,
                 kind="llm_call",
                 model=ModelConfig(provider=infer_provider(fws, model_id), model_id=model_id),
-                prompt=build_prompt_template(system_prompt=sys_p),
+                prompt=build_prompt_template(system_prompt=sys_p, user_prompt=usr_p),
                 tools=ts_tools,
                 source_file=rel_path,
                 start_line=start_line,
-                end_line=min(len(lines), start_line + 12),
+                end_line=min(len(lines), start_line + snippet.count("\n") + 1),
                 call_site_id=f"{rel_path}:{start_line}:{fn_call}",
                 pure_computation=not is_known_impure,
                 purity_status="known_impure" if is_known_impure else "unknown_opaque",
                 is_validation_gate=is_validation_name(var_name, sys_p),
+                metadata={"prompt_forensics": {"statement_start": match.start(), "statement_end": call_end}},
             )
         )
         for prev_var, prev_nid in var_order:

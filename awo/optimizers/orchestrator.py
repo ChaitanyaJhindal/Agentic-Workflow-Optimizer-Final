@@ -17,7 +17,12 @@ from awo.optimizers.context_bloat import analyze_context_bloat
 from awo.optimizers.handoff import analyze_data_handoffs
 from awo.optimizers.model_routing import analyze_model_routing
 from awo.optimizers.parallelization import analyze_parallelization, analyze_parallelization_async
-from awo.optimizers.prompt_opt import analyze_prompt_optimization
+from awo.optimizers.prompt_opt import (
+    analyze_prompt_optimization,
+    analyze_prompt_optimization_async,
+    build_async_openrouter_reflect_fn,
+    build_openrouter_reflect_fn,
+)
 from awo.optimizers.routing_models import CatalogSnapshot, RoutingAuditReport, RoutingPolicyConfig
 from awo.optimizers.routing_tournament import ShadowRunnerCallable
 from awo.optimizers.topology import analyze_topology
@@ -71,8 +76,8 @@ def detect_plan_conflicts(candidates: List[OptimizationCandidate]) -> List[Dict[
         for nid in cc.target_nodes:
             if csub == "ctx_prefix_sabotage" and f"cache_prefix_{nid}" in by_id:
                 _link(cc.candidate_id, f"cache_prefix_{nid}", f"Empirical prefix analysis supersedes static prefix heuristic on '{nid}'.", "prefix_overlap")
-            if csub in ("ctx_rule_dedup", "ctx_branch_scope") and f"prompt_opt_{nid}" in by_id:
-                _link(cc.candidate_id, f"prompt_opt_{nid}", f"Rule/branch context pruning overlaps prompt compression on '{nid}'.", "prompt_overlap")
+            if csub in ("ctx_rule_dedup", "ctx_branch_scope", "ctx_prefix_sabotage") and f"prompt_opt_{nid}" in by_id:
+                _link(cc.candidate_id, f"prompt_opt_{nid}", f"Rule/branch/prefix context rewrite overlaps prompt optimization on '{nid}'.", "prompt_overlap")
             if csub in ("ctx_dead_context", "ctx_turn_masking"):
                 overlap_fields = set((cc.evidence or {}).get("overlapping_fields") or [])
                 if f"handoff_artifact_{nid}" in by_id:
@@ -81,6 +86,11 @@ def detect_plan_conflicts(candidates: List[OptimizationCandidate]) -> List[Dict[
                     if hc.candidate_id.startswith("handoff_proj_") and nid in hc.target_nodes:
                         if overlap_fields & set((hc.evidence or {}).get("pruned_fields") or []):
                             _link(cc.candidate_id, hc.candidate_id, f"Dead context overlaps handoff projection on '{nid}'.", "handoff_field_overlap")
+
+    for pc in [c for c in candidates if c.dimension == "prompt_optimization"]:
+        for nid in pc.target_nodes:
+            if f"cache_prefix_{nid}" in by_id:
+                _link(f"cache_prefix_{nid}", pc.candidate_id, f"Prefix rewrite and prompt rewrite modify the same prompt string on '{nid}'.", "prompt_prefix_overlap")
 
     for ap in [c for c in candidates if (c.evidence or {}).get("subtype") == "agentprune_spatial_edge"]:
         pe = (ap.evidence or {}).get("pruned_edge") or {}
@@ -175,10 +185,12 @@ class OptimizationOrchestrator:
             shadow_runner=shadow_runner, llm_provider=llm_provider if use_llm_reasoning else None,
             allow_live_fetch=False, allow_legacy_fallback=True, return_audit=True,
         )
+        eff_reflect = reflect_fn or (build_openrouter_reflect_fn(llm_provider, db_path=routing_db_path) if (llm_provider is not None and use_llm_reasoning) else None)
+        pins = [p.block_id for p in ctx_report.causal_pin_ledger]
         all_cands: List[OptimizationCandidate] = []
         all_cands.extend(analyze_caching_opportunities(graph, stats, tr_list, provider=provider))
         all_cands.extend(route_cands)
-        all_cands.extend(analyze_prompt_optimization(graph, stats, tr_list, reflect_fn=reflect_fn))
+        all_cands.extend(analyze_prompt_optimization(graph, stats, tr_list, reflect_fn=eff_reflect, effective_prompt_tokens_by_node=eff_prompt_by_node, catalog_snapshot=catalog_snapshot, pinned_block_ids=pins))
         topo_cands, cons_plan = analyze_topology(
             graph,
             stats,
@@ -283,6 +295,28 @@ class OptimizationOrchestrator:
         all_cands.extend(par_cands)
         return self._assemble_plan(graph, stats, all_cands, provider=provider, monthly_run_volume=monthly_run_volume, ctx_report=ctx_report, parallel_diag=par_diag, route_audit=route_audit, cons_plan=cons_plan)
 
+    @staticmethod
+    async def _run_stage_one_async(
+        graph: WorkflowGraph, stats: WorkflowStats, tr_list: List[ExecutionTrace], *,
+        provider: str, reflect_fn: Optional[Callable[..., Any]], llm_provider: Optional[BaseLLMProvider],
+        use_llm_reasoning: bool, max_context_passes: int, catalog_snapshot: Optional[CatalogSnapshot],
+        routing_policy: Optional[RoutingPolicyConfig], routing_db_path: Optional[Path], shadow_runner: Optional[ShadowRunnerCallable],
+    ) -> Tuple[List[OptimizationCandidate], Any, RoutingAuditReport, Any]:
+        ctx_cands, ctx_report = analyze_context_bloat(graph, stats, tr_list, provider=provider, llm_provider=llm_provider, use_llm_reasoning=use_llm_reasoning, max_passes=max_context_passes)
+        eff_prompt_by_node = {bk.node_id: max(128, bk.total_tokens - bk.estimated_waste_tokens) for bk in ctx_report.bucket_table if bk.total_tokens > 0}
+        route_cands, route_audit = analyze_model_routing(graph, stats, tr_list, provider=provider, catalog_snapshot=catalog_snapshot, routing_policy=routing_policy, db_path=routing_db_path, effective_prompt_tokens_by_node=eff_prompt_by_node, shadow_runner=shadow_runner, llm_provider=llm_provider if use_llm_reasoning else None, allow_live_fetch=False, allow_legacy_fallback=True, return_audit=True)
+        eff_reflect = reflect_fn or (build_async_openrouter_reflect_fn(llm_provider, db_path=routing_db_path) if (llm_provider is not None and use_llm_reasoning) else None)
+        pins = [p.block_id for p in ctx_report.causal_pin_ledger]
+        all_cands: List[OptimizationCandidate] = []
+        all_cands.extend(analyze_caching_opportunities(graph, stats, tr_list, provider=provider))
+        all_cands.extend(route_cands)
+        all_cands.extend(await analyze_prompt_optimization_async(graph, stats, tr_list, reflect_fn=eff_reflect, effective_prompt_tokens_by_node=eff_prompt_by_node, catalog_snapshot=catalog_snapshot, pinned_block_ids=pins))
+        topo_cands, cons_plan = analyze_topology(graph, stats, tr_list, catalog_snapshot=catalog_snapshot, llm_provider=llm_provider if use_llm_reasoning else None, return_plan=True)
+        all_cands.extend(topo_cands)
+        all_cands.extend(analyze_data_handoffs(graph, stats, tr_list))
+        all_cands.extend(ctx_cands)
+        return all_cands, ctx_report, route_audit, cons_plan
+
     async def build_plan_async(
         self, graph: WorkflowGraph, stats: WorkflowStats, traces: Optional[List[ExecutionTrace]] = None, *,
         provider: str = "groq", monthly_run_volume: int = 100_000, reflect_fn: Optional[Callable[[str, str], str]] = None,
@@ -290,9 +324,9 @@ class OptimizationOrchestrator:
         catalog_snapshot: Optional[CatalogSnapshot] = None, routing_policy: Optional[RoutingPolicyConfig] = None,
         routing_db_path: Optional[Path] = None, shadow_runner: Optional[ShadowRunnerCallable] = None,
     ) -> OptimizationPlan:
-        """Async coordinator running Engine 3 Layer 3 natively on an active ASGI event loop."""
+        """Async coordinator running Engine 3 & 4 natively on an active ASGI event loop."""
         tr_list = list(traces or [])
-        all_cands, ctx_report, route_audit, cons_plan = self._run_stage_one(
+        all_cands, ctx_report, route_audit, cons_plan = await self._run_stage_one_async(
             graph, stats, tr_list, provider=provider, reflect_fn=reflect_fn, llm_provider=llm_provider,
             use_llm_reasoning=use_llm_reasoning, max_context_passes=max_context_passes,
             catalog_snapshot=catalog_snapshot, routing_policy=routing_policy, routing_db_path=routing_db_path, shadow_runner=shadow_runner,
