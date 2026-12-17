@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
@@ -17,6 +18,7 @@ from pydantic import ValidationError
 from awo.config import scrub_secrets
 from awo.indexing.budget_packer import minified_json
 from awo.mcp.loop_engine import InstructorLoopEngine
+from awo.tracing import TraceKey, get_active_harness, phase_to_turn_key, record_mcp_turn, record_trace, trace_scope
 
 INSTRUCTOR_PROMPT_NAME = "awo-optimize-workflow"
 
@@ -36,14 +38,43 @@ def tool_awo_begin_optimization(
     target_constraints: Optional[Dict[str, Any]] = None,
     db_path: Optional[str] = None,
 ) -> Dict[str, Any]:
-    engine = InstructorLoopEngine(db_path=Path(db_path) if db_path else None)
-    return engine.begin_session(
+    t0 = time.perf_counter()
+    db_p = Path(db_path) if db_path else None
+    harness = get_active_harness()
+    engine = InstructorLoopEngine(db_path=db_p)
+    res = engine.begin_session(
         workflow_name=workflow_name,
         workspace_type=workspace_type,
         monthly_run_volume=monthly_run_volume,
         promotion_mode=promotion_mode,
         target_constraints=target_constraints,
     )
+    record_trace(
+        trace_key=TraceKey.MCP_SESSION_START,
+        session_id=str(res.get("session_id") or ""),
+        workflow_name=workflow_name,
+        harness=harness,
+        caller="mcp.begin_optimization",
+        status="ok",
+        title=f"MCP Session Started: {workflow_name}",
+        latency_ms=(time.perf_counter() - t0) * 1000.0,
+        input_data={
+            "workflow_name": workflow_name,
+            "workspace_type": workspace_type,
+            "monthly_run_volume": monthly_run_volume,
+            "promotion_mode": promotion_mode,
+            "target_constraints": target_constraints or {},
+        },
+        output_data={
+            "phase_out": res.get("phase"),
+            "status": res.get("status"),
+            "sandbox_workspace_id": res.get("sandbox_workspace_id"),
+            "awo_instruction": res.get("instruction", ""),
+            "next_tool": res.get("next_tool", ""),
+        },
+        db_path=db_p,
+    )
+    return res
 
 
 def tool_awo_submit_observation(
@@ -53,23 +84,62 @@ def tool_awo_submit_observation(
     observation: Union[Dict[str, Any], str],
     db_path: Optional[str] = None,
 ) -> Dict[str, Any]:
+    t0 = time.perf_counter()
+    db_p = Path(db_path) if db_path else None
+    harness = get_active_harness()
     obs = _coerce_json(observation)
     if not isinstance(obs, dict):
+        record_trace(
+            trace_key=phase_to_turn_key(phase), session_id=session_id, harness=harness,
+            caller="mcp.submit_observation", status="error", title=f"Invalid observation payload ({phase})",
+            latency_ms=(time.perf_counter() - t0) * 1000.0, input_data={"phase_in": phase},
+            error="observation must decode to a JSON object.", db_path=db_p,
+        )
         raise ValueError("observation must decode to a JSON object.")
-    engine = InstructorLoopEngine(db_path=Path(db_path) if db_path else None)
-    return engine.submit_observation(
-        session_id=session_id,
-        step_token=step_token,
-        phase=phase,
-        observation=obs,
-    )
+
+    engine = InstructorLoopEngine(db_path=db_p)
+    wf_name = ""
+    try:
+        st = engine.get_status(session_id)
+        wf_name = str(st.get("workflow_id") or "")
+    except Exception:
+        pass
+
+    with trace_scope(session_id=session_id, workflow_name=wf_name, harness=harness, db_path=db_p, caller=f"mcp_turn:{phase}"):
+        try:
+            res = engine.submit_observation(
+                session_id=session_id, step_token=step_token, phase=phase, observation=obs,
+            )
+            record_mcp_turn(
+                session_id=session_id, workflow_name=wf_name, phase_in=phase, observation=obs,
+                directive=res, latency_ms=(time.perf_counter() - t0) * 1000.0, status="ok",
+                harness=harness, db_path=db_p,
+            )
+            return res
+        except Exception as exc:
+            record_mcp_turn(
+                session_id=session_id, workflow_name=wf_name, phase_in=phase, observation=obs,
+                directive=None, latency_ms=(time.perf_counter() - t0) * 1000.0, status="error",
+                error=str(exc), harness=harness, db_path=db_p,
+            )
+            raise
 
 
 def tool_awo_get_session_status(
     session_id: str,
     db_path: Optional[str] = None,
 ) -> Dict[str, Any]:
-    return InstructorLoopEngine(db_path=Path(db_path) if db_path else None).get_status(session_id)
+    t0 = time.perf_counter()
+    db_p = Path(db_path) if db_path else None
+    res = InstructorLoopEngine(db_path=db_p).get_status(session_id)
+    record_trace(
+        trace_key=TraceKey.MCP_TURN_STATUS, session_id=session_id, workflow_name=str(res.get("workflow_id") or ""),
+        caller="mcp.get_session_status", status="ok", title=f"Status check ({res.get('current_phase')})",
+        latency_ms=(time.perf_counter() - t0) * 1000.0,
+        output_data={"current_phase": res.get("current_phase"), "current_wave_index": res.get("current_wave_index")},
+        db_path=db_p,
+    )
+    return res
 
 
 def tool_awo_abort_session(
@@ -77,7 +147,17 @@ def tool_awo_abort_session(
     reason: str = "",
     db_path: Optional[str] = None,
 ) -> Dict[str, Any]:
-    return InstructorLoopEngine(db_path=Path(db_path) if db_path else None).abort_session(session_id, reason=reason)
+    t0 = time.perf_counter()
+    db_p = Path(db_path) if db_path else None
+    res = InstructorLoopEngine(db_path=db_p).abort_session(session_id, reason=reason)
+    record_trace(
+        trace_key=TraceKey.MCP_SESSION_ABORT, session_id=session_id, caller="mcp.abort_session",
+        status="aborted", title=f"Session Aborted ({reason or 'caller'})",
+        latency_ms=(time.perf_counter() - t0) * 1000.0,
+        input_data={"reason": reason}, output_data={"phase_out": res.get("phase"), "awo_instruction": res.get("instruction", "")},
+        db_path=db_p,
+    )
+    return res
 
 
 def get_mcp_prompt_catalog() -> List[Dict[str, Any]]:

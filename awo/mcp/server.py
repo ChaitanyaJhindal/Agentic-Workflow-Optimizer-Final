@@ -24,6 +24,7 @@ from awo.codemods.python_codemod import apply_codemods_to_repo
 from awo.config import AWOSettings, run_coro_safely
 from awo.drop_in import _is_safe_rel_path, optimize_anything
 from awo.engine.activity_log import emit_activity
+from awo.tracing import TraceKey, record_trace
 from awo.engine.session_store import attach_verification_to_session, compact_traces_for_session, save_dynamic_session
 from awo.evaluation.gate import VerificationGate
 from awo.indexing.budget_packer import minified_json
@@ -46,10 +47,7 @@ def _coerce_json(val: Any) -> Any:
 
 
 @contextmanager
-def _resolve_repo_or_inline(
-    repo_path: Optional[str],
-    source_files: Optional[Dict[str, str]] = None,
-) -> Iterator[Path]:
+def _resolve_repo_or_inline(repo_path: Optional[str], source_files: Optional[Dict[str, str]] = None) -> Iterator[Path]:
     if source_files:
         with tempfile.TemporaryDirectory(prefix="awo_mcp_src_") as td:
             root = Path(td)
@@ -116,6 +114,7 @@ def tool_awo_scan_repo(
         graph = PolyglotCodeAnalyzer().analyze_path(root, workflow_id=workflow_id)
     emit_activity(session_id=sid, source="mcp_agent", stage="graph", status="completed", title="MCP: awo_scan_repo completed", detail=f"{len(graph.nodes)} nodes", metrics={"nodes": len(graph.nodes)})
     save_dynamic_session(session_id=sid, workflow_id=graph.workflow_id, source="mcp_agent", graph=graph.model_dump())
+    record_trace(trace_key=TraceKey.MCP_LEGACY_TOOL, session_id=sid, workflow_name=graph.workflow_id, caller="awo_scan_repo", status="ok", title="MCP: awo_scan_repo", output_data={"nodes": len(graph.nodes)})
     return _compact_graph_dict(graph, summary_only=summary_only, node_ids=node_ids)
 
 
@@ -171,9 +170,11 @@ def tool_awo_query_traces(
         if question:
             res = run_coro_safely(analyst.ask(question, provider=None))
             emit_activity(session_id=sid, source="mcp_agent", stage="analyst", status="completed", title="MCP: awo_query_traces Q&A completed", detail=question[:80], metrics=counts)
+            record_trace(trace_key=TraceKey.MCP_LEGACY_TOOL, session_id=sid, workflow_name=graph.workflow_id, caller="awo_query_traces", status="ok", title="MCP: awo_query_traces Q&A", input_data={"question": question[:200]}, output_data=counts)
             return {"workflow_id": graph.workflow_id, "index_counts": counts, "schema_profile": idx.schema_and_profile(graph.workflow_id), **res}
         res = analyst.run_recipe(recipe, top_k=top_k)
         emit_activity(session_id=sid, source="mcp_agent", stage="analyst", status="completed", title=f"MCP: awo_query_traces ({recipe}) completed", detail=f"{len(res.get('rows', []))} rows", metrics=counts)
+        record_trace(trace_key=TraceKey.MCP_LEGACY_TOOL, session_id=sid, workflow_name=graph.workflow_id, caller="awo_query_traces", status="ok", title=f"MCP: awo_query_traces ({recipe})", input_data={"recipe": recipe}, output_data={"rows": len(res.get("rows", [])), **counts})
         return {"workflow_id": graph.workflow_id, "index_counts": counts, "schema_profile": idx.schema_and_profile(graph.workflow_id), **res}
     finally:
         idx.close()

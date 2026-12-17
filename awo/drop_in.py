@@ -330,4 +330,17 @@ class AWOOptimizer:
 
 def optimize_anything(inputs: DropInputs = None, **kwargs: Any) -> Dict[str, Any]:
     """Convenience entrypoint: drop any codebase, prompt bundle, or traces and optimize."""
-    return AWOOptimizer().optimize(inputs, **kwargs)
+    import time
+    from awo.tracing import TraceKey, record_trace, trace_scope
+
+    t0 = time.perf_counter()
+    with trace_scope(caller="awo.drop_in.optimize_anything"):
+        res = AWOOptimizer().optimize(inputs, **kwargs)
+    if isinstance(res, dict):
+        wf = str(res.get("workflow_name") or res.get("workflow_id") or "")
+        record_trace(
+            trace_key=TraceKey.PIPELINE_OPTIMIZE, workflow_name=wf, status="ok",
+            title=f"Pipeline optimize ({wf or 'drop_in'})", latency_ms=(time.perf_counter() - t0) * 1000.0,
+            output_data={"candidates": len(res.get("candidates") or []), "baseline_cost_usd": res.get("baseline_cost_usd")},
+        )
+    return res

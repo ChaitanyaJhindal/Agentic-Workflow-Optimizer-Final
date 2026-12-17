@@ -71,6 +71,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_sav.add_argument("--gain-share-pct", type=float, default=20.0)
 
     sub.add_parser("mcp", help="Run AWO MCP Server over stdio")
+    tr_p = sub.add_parser("traces", help="Inspect admin execution traces")
+    tr_sub = tr_p.add_subparsers(dest="traces_cmd")
+    tr_sub.add_parser("keys", help="List trace keys")
+    tr_ls = tr_sub.add_parser("list", help="List traced sessions")
+    tr_ls.add_argument("--harness", default=None)
+    tr_ls.add_argument("--limit", type=int, default=20)
+    tr_ls.add_argument("--db", default=None)
+    tr_sh = tr_sub.add_parser("show", help="Show trace session detail")
+    tr_sh.add_argument("session_id")
+    tr_sh.add_argument("--db", default=None)
 
     args = parser.parse_args(argv)
     cfg = AWOSettings.from_env()
@@ -167,6 +177,23 @@ def main(argv: Optional[List[str]] = None) -> int:
         from awo.mcp.server import create_awo_mcp_server
 
         create_awo_mcp_server().run()
+        return 0
+
+    if args.command == "traces":
+        from awo.tracing import TRACE_KEY_CATALOG, AdminTraceStore
+
+        if getattr(args, "traces_cmd", None) == "keys":
+            print(json.dumps(TRACE_KEY_CATALOG, indent=2))
+            return 0
+        db_p = Path(args.db) if getattr(args, "db", None) else cfg.resolved_db_path()
+        store = AdminTraceStore(db_p)
+        try:
+            if args.traces_cmd == "show":
+                print(json.dumps(store.get_session_detail(args.session_id) or {}, indent=2))
+            else:
+                print(json.dumps(store.list_sessions(limit=getattr(args, "limit", 20), harness=getattr(args, "harness", None)), indent=2))
+        finally:
+            store.close()
         return 0
 
     return 1

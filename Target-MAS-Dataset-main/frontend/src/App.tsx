@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { KeyRound } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header } from './components/Header';
+import { AdminTracesPage } from './pages/AdminTracesPage';
 import { EnterprisePage } from './pages/EnterprisePage';
 import { OfficePage } from './pages/OfficePage';
 import { ResultsPage } from './pages/ResultsPage';
@@ -9,7 +10,11 @@ import { getStoredApiKey, setStoredApiKey } from './services/apiConfig';
 import { isStaticDemoMode } from './services/staticMode';
 import { useWorkplaceStore } from './store/workplaceStore';
 
-export const App: React.FC = () => {
+const isAdminTracesView = (): boolean =>
+  typeof window !== 'undefined' &&
+  (new URLSearchParams(window.location.search).get('admin') === 'traces' || window.location.hash === '#admin');
+
+const MainApp: React.FC = () => {
   const {
     workflows,
     selectedWorkflowId,
@@ -118,6 +123,13 @@ export const App: React.FC = () => {
       </main>
     </div>
   );
+};
+
+export const App: React.FC = () => {
+  if (isAdminTracesView()) {
+    return <AdminTracesPage />;
+  }
+  return <MainApp />;
 };
 
 export default App;

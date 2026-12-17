@@ -23,6 +23,7 @@ from awo.optimizers.pass_models import WorkflowState, compute_state_hash
 from awo.optimizers.pass_virtual import apply_virtual_wave_candidates
 from awo.providers.base import BaseLLMProvider, GeminiConfigError, OpenRouterConfigError, create_provider
 from awo.sandbox.shadow_runner import ShadowSamplePair
+from awo.tracing import record_gate_and_improvement, record_wave2_recompile
 
 
 def usable_api_key(secret: Any) -> bool:
@@ -31,11 +32,13 @@ def usable_api_key(secret: Any) -> bool:
 
 
 def resolve_optimizer_provider(cfg: AWOSettings) -> str:
-    if cfg.llm_provider == "gemini" or (cfg.llm_provider == "auto" and usable_api_key(cfg.gemini_api_key)):
-        return "gemini"
     if cfg.llm_provider == "openrouter" or (cfg.llm_provider == "auto" and usable_api_key(cfg.openrouter_api_key)):
         return "openrouter"
-    return "groq"
+    if cfg.llm_provider == "gemini" or (cfg.llm_provider == "auto" and usable_api_key(cfg.gemini_api_key)):
+        return "gemini"
+    if cfg.llm_provider == "groq":
+        return "groq"
+    return "openrouter"
 
 
 def create_loop_provider(provider_name: str, cfg: AWOSettings) -> Optional[BaseLLMProvider]:
@@ -76,9 +79,9 @@ def evaluate_wave_samples(
     eff_judge = judge_callable
     if eff_judge is None:
         target_prov = (
-            "gemini"
-            if (rec.provider == "gemini" or cfg.llm_provider == "gemini")
-            else ("openrouter" if (rec.provider == "openrouter" or cfg.llm_provider == "openrouter") else "")
+            rec.provider
+            if rec.provider in ("openrouter", "gemini")
+            else resolve_optimizer_provider(cfg)
         )
         prov = create_loop_provider(target_prov, cfg)
         if prov is not None:
@@ -94,6 +97,7 @@ def evaluate_wave_samples(
                 explicit_decision_fields=exp_fields,
                 judge_callable=eff_judge,
                 grey_zone_only=True,
+                emit_admin_trace=False,
             )
         except Exception:
             if eff_judge is None:
@@ -104,6 +108,7 @@ def evaluate_wave_samples(
                 pairs,
                 explicit_decision_fields=exp_fields,
                 judge_callable=None,
+                emit_admin_trace=False,
             )
     finally:
         if prov is not None:
@@ -128,6 +133,7 @@ def record_verified_wave(
         session_id=rec.session_id,
         source="mcp_agent",
     )
+    record_gate_and_improvement(rec.session_id, rec.workflow_id, rec.current_wave_idx, rep, pairs, db_path=db)
     if not rep.passed:
         return
 
@@ -246,6 +252,7 @@ def recompile_wave_two_on_post_wave_one(
         status="completed", title="Wave 2 Re-Compiled on Post-Wave-1 IR",
         detail=f"{len(fresh)} lowering/caching candidate(s) synthesized", metrics={"wave2_candidates": len(fresh)},
     )
+    record_wave2_recompile(rec.session_id, rec.workflow_id, len(fresh), pins, db_path=db)
     return fresh
 
 

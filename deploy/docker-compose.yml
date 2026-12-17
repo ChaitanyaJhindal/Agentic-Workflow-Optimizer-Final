@@ -8,7 +8,8 @@ services:
     env_file:
       - ../.env
     environment:
-      - LLM_PROVIDER=${LLM_PROVIDER:-groq}
+      - LLM_PROVIDER=${LLM_PROVIDER:-openrouter}
+      - OPTIMIZER_LLM_PROVIDER=${OPTIMIZER_LLM_PROVIDER:-openrouter}
       - AWO_STORAGE_DIR=/data/awo
     volumes:
       - awo_data:/data/awo
@@ -24,6 +25,8 @@ services:
       - ../.env
     environment:
       - PYTHONPATH=/workspace:/workspace/Target-MAS-Dataset-main
+      - LLM_PROVIDER=${LLM_PROVIDER:-openrouter}
+      - OPTIMIZER_LLM_PROVIDER=${OPTIMIZER_LLM_PROVIDER:-openrouter}
       - AWO_STORAGE_DIR=/data/awo
     command: >
       sh -c "pip install --no-cache-dir -e /workspace &&

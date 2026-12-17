@@ -250,6 +250,10 @@ class OptimizationOrchestrator:
         prompt_eval_fn: Optional[Callable[[str, str, Dict[str, Any]], float]] = None,
         objective: BranchKind | str = "balanced", causal_pins: Optional[List[str]] = None,
     ) -> OptimizationPlan:
+        import time
+        from awo.tracing import record_compiler_run
+
+        t0 = time.perf_counter()
         compiled = AWOPassManager().compile(
             graph, stats, list(traces or []), provider=provider, objective=str(objective),
             causal_pins=causal_pins, llm_provider=llm_provider, use_llm_reasoning=use_llm_reasoning,
@@ -257,7 +261,9 @@ class OptimizationOrchestrator:
             routing_policy=routing_policy, routing_db_path=routing_db_path,
             shadow_runner=shadow_runner, reflect_fn=reflect_fn, prompt_eval_fn=prompt_eval_fn,
         )
-        return self._assemble_plan(graph, stats, compiled, provider=provider, monthly_run_volume=monthly_run_volume)
+        plan = self._assemble_plan(graph, stats, compiled, provider=provider, monthly_run_volume=monthly_run_volume)
+        record_compiler_run(graph.workflow_id, compiled, plan, (time.perf_counter() - t0) * 1000.0)
+        return plan
 
     async def build_plan_async(
         self, graph: WorkflowGraph, stats: WorkflowStats, traces: Optional[List[ExecutionTrace]] = None, *,
@@ -269,6 +275,10 @@ class OptimizationOrchestrator:
         objective: BranchKind | str = "balanced", causal_pins: Optional[List[str]] = None,
     ) -> OptimizationPlan:
         """Async coordinator running the 4-Tier AWOPassManager natively on an active ASGI event loop."""
+        import time
+        from awo.tracing import record_compiler_run
+
+        t0 = time.perf_counter()
         compiled = await AWOPassManager().compile_async(
             graph, stats, list(traces or []), provider=provider, objective=str(objective),
             causal_pins=causal_pins, llm_provider=llm_provider, use_llm_reasoning=use_llm_reasoning,
@@ -276,4 +286,6 @@ class OptimizationOrchestrator:
             routing_policy=routing_policy, routing_db_path=routing_db_path,
             shadow_runner=shadow_runner, reflect_fn=reflect_fn, prompt_eval_fn=prompt_eval_fn,
         )
-        return self._assemble_plan(graph, stats, compiled, provider=provider, monthly_run_volume=monthly_run_volume)
+        plan = self._assemble_plan(graph, stats, compiled, provider=provider, monthly_run_volume=monthly_run_volume)
+        record_compiler_run(graph.workflow_id, compiled, plan, (time.perf_counter() - t0) * 1000.0)
+        return plan

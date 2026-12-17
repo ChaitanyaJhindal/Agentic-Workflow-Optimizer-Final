@@ -67,6 +67,47 @@ class VerificationGate:
         explicit_decision_fields: Optional[Iterable[str]] = None,
         judge_callable: Optional[Callable[[Any, Any], Dict[str, Any]]] = None,
         grey_zone_only: bool = False,
+        emit_admin_trace: bool = True,
+    ) -> VerificationReport:
+        import time
+        from awo.tracing import TraceKey, record_trace
+
+        t0 = time.perf_counter()
+        report = self._evaluate_impl(
+            workflow_id,
+            candidate_ids,
+            pairs,
+            thresholds=thresholds,
+            explicit_decision_fields=explicit_decision_fields,
+            judge_callable=judge_callable,
+            grey_zone_only=grey_zone_only,
+        )
+        if emit_admin_trace:
+            record_trace(
+                trace_key=TraceKey.GATE_VERIFY_PASS if report.passed else TraceKey.GATE_VERIFY_FAIL,
+                workflow_name=workflow_id,
+                status="ok" if report.passed else "fail",
+                title=f"Gate {'PASS' if report.passed else 'FAIL'} ({workflow_id})",
+                latency_ms=(time.perf_counter() - t0) * 1000.0,
+                input_data={"candidate_ids": list(candidate_ids), "sample_count": len(pairs)},
+                output_data={
+                    "passed": report.passed,
+                    "decision_flips": report.tier1_decision_flips,
+                    "failures": list(report.failures or [])[:5],
+                },
+            )
+        return report
+
+    def _evaluate_impl(
+        self,
+        workflow_id: str,
+        candidate_ids: List[str],
+        pairs: List[ShadowSamplePair],
+        *,
+        thresholds: Optional[GateThresholds] = None,
+        explicit_decision_fields: Optional[Iterable[str]] = None,
+        judge_callable: Optional[Callable[[Any, Any], Dict[str, Any]]] = None,
+        grey_zone_only: bool = False,
     ) -> VerificationReport:
         th = thresholds or GateThresholds()
         if not pairs:

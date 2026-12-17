@@ -140,6 +140,8 @@ class AWOSettings(BaseSettings):
     semantic_cache_threshold: float = Field(default=0.92, ge=0.0, le=1.0)
     request_timeout_seconds: float = Field(default=60.0, gt=0.0)
     awo_api_key: Optional[SecretStr] = Field(default=None)
+    awo_admin_key: Optional[SecretStr] = Field(default=None)
+    admin_trace_enabled: bool = Field(default=True)
     awo_public_url: str = Field(default="")
     awo_cors_origins: str = Field(default="")
 
@@ -199,6 +201,8 @@ class AWOSettings(BaseSettings):
             "AWO_CACHE_TTL_SECONDS": "cache_ttl_seconds",
             "AWO_SEMANTIC_CACHE_THRESHOLD": "semantic_cache_threshold",
             "AWO_API_KEY": "awo_api_key",
+            "AWO_ADMIN_KEY": "awo_admin_key",
+            "AWO_ADMIN_TRACE_ENABLED": "admin_trace_enabled",
             "AWO_PUBLIC_URL": "awo_public_url",
             "AWO_CORS_ORIGINS": "awo_cors_origins",
             "AWO_ROUTING_OBJECTIVE": "routing_objective",
@@ -253,6 +257,8 @@ class AWOSettings(BaseSettings):
             "storage_dir": str(self.storage_dir),
             "cache_enabled": self.cache_enabled,
             "awo_api_key_configured": bool(self.awo_api_key and self.awo_api_key.get_secret_value().strip()),
+            "awo_admin_key_configured": bool(self.awo_admin_key and self.awo_admin_key.get_secret_value().strip()),
+            "admin_trace_enabled": self.admin_trace_enabled,
         }
 
 

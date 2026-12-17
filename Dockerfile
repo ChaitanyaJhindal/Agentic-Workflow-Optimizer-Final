@@ -14,6 +14,8 @@ FROM python:3.11-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PORT=8080 \
+    LLM_PROVIDER=openrouter \
+    OPTIMIZER_LLM_PROVIDER=openrouter \
     AWO_STORAGE_DIR=/tmp/awo_data \
     PYTHONPATH=/app:/app/Target-MAS-Dataset-main \
     AWO_FRONTEND_DIST_DIR=/app/Target-MAS-Dataset-main/frontend/dist

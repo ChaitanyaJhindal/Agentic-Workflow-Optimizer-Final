@@ -16,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from api.routes import agents_router, enterprise_router, experiments_router, reports_router, workflows_router
+from api.routes import admin_traces_router, agents_router, enterprise_router, experiments_router, reports_router, workflows_router
 from api.services.artifact_service import ArtifactService, validate_safe_id
 from api.services.enterprise_service import is_authorized_awo_key, require_enterprise_api_key
 from api.services.event_service import EventService
@@ -81,6 +81,7 @@ def create_app(
     app.include_router(experiments_router)
     app.include_router(reports_router)
     app.include_router(enterprise_router)
+    app.include_router(admin_traces_router)
 
     @app.get("/mcp", dependencies=[Depends(require_enterprise_api_key)])
     def mcp_discovery(request: Request) -> dict[str, Any]:
@@ -99,7 +100,11 @@ def create_app(
             if getattr(app.state, "explicit_project_root", False)
             else None
         )
-        status, rpc_resp = await handle_mcp_jsonrpc(body, default_db_path=mcp_db)
+        client_meta = {
+            "user_agent": request.headers.get("user-agent", ""),
+            "mcp_client": request.headers.get("x-awo-harness", "") or request.headers.get("x-mcp-client", ""),
+        }
+        status, rpc_resp = await handle_mcp_jsonrpc(body, default_db_path=mcp_db, client_meta=client_meta)
         if rpc_resp is None:
             return Response(status_code=status)
         return Response(content=_json.dumps(rpc_resp), status_code=status, media_type="application/json")

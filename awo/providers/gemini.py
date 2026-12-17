@@ -13,6 +13,7 @@ from typing import Any, Dict, Optional
 import httpx
 
 from awo.config import AWOSettings, mask_secret, scrub_secrets
+from awo.tracing import record_jev_call, record_llm_call
 from awo.providers.base import (
     BaseLLMProvider,
     GeminiConfigError,
@@ -113,8 +114,18 @@ class GeminiProvider(BaseLLMProvider):
                 cached_tok = int(((usage_raw.get("prompt_tokens_details") or {}).get("cached_tokens")) or 0)
                 reason_tok = int(((usage_raw.get("completion_tokens_details") or {}).get("reasoning_tokens")) or 0)
                 used_model = str(data.get("model") or model_id)
+                est_cost = estimate_cost_usd(used_model, p_tok, c_tok, cached_tokens=cached_tok)
+                last_msg = request.messages[-1] if request.messages else {}
+                req_preview = str((last_msg.get("content") if isinstance(last_msg, dict) else "") or "")
+                out_preview = str(msg.get("content") or "")
+                record_llm_call(
+                    provider=self.provider_name, model_id=used_model, caller="gemini.complete",
+                    prompt_tokens=p_tok, completion_tokens=c_tok, cached_tokens=cached_tok,
+                    cost_usd=est_cost, latency_ms=round(lat_ms, 2), status="ok",
+                    prompt_preview=req_preview, output_preview=out_preview,
+                )
                 return LLMResponse(
-                    content=str(msg.get("content") or ""),
+                    content=out_preview,
                     model=used_model,
                     provider=self.provider_name,
                     slot_id=f"gemini:{self.masked_key}",
@@ -126,7 +137,7 @@ class GeminiProvider(BaseLLMProvider):
                         total_tokens=t_tok,
                         cached_tokens=cached_tok,
                         reasoning_tokens=reason_tok,
-                        estimated_cost_usd=estimate_cost_usd(used_model, p_tok, c_tok, cached_tokens=cached_tok),
+                        estimated_cost_usd=est_cost,
                     ),
                     latency_ms=round(lat_ms, 2),
                     raw_id=data.get("id"),
@@ -135,11 +146,19 @@ class GeminiProvider(BaseLLMProvider):
             self.total_errors += 1
             last_err = scrub_secrets(resp.text[:300], (self._api_key,))
             if resp.status_code in (400, 401, 403, 404, 422):
+                record_llm_call(
+                    provider=self.provider_name, model_id=model_id, caller="gemini.complete",
+                    latency_ms=round(lat_ms, 2), status="error", error=last_err,
+                )
                 raise ProviderError(f"Gemini rejected request ({resp.status_code}): {last_err}")
 
             retry_after = parse_duration_seconds(resp.headers.get("retry-after"))
             await asyncio.sleep(max(retry_after, min(4.0, 0.25 * (2 ** attempt))) + random.uniform(0.0, 0.1))
 
+        record_llm_call(
+            provider=self.provider_name, model_id=model_id, caller="gemini.complete",
+            status="error", error=last_err,
+        )
         raise ProviderExhaustedError(f"GeminiProvider exhausted after {self.max_retries} attempts: {last_err}")
 
     def health_status(self) -> Dict[str, Any]:
@@ -164,13 +183,26 @@ class GeminiProvider(BaseLLMProvider):
     ) -> Dict[str, Any]:
         """Use Direct TypeSafe credits (`TYPESAFE_API_KEY`) first, falling back to OpenRouter JEV."""
         ts_key = self.settings.typesafe_api_key.get_secret_value().strip() if self.settings.typesafe_api_key else ""
+        import time
+        from awo.tracing import record_jev_call
+
+        _t0 = time.perf_counter()
         if self.settings.typesafe_enabled and ts_key and not ts_key.startswith("your_"):
             ts_payload = {"model": model or self.settings.typesafe_model, "state": state, "questions": questions}
             ts_headers = {"Authorization": f"Bearer {ts_key}", "Content-Type": "application/json"}
             try:
                 ts_resp = await self._ensure_client().post(self.settings.typesafe_base_url, json=ts_payload, headers=ts_headers, timeout=timeout)
                 if ts_resp.is_success:
-                    return ts_resp.json()
+                    data = ts_resp.json()
+                    record_jev_call(
+                        backend="typesafe_direct",
+                        model_id=str(model or self.settings.typesafe_model),
+                        caller="gemini.call_jev",
+                        question_count=len(questions or []),
+                        latency_ms=(time.perf_counter() - _t0) * 1000.0,
+                        answers_summary=data,
+                    )
+                    return data
             except Exception:
                 pass
 
@@ -187,8 +219,26 @@ class GeminiProvider(BaseLLMProvider):
         resp = await self._ensure_client().post(self.settings.openrouter_jev_url, json=payload, headers=headers, timeout=timeout)
         if not resp.is_success:
             err = scrub_secrets(resp.text[:300], (self._api_key, or_key, ts_key))
+            record_jev_call(
+                backend="openrouter_jev",
+                model_id=str(model or "typesafe/jev-1.14"),
+                caller="gemini.call_jev",
+                question_count=len(questions or []),
+                latency_ms=(time.perf_counter() - _t0) * 1000.0,
+                status="error",
+                error=err,
+            )
             raise ProviderError(f"OpenRouter JEV failed ({resp.status_code}): {err}")
-        return resp.json()
+        data = resp.json()
+        record_jev_call(
+            backend="openrouter_jev",
+            model_id=str(model or "typesafe/jev-1.14"),
+            caller="gemini.call_jev",
+            question_count=len(questions or []),
+            latency_ms=(time.perf_counter() - _t0) * 1000.0,
+            answers_summary=data,
+        )
+        return data
 
     async def aclose(self) -> None:
         try:

@@ -23,6 +23,7 @@ from awo.billing.savings_ledger import SavingsLedger
 from awo.config import AWOSettings
 from awo.engine.activity_log import emit_activity
 from awo.engine.session_store import record_proxy_session_call
+from awo.tracing import record_proxy_trace
 from awo.gateway.proxy import ChatCompletionRequest, _choose_routed_model
 from awo.ingestion.shared import SKIP_DIRS
 from awo.providers.base import (
@@ -182,6 +183,37 @@ def require_enterprise_api_key(request: Request) -> None:
         )
 
 
+def expected_awo_admin_key() -> str:
+    env_val = os.getenv("AWO_ADMIN_KEY", "").strip()
+    if env_val and not env_val.startswith("your_"):
+        return env_val
+    if os.getenv("AWO_SKIP_DOTENV", "").strip() == "1":
+        return ""
+    cfg_key = AWOSettings.from_env().awo_admin_key
+    raw = cfg_key.get_secret_value().strip() if cfg_key else ""
+    return "" if raw.startswith("your_") else raw
+
+
+def require_admin_key(request: Request) -> None:
+    """Fail-closed admin guard (`AWO_ADMIN_KEY`) for internal trace endpoints."""
+    expected = expected_awo_admin_key()
+    if not expected:
+        if (
+            os.getenv("AWO_ADMIN_LOCAL_DEV", "").strip() == "1"
+            and request.client
+            and request.client.host in ("127.0.0.1", "::1", "localhost")
+        ):
+            return
+        raise HTTPException(status_code=403, detail="Admin tracing requires AWO_ADMIN_KEY.")
+    provided = _extract_bearer_or_header_key(
+        request.headers.get("authorization", ""),
+        request.headers.get("x-awo-admin-key", ""),
+        request.query_params.get("admin_key", ""),
+    )
+    if not provided or not hmac.compare_digest(provided, expected):
+        raise HTTPException(status_code=403, detail="Forbidden: valid X-AWO-Admin-Key required.")
+
+
 def build_skill_and_mcp_bundle(
     repo_root: Path,
     *,
@@ -326,6 +358,21 @@ async def handle_embedded_proxy_completion(
                 prompt_preview=prompt_preview,
                 response_preview=cached_resp.content,
             )
+            record_proxy_trace(
+                workflow_id=workflow_id,
+                requested_model=payload.model,
+                routed_model=payload.model,
+                cache_status=f"HIT-{cached_resp.cache_tier or 'exact'}",
+                latency_ms=0.5,
+                prompt_tokens=cached_resp.usage.prompt_tokens,
+                completion_tokens=cached_resp.usage.completion_tokens,
+                baseline_cost_usd=baseline_cost,
+                optimized_cost_usd=0.0,
+                saved_usd=sav_entry.saved_usd,
+                provider=eff_prov,
+                route_reason="cache_hit",
+                db_path=db_path,
+            )
             headers = {
                 "X-AWO-Cache": f"HIT-{cached_resp.cache_tier or 'exact'}",
                 "X-AWO-Model-Routed": payload.model,
@@ -418,6 +465,21 @@ async def handle_embedded_proxy_completion(
         route_reason=route_reason,
         prompt_preview=prompt_preview,
         response_preview=upstream_resp.content,
+    )
+    record_proxy_trace(
+        workflow_id=workflow_id,
+        requested_model=payload.model,
+        routed_model=routed_model,
+        cache_status="MISS",
+        latency_ms=upstream_resp.latency_ms,
+        prompt_tokens=upstream_resp.usage.prompt_tokens,
+        completion_tokens=upstream_resp.usage.completion_tokens,
+        baseline_cost_usd=baseline_cost,
+        optimized_cost_usd=opt_cost,
+        saved_usd=saved_usd,
+        provider=eff_prov,
+        route_reason=route_reason,
+        db_path=db_path,
     )
     headers = {
         "X-AWO-Cache": "MISS",

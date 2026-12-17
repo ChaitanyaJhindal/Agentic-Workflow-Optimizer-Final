@@ -16,6 +16,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import httpx
 
 from awo.config import AWOSettings, mask_secret, scrub_secrets
+from awo.tracing import record_llm_call
 from awo.providers.base import (
     BaseLLMProvider,
     LLMRequest,
@@ -206,6 +207,10 @@ class GroqPoolProvider(BaseLLMProvider):
             slot, wait_s = await self._reserve_slot(est_tokens)
             if slot is None:
                 if wait_s < 0:
+                    record_llm_call(
+                        provider=self.provider_name, model_id=model_id, caller="groq.complete",
+                        status="error", error="All Groq API keys failed authentication.",
+                    )
                     raise ProviderExhaustedError("All Groq API keys failed authentication.")
                 await asyncio.sleep(wait_s + random.uniform(0.01, 0.08))
                 continue
@@ -249,6 +254,15 @@ class GroqPoolProvider(BaseLLMProvider):
                     ((usage_raw.get("prompt_tokens_details") or {}).get("cached_tokens")) or 0
                 )
                 cost = estimate_cost_usd(model_id, p_tok, c_tok, cached_tokens=cached_tok)
+                last_msg = request.messages[-1] if request.messages else {}
+                req_preview = str((last_msg.get("content") if isinstance(last_msg, dict) else "") or "")
+                out_preview = str(msg.get("content") or "")
+                record_llm_call(
+                    provider=self.provider_name, model_id=str(data.get("model") or model_id), caller="groq.complete",
+                    prompt_tokens=p_tok, completion_tokens=c_tok, cached_tokens=cached_tok,
+                    cost_usd=cost, latency_ms=round(lat_ms, 2), status="ok",
+                    prompt_preview=req_preview, output_preview=out_preview,
+                )
                 return LLMResponse(
                     content=str(msg.get("content") or ""),
                     model=str(data.get("model") or model_id),
@@ -279,8 +293,16 @@ class GroqPoolProvider(BaseLLMProvider):
             errors.append(f"{slot.slot_id}:http_{resp.status_code}:{err_body}")
             # Non-retryable 400-level client bugs fail fast without burning every slot
             if resp.status_code in (400, 404, 422):
+                record_llm_call(
+                    provider=self.provider_name, model_id=model_id, caller="groq.complete",
+                    latency_ms=round(lat_ms, 2), status="error", error=err_body,
+                )
                 raise ProviderError(f"Groq rejected request ({resp.status_code}): {err_body}")
 
+        record_llm_call(
+            provider=self.provider_name, model_id=model_id, caller="groq.complete",
+            status="error", error="; ".join(errors[-4:]),
+        )
         raise ProviderExhaustedError(
             f"GroqPoolProvider exhausted after {max_attempts} attempts: {'; '.join(errors[-4:])}"
         )
