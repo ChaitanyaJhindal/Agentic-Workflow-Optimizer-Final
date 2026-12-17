@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ArrowRight, CheckCircle2, AlertCircle, Clock, Copy, Download, PlugZap } from 'lucide-react';
+import { ArrowRight, CheckCircle2, AlertCircle, Clock, Copy, Download, PlugZap, Printer } from 'lucide-react';
+import { FinalReportView } from '../components/results/FinalReportView';
 import { useWorkplaceStore } from '../store/workplaceStore';
 
 function renderInline(text: string): React.ReactNode[] {
@@ -95,16 +96,20 @@ export const ResultsPage: React.FC = () => {
 
   const isMeasured = summary?.telemetry_mode === 'measured';
   const traceCount = summary?.historical_trace_count ?? baseline?.matched_input_count ?? 0;
-  const estSavings = Number(summary?.estimated_monthly_savings_usd ?? 0);
+  const finalReport = activeReportBundle?.final_report ?? null;
+  const estSavings = Number(finalReport?.headline?.monthly_savings_usd ?? summary?.estimated_monthly_savings_usd ?? 0);
   const candidates = activeSessionBundle?.review?.candidates ?? Object.values(overview.discovered_candidates_by_dimension || {}).flat();
-  const totalPer1k = candidates.reduce((acc, c: any) => acc + Math.max(0, Number(c.estimated_savings_usd_per_1k_runs || 0)), 0);
-  const tokRedPct = Number(summary?.estimated_token_reduction_pct ?? 0);
-  const latRedPct = Number(summary?.estimated_latency_reduction_pct ?? 0);
+  const totalPer1k = Number(
+    finalReport?.headline?.savings_per_1k_runs_usd ??
+      candidates.reduce((acc, c: any) => acc + Math.max(0, Number(c.estimated_savings_usd_per_1k_runs || 0)), 0)
+  );
+  const tokRedPct = Number(finalReport?.headline?.token_reduction_pct ?? summary?.estimated_token_reduction_pct ?? 0);
+  const latRedPct = Number(finalReport?.headline?.latency_reduction_pct ?? summary?.estimated_latency_reduction_pct ?? 0);
   const baseTokens = Number(baseline?.metrics?.workflow_mean_tokens ?? 0);
   const baseLat = Number(baseline?.metrics?.workflow_mean_latency_seconds ?? 0);
   const diffs = activeSessionBundle?.diffs ?? [];
-  const markdownText = activeReportBundle?.markdown_report || activeSessionBundle?.pr_markdown || '';
-  const jsonText = JSON.stringify(activeReportBundle?.json_report ?? {}, null, 2);
+  const markdownText = finalReport?.markdown || activeReportBundle?.markdown_report || activeSessionBundle?.pr_markdown || '';
+  const jsonText = JSON.stringify(finalReport ?? activeReportBundle?.json_report ?? {}, null, 2);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -175,34 +180,38 @@ export const ResultsPage: React.FC = () => {
           </div>
         </div>
 
-        {candidates.length > 0 && (
-          <div style={{ overflowX: 'auto' }}>
-            <table className="mono" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
-              <thead>
-                <tr style={{ background: 'var(--bg-inset)' }}>
-                  <th style={{ textAlign: 'left', padding: '6px 8px' }}>Category</th>
-                  <th style={{ textAlign: 'left', padding: '6px 8px' }}>Target Agent(s)</th>
-                  <th style={{ textAlign: 'left', padding: '6px 8px' }}>Change</th>
-                  <th style={{ textAlign: 'right', padding: '6px 8px' }}>Est. Impact</th>
-                  <th style={{ textAlign: 'left', padding: '6px 8px' }}>Risk</th>
-                </tr>
-              </thead>
-              <tbody>
-                {candidates.map((c: any, idx: number) => {
-                  const pct = Math.round(Number(c.estimated_cost_reduction_pct ?? c.estimated_reduction_pct ?? 0));
-                  return (
-                    <tr key={c.candidate_id || idx} style={{ borderTop: '1px solid var(--border-pixel)' }}>
-                      <td style={{ padding: '6px 8px' }}>{c.dimension_label || c.dimension}</td>
-                      <td style={{ padding: '6px 8px' }}>{(c.target_agents || []).join(', ') || 'workflow'}</td>
-                      <td style={{ padding: '6px 8px' }}>{c.title}</td>
-                      <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 700, color: 'var(--accent-forest)' }}>{pct > 0 ? `-${pct}%` : 'Quality / Latency'}</td>
-                      <td style={{ padding: '6px 8px' }}>{c.risk_level || 'low'}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+        {finalReport ? (
+          <FinalReportView report={finalReport} />
+        ) : (
+          candidates.length > 0 && (
+            <div style={{ overflowX: 'auto' }}>
+              <table className="mono" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
+                <thead>
+                  <tr style={{ background: 'var(--bg-inset)' }}>
+                    <th style={{ textAlign: 'left', padding: '6px 8px' }}>Engine</th>
+                    <th style={{ textAlign: 'left', padding: '6px 8px' }}>Target Agent(s)</th>
+                    <th style={{ textAlign: 'left', padding: '6px 8px' }}>Change</th>
+                    <th style={{ textAlign: 'right', padding: '6px 8px' }}>Est. Impact</th>
+                    <th style={{ textAlign: 'left', padding: '6px 8px' }}>Risk</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {candidates.map((c: any, idx: number) => {
+                    const pct = Math.round(Number(c.estimated_cost_reduction_pct ?? c.estimated_reduction_pct ?? 0));
+                    return (
+                      <tr key={c.candidate_id || idx} style={{ borderTop: '1px solid var(--border-pixel)' }}>
+                        <td style={{ padding: '6px 8px' }}>{c.dimension_label || c.dimension}</td>
+                        <td style={{ padding: '6px 8px' }}>{(c.target_agents || []).join(', ') || 'workflow'}</td>
+                        <td style={{ padding: '6px 8px' }}>{c.title}</td>
+                        <td style={{ padding: '6px 8px', textAlign: 'right', fontWeight: 700, color: 'var(--accent-forest)' }}>{pct > 0 ? `-${pct}%` : 'Quality / Latency'}</td>
+                        <td style={{ padding: '6px 8px' }}>{c.risk_level || 'low'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )
         )}
       </section>
 
@@ -230,8 +239,11 @@ export const ResultsPage: React.FC = () => {
 
       <section className="pixel-panel" style={{ padding: 14 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
-          <h2 className="pixel-title" style={{ fontSize: 12, margin: 0 }}>Audit Report</h2>
+          <h2 className="pixel-title" style={{ fontSize: 12, margin: 0 }}>Final Optimization Report</h2>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" className="pixel-btn" style={{ padding: '4px 10px', fontSize: 11 }} onClick={() => window.print()}>
+              <Printer size={12} /> Print / PDF
+            </button>
             {markdownText && (
               <>
                 <button type="button" className="pixel-btn" style={{ padding: '4px 10px', fontSize: 11 }} onClick={() => copyText('md', markdownText)}>

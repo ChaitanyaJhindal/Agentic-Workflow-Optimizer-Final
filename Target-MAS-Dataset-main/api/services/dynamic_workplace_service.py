@@ -10,6 +10,8 @@ from __future__ import annotations
 from collections import deque
 from typing import Any, Dict, List, Optional, Tuple
 
+from awo.reports.final_report import build_final_optimization_report
+
 _DIM_TO_UI: Dict[str, str] = {
     "data_handoff": "communication_data_handoff",
     "parallelization": "workflow_parallelization",
@@ -482,6 +484,16 @@ def build_dynamic_workplace_bundle(session: Dict[str, Any]) -> Dict[str, Any]:
     sess_meta = session.get("metadata") or {}
     ctx_audit = sess_meta.get("context_audit") or plan.get("context_audit")
     ctx_audit_md = str(sess_meta.get("context_audit_markdown") or "")
+    final_report = build_final_optimization_report(
+        workflow_name=wf_name,
+        agents=agents,
+        candidates=approved_candidates,
+        diffs=diffs,
+        verification=ver,
+        baseline_metrics={"mean_latency_seconds": b_lat, "mean_tokens": b_tok, "mean_cost_usd": b_cost},
+        monthly_run_volume=int((plan.get("summary") or {}).get("monthly_run_volume") or 100_000),
+        trace_count=summary["historical_trace_count"],
+    )
     md_report = _build_markdown_report(session, agents, candidates, diffs, ver)
     sub_reports = [{"relative_path": f"deep_context_audit_{sid}.md", "markdown": ctx_audit_md}] if ctx_audit_md else []
     report_bundle = {
@@ -489,8 +501,9 @@ def build_dynamic_workplace_bundle(session: Dict[str, Any]) -> Dict[str, Any]:
         "workflow_id": sid,
         "json_report_path": None,
         "markdown_report_path": None,
-        "json_report": {"session": summary, "graph": graph, "stats": stats, "plan": plan, "diagnostics": diagnostics, "verification": ver, "diffs": diffs, "context_audit": ctx_audit},
-        "markdown_report": md_report,
+        "json_report": {k: v for k, v in final_report.items() if k != "markdown"},
+        "markdown_report": md_report if session.get("pr_markdown") else final_report["markdown"],
+        "final_report": final_report,
         "context_audit": ctx_audit,
         "context_audit_markdown": ctx_audit_md,
         "sub_reports": sub_reports,

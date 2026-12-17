@@ -22,6 +22,7 @@ from awo.optimizers.pass_manager import AWOPassManager
 from awo.optimizers.pass_models import WorkflowState, compute_state_hash
 from awo.optimizers.pass_virtual import apply_virtual_wave_candidates
 from awo.providers.base import BaseLLMProvider, GeminiConfigError, OpenRouterConfigError, create_provider
+from awo.reports.final_report import enrich_verification_with_pairs
 from awo.sandbox.shadow_runner import ShadowSamplePair
 from awo.tracing import record_gate_and_improvement, record_wave2_recompile
 
@@ -129,7 +130,7 @@ def record_verified_wave(
     attach_verification_to_session(
         db_path=db,
         workflow_id=rec.workflow_id,
-        verification=rep.model_dump(),
+        verification=enrich_verification_with_pairs(rep.model_dump(), pairs),
         session_id=rec.session_id,
         source="mcp_agent",
     )

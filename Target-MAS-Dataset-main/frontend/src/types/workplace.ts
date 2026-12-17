@@ -222,6 +222,71 @@ export interface OfficeEvent {
   payload: Record<string, any>;
 }
 
+export interface FinalReportMetricRow {
+  metric: string;
+  before_value: number;
+  after_value: number;
+  before_display: string;
+  after_display: string;
+  delta_display: string;
+  improvement_pct: number;
+}
+
+export interface FinalReportChangeItem {
+  title: string;
+  target_agents: string[];
+  before_state: string;
+  after_state: string;
+  impact_label: string;
+  risk_level: string;
+}
+
+export interface FinalReportEngineBreakdown {
+  engine_id: string;
+  engine_name: string;
+  summary_tagline: string;
+  changes_count: number;
+  target_agents: string[];
+  monthly_savings_usd: number;
+  saved_usd_per_1k_runs: number;
+  share_of_savings_pct: number;
+  cost_reduction_pct: number;
+  token_reduction_pct: number;
+  latency_reduction_pct: number;
+  before_summary: string;
+  after_summary: string;
+  changes: FinalReportChangeItem[];
+}
+
+export interface FinalOptimizationReport {
+  workflow_name: string;
+  data_basis: string;
+  data_basis_label: string;
+  trace_count: number;
+  monthly_run_volume: number;
+  files_patched_count: number;
+  verification: {
+    status: string;
+    verdict_label: string;
+    samples_checked: number;
+    decision_flips: number;
+    failures: string[];
+    samples: Record<string, any>[];
+  };
+  headline: {
+    monthly_savings_usd: number;
+    savings_per_1k_runs_usd: number;
+    cost_reduction_pct: number;
+    token_reduction_pct: number;
+    latency_reduction_pct: number;
+    engines_applied_count: number;
+    changes_applied_count: number;
+  };
+  before_after: FinalReportMetricRow[];
+  engines: FinalReportEngineBreakdown[];
+  markdown: string;
+}
+
 export interface ReportBundleResponse {
   experiment_id: string;
   workflow_id: string;
@@ -229,6 +294,7 @@ export interface ReportBundleResponse {
   markdown_report_path?: string | null;
   json_report: Record<string, any>;
   markdown_report: string;
+  final_report?: FinalOptimizationReport | null;
   context_audit?: Record<string, any> | null;
   context_audit_markdown?: string;
   sub_reports: Record<string, any>[];
