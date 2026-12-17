@@ -299,7 +299,7 @@ def build_openrouter_judge_callable(
                     },
                     {"role": "user", "content": minified_json(diff_pkt)},
                 ],
-                model=model,
+                model=model or getattr(getattr(provider, "settings", None), "openrouter_fast_model", None),
                 temperature=0.0,
                 max_tokens=160,
                 response_format={"type": "json_object"},

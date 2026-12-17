@@ -77,6 +77,7 @@ def _invoke_hybrid_json(
     async def _call() -> str:
         req = LLMRequest(
             messages=[{"role": "system", "content": sys_instruction}, {"role": "user", "content": card_str}],
+            model=getattr(getattr(provider, "settings", None), "openrouter_reasoning_model", None),
             temperature=0.0,
             max_tokens=320,
             response_format={"type": "json_object"},

@@ -308,7 +308,7 @@ class TraceAnalyst:
             cur_usr = usr_msg if attempt == 0 else f"{usr_msg}\n\nPREVIOUS CODE FAILED WITH: {last_err}\nFix the Pandas code."
             req = LLMRequest(
                 messages=[{"role": "system", "content": sys_msg}, {"role": "user", "content": cur_usr}],
-                model=model,
+                model=model or getattr(getattr(provider, "settings", None), "openrouter_autofix_model", None),
                 temperature=0.0,
                 max_tokens=900,
             )

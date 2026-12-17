@@ -245,6 +245,7 @@ async def disambiguate_ambiguities_bounded_async(
                         {"role": "system", "content": 'Assess external side-effect overlap risk. Return JSON: {"possible_conflict":bool,"note":str}.'},
                         {"role": "user", "content": card},
                     ],
+                    model=getattr(getattr(llm_provider, "settings", None), "openrouter_fast_model", None),
                     temperature=0.0,
                     max_tokens=180,
                     response_format={"type": "json_object"},

@@ -186,6 +186,9 @@ MODEL_PRICING_CATALOG: Dict[str, ModelPricing] = {
     "gemini-2.5-pro": ModelPricing(provider="gemini", model_id="gemini-2.5-pro", context_window=1048576, max_output_tokens=65536, input_price_per_million_usd=1.25, output_price_per_million_usd=10.00, reasoning_tier="heavy"),
     "gemini-2.5-flash": ModelPricing(provider="gemini", model_id="gemini-2.5-flash", context_window=1048576, max_output_tokens=65536, input_price_per_million_usd=0.15, output_price_per_million_usd=0.60, reasoning_tier="medium"),
     "gemini-2.5-flash-lite": ModelPricing(provider="gemini", model_id="gemini-2.5-flash-lite", context_window=1048576, max_output_tokens=65536, input_price_per_million_usd=0.10, output_price_per_million_usd=0.40, reasoning_tier="light"),
+    "qwen/qwen3-235b-a22b-2507": ModelPricing(provider="openrouter", model_id="qwen/qwen3-235b-a22b-2507", context_window=262144, max_output_tokens=32768, input_price_per_million_usd=0.09, output_price_per_million_usd=0.55, reasoning_tier="heavy"),
+    "deepseek/deepseek-v3.2": ModelPricing(provider="openrouter", model_id="deepseek/deepseek-v3.2", context_window=163840, max_output_tokens=32768, input_price_per_million_usd=0.26, output_price_per_million_usd=0.38, reasoning_tier="heavy"),
+    "qwen/qwen3-coder-next": ModelPricing(provider="openrouter", model_id="qwen/qwen3-coder-next", context_window=262144, max_output_tokens=32768, input_price_per_million_usd=0.12, output_price_per_million_usd=0.80, reasoning_tier="medium"),
 }
 
 

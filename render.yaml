@@ -20,13 +20,13 @@ services:
       - key: AWO_STORAGE_DIR
         value: /tmp/awo_data
       - key: DEFAULT_OPENROUTER_MODEL
-        value: openai/gpt-oss-120b
+        value: qwen/qwen3-235b-a22b-2507
       - key: OPENROUTER_FAST_MODEL
-        value: openai/gpt-oss-20b
-      - key: OPENROUTER_REASONING_MODEL
         value: openai/gpt-oss-120b
+      - key: OPENROUTER_REASONING_MODEL
+        value: deepseek/deepseek-v3.2
       - key: OPENROUTER_AUTOFIX_MODEL
-        value: openai/gpt-4.1-mini
+        value: qwen/qwen3-coder-next
       - key: OPENROUTER_JEV_MODEL
         value: typesafe/jev-1.14
       - key: OPENROUTER_JEV_URL

@@ -193,7 +193,7 @@ def synthesize_composite_prompt(
                 "preserve": "All {placeholders}, MUST/NEVER guards, and schema keys.",
             }
             req = LLMRequest(
-                model=target_model,
+                model=getattr(getattr(llm_provider, "settings", None), "openrouter_reasoning_model", None),
                 temperature=0.0,
                 max_tokens=min(900, max(200, count_tokens(det_prompt) + 80)),
                 messages=[
